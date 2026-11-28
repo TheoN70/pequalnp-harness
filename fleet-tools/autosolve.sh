@@ -11,6 +11,7 @@
 # worktree); 3 family not recognised; 4 circsat UNSAT: no circuit within the bound (statement false); 5 unit already on main.
 # ponytail: a named worktree waits for its lock (30 min); the default pool takes a free one or exits 2 when all are busy.
 set -u
+echo "autosolve $* start $(date -u +%T) on $(hostname)" >&2   # an empty auto log can no longer hide where it stopped
 # heavy <mem> <timeout> <inputs,> <outputs,> <cmd...>: on the remote box when master/leases/box (or PNP_BOX) is set (rrun.sh:
 # the lease JSON goes without its lease id), locally under taskset + capmem when the box is unset or unreachable (rc 76)
 heavy() { local m=$1 t=$2 i=$3 o=$4; shift 4
@@ -29,14 +30,14 @@ else
   [ -n "$wt" ] || { echo "all autosolve worktrees busy" >&2; exit 2; }
 fi
 if [ ! -d "$wt" ]; then
-  git -C "$PENP/pequalnp-proofs" worktree add -q --detach "$wt" upstream/main || exit 1
+  git -C "$PENP/pequalnp-proofs" worktree add -q --detach "$wt" upstream/main || { echo "worktree add $wt failed" >&2; exit 1; }
   mkdir -p "$wt/lean/.lake"; ln -s "$PENP/pequalnp-proofs/lean/.lake/packages" "$wt/lean/.lake/packages"
 fi
 flock "$PENP/pequalnp-fetch.lock" git -C "$wt" fetch -q upstream   # parallel runs share the refs: one fetch at a time
-git -C "$wt" checkout -q -f --detach upstream/main || exit 1
+git -C "$wt" checkout -q -f --detach upstream/main || { echo "checkout in $wt failed" >&2; exit 1; }
 git -C "$wt" clean -fdq lean/PEqualNP/Outside   # skeletons left by an earlier failed unit
-read -r id file mod < <(python3 -I -c 'import json,sys; g=json.load(open(sys.argv[1]))["gap"]; print(g["id"], g["file"], g["module"])' "$lease") || exit 3
-out=$(python3 -I "$T/take_lease.py" "$lease" "$wt") || exit 1
+read -r id file mod < <(python3 -I -c 'import json,sys; g=json.load(open(sys.argv[1]))["gap"]; print(g["id"], g["file"], g["module"])' "$lease") || { echo "lease JSON unreadable: $lease" >&2; exit 3; }
+out=$(python3 -I "$T/take_lease.py" "$lease" "$wt" 2>&1) || { echo "take_lease failed in $wt: $out" >&2; exit 1; }
 case $out in *"ALREADY EXISTED"*) [ -z "$dry" ] && { echo "$id is already on main" >&2; exit 5; } ;; esac
 w=0; until core=$("$T/slots" 1 2>/dev/null) || [ -n "${box:-}" ]; do   # box up: the search runs there, no local core needed   # a full machine (Research) gets CORE_WAIT_S (60) s to free a core
   w=$((w + 2)); [ $w -ge "${CORE_WAIT_S:-60}" ] && { echo "no free core in ${CORE_WAIT_S:-60} s" >&2; exit 2; }; sleep 2; done
