@@ -56,6 +56,8 @@ def problem(gap):
                  for op, args in re.findall(r"\b(AND|OR|NOT)\s*\(([^)]*)\)", gap.get("sketch") or "")]
         if 0 < len(gates) <= k:
             sk = {"n": n, "gates": gates, "output": n + len(gates) - 1}
+        elif len(gates) == k + 1:   # one over: shrink1() tries removing a gate (L-meta-58881, 59070: sketch 16, k 15)
+            SKETCH_OVER.append({"n": n, "gates": gates, "output": n + len(gates) - 1})
         return n, k, table, rows, "Monotone2 C" in st, sk, None
     m = c2l.rep_parts(st)
     if m:
@@ -224,6 +226,43 @@ def sat_slot():
         time.sleep(1)
 
 
+SKETCH_OVER = []
+
+def shrink1(c, n, table, rows, no_not, secs=20):
+    """The desk's sketch one gate over k: drop one non-output gate (its readers rewired to an earlier wire), plus at most
+    one more local change (another gate's op, or one of its inputs, rewired); circuits run as bitmasks over the rows.
+    The first variant that fits wins (checked again by fits()), else None."""
+    R = list(rows) if rows is not None else list(range(2 ** n)); full = (1 << len(R)) - 1
+    X = [sum(1 << t for t, r in enumerate(R) if r >> i & 1) for i in range(n)]
+    want = sum(1 << t for t, r in enumerate(R) if table >> r & 1)
+    ops = ["and", "or"] + ([] if no_not else ["not"])
+    def run(G):
+        w = list(X)
+        for op, a in G:
+            w.append(w[a[0]] & w[a[1]] if op == "and" else w[a[0]] | w[a[1]] if op == "or" else full & ~w[a[0]])
+        return w[-1] == want
+    G0, t0 = c["gates"], time.time()
+    for g in range(len(G0) - 1):
+        w = n + g
+        for r in range(w):
+            fix = lambda x: r if x == w else x - 1 if x > w else x
+            G = [[op, [fix(a) for a in args]] for i, (op, args) in enumerate(G0) if i != g]
+            if run(G): return {"n": n, "gates": G, "output": n + len(G) - 1}
+            for h in range(len(G)):
+                if time.time() - t0 > secs: return None
+                op, a = G[h]
+                for op2 in ops:   # another op on the same inputs
+                    if op2 != op and (op2 == "not") == (len(a) == 1) and run(G[:h] + [[op2, a]] + G[h + 1:]):
+                        return {"n": n, "gates": G[:h] + [[op2, a]] + G[h + 1:], "output": n + len(G) - 1}
+                for q in range(len(a)):   # one input moved to another earlier wire
+                    for v in range(n + h):
+                        if v != a[q]:
+                            b = a[:q] + [v] + a[q + 1:]
+                            if run(G[:h] + [[op, b]] + G[h + 1:]):
+                                return {"n": n, "gates": G[:h] + [[op, b]] + G[h + 1:], "output": n + len(G) - 1}
+    return None
+
+
 def fits(c, n, table, rows, no_not):
     if no_not and any(op == "not" for op, _ in c["gates"]):
         return False
@@ -240,6 +279,10 @@ def main(lease, out):
     if p is None:
         print("family not recognised", file=sys.stderr); sys.exit(3)
     n, k, table, rows, no_not, sk, rep = p
+    if not sk and SKETCH_OVER:
+        sk = shrink1(SKETCH_OVER[0], n, table, rows, no_not)
+        if sk and not fits(sk, n, table, rows, no_not): sk = None
+        if sk: print("sketch - 1: a gate removed from the desk's sketch", file=sys.stderr)
     mt = c2l.TWO.fullmatch(gap["statement"].strip()) if not no_not else None
     if mt and not sk:   # signed two-lit (AND/OR/NOT) by livetl, before circsat: a FOUND circuit is sound (checked below and in Lean)
         sk = twolit_live(int(mt.group(2)), int(mt.group(3)), k, int(os.environ.get("TWOLIT_S", 120)))
