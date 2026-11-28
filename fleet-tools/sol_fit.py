@@ -15,6 +15,16 @@ clone = arg("--clone", os.path.join(PENP, "pequalnp-proofs"))
 tries = int(arg("--tries", "6"))
 
 def compile_(path):
+    # remote box when it answers (Orchestrator 2026-11-28: 86 Table 2 units, ~2 compiles each, ~3 h on the local heavy.lock)
+    if not os.environ.get("LOCAL_ONLY"):
+        r = subprocess.run([os.path.join(HERE, "rcompile.sh"), "-m", "6G", "-p", "1", "-t", os.environ.get("SOL_FIT_T", "25m"), os.path.abspath(path)],
+                           capture_output=True, text=True, env={**os.environ, "PNP_BOX": os.environ.get("PNP_BOX") or open(os.path.join(PENP, "master", "leases", "box")).read().strip()}) \
+            if os.path.exists(os.path.join(PENP, "master", "leases", "box")) else None
+        m = r and re.search(r" rc=(\d+)", r.stdout)
+        if m:
+            log = open(path + ".rlog", encoding="utf-8", errors="replace").read() if os.path.exists(path + ".rlog") else ""
+            if os.path.exists(path + ".rlog"): os.remove(path + ".rlog")   # never left in the worktree next to the step file
+            return int(m.group(1)), [int(x) for x in re.findall(r"^\S+?:(\d+):\d+: error", log, re.M)], log[-2000:]
     core = arg("--core", None) or subprocess.run([os.path.join(HERE, "slots"), "1", "--range", "8-13"],
                                                  capture_output=True, text=True).stdout.strip() or "13"
     r = subprocess.run(["flock", os.path.join(PENP, "master", "heavy.lock"), "taskset", "-c", core,
