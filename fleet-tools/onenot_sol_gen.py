@@ -271,6 +271,8 @@ def main():
             if not w: break
             M, gates = G, w
         if M != 15: M, gates = liveg(E)
+    if M == 15 and os.environ.get("SOL_NO_LOCAL15") and not os.environ.get("PNP_BOX"):   # autosolve: box down, a local M = 15 compile does not fit 8G
+        print("M = 15 and the box is unreachable: no local attempt", file=sys.stderr); sys.exit(3)
     if M == 15: return main15(g, E, lit, outp, clone, gates)
     if M != TPL_M: print("M = %s; templates prove M = 14 or 15 only" % M, file=sys.stderr); sys.exit(3)
     rt = {}

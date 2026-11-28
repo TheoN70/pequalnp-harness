@@ -68,7 +68,7 @@ elif [ "${ONENOT_SOL:-1}" = 1 ] && grep -qE '"title": "(At fan-in two, one NOT g
   nl=1; [ -n "${PNP_BOX:-}" ] && nl=${ONENOT_PAR:-3}   # compiles on the box: 3 one-NOT runs at once (onenot.1-3.lock), else 1
   lk=; for i in $(seq 1 "$nl"); do exec 5>"$PENP/master/onenot.$i.lock"; flock -n 5 && { lk=$i; break; }; done
   [ -n "$lk" ] || { exec 5>"$PENP/master/onenot.1.lock"; flock -w "${ONENOT_WAIT_S:-1200}" 5 || { echo "every one-NOT slot busy" >&2; exit 6; }; }
-  timeout "${ONENOT_S:-$ot}" env CAPMEM_RESERVE_G=${SOL_RESERVE_G:-2} "$T/capmem" -m $om -t $ct python3 -I "$T/onenot_sol_gen.py" "$lease" "$wt/$file"; rc=$?
+  timeout "${ONENOT_S:-$ot}" env SOL_NO_LOCAL15=1 CAPMEM_RESERVE_G=${SOL_RESERVE_G:-2} "$T/capmem" -m $om -t $ct python3 -I "$T/onenot_sol_gen.py" "$lease" "$wt/$file"; rc=$?
   echo "onenot_sol_gen rc=$rc (75 onenot.lock wait or capmem no room, 124 timeout, 3 other M / floor over 8G, 2 not proved or killed)" >&2
   [ $rc = 75 ] && { echo "another one-NOT run holds onenot.lock" >&2; exit 6; }   # busy: grab.sh releases an auto slot at once (no handoff)
   [ $rc = 124 ] && exit 2; [ $rc = 3 ] && cs8; [ $rc = 0 ] || [ $rc = 3 ] || exit 2   # 3 with a liveg witness <= 14: try CoreSearch; none: cs8 exits 3
