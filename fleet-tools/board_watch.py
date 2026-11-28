@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""board_watch.py: offerable desk/board units of families autosolve covers, best points first (read-only, stdlib).
+
+usage: curl -s https://pequalnp.com/desk/board | python3 -I board_watch.py [--soon] [--max N]
+       python3 -I board_watch.py --demo
+Prints `<id> <points> <family>` per unit: offerable, title in FAMILIES, no line in master/verdicts.txt, not in a
+busy-* file. --soon also lists not-offerable ones whose frees_at is within 10 min (marked `soon`).
+Master (owner OK 2026-11-28: desk/board at most once a minute): every 60 s curl | board_watch, then
+`grab.sh --unit <id> auto<k>` onto free auto slots, at most 10 a minute.
+Titles are the desk's (statements are not on the board); autosolve still checks the statement and exits 3 when its
+shape is not covered. Table 2 is left out: its title does not show M (autosolve covers M = 11-13 only).
+"""
+import glob, json, os, re, sys, time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+LEASES = os.path.join(HERE, "..", "master", "leases")
+VERDICTS = os.path.join(HERE, "..", "master", "verdicts.txt")
+FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from the titles of our leases (2026-11-28)
+    ("two-lit", r"^The two-lit function of the graph H on \d+ points"),
+    ("one-a-side", r"^One-a-side promise: the \d+ by \d+ bipartite graph with mask \d+ has a fan-in-two AND/OR circuit"),
+    ("one-a-side", r"graph with mask \d+ is represented on the one-a-side promise by an AND/OR circuit"),
+    ("rep-table", r"^Table \d+a, \d+ by \d+, mask \d+: represented by an AND/OR circuit"),
+    ("onenot-pos", r"^At fan-in two, one NOT gate saves nothing on edges"),
+    ("edge-upper", r"^An AND/OR(/NOT)? circuit of fan-in at most two with at most \d+ gates computes the edge function"),
+]
+
+def family(title):
+    return next((f for f, p in FAMILIES if re.search(p, title or "")), None)
+
+def held():
+    ids = set()
+    for f in glob.glob(os.path.join(LEASES, "busy-*")):
+        try: ids.add(open(f).read().strip())
+        except OSError: pass
+    try: ids |= {l.split()[0] for l in open(VERDICTS) if l.strip()}
+    except OSError: pass
+    return ids
+
+def pick(board, skip, soon=False, now=None):
+    now = now or time.time(); out = []
+    for g in board.get("gaps") or []:
+        f = family(g.get("title")); gid = g.get("id", "")
+        if not f or gid in skip or not re.fullmatch(r"L-[a-z]+-\d+", gid): continue
+        if g.get("offerable") is True: tag = f
+        elif soon and isinstance(g.get("frees_at"), (int, float)) and 0 <= g["frees_at"] - now <= 600: tag = f + " soon"
+        else: continue
+        out.append((g.get("points") or 0, gid, tag))
+    return sorted(out, key=lambda r: (-r[0], r[1]))
+
+def demo():
+    b = {"gaps": [
+        {"id": "L-meta-1", "title": "One-a-side promise: the 4 by 6 bipartite graph with mask 9 has a fan-in-two AND/OR circuit of at most 12 gates", "points": 40, "offerable": True},
+        {"id": "L-meta-2", "title": "The two-lit function of the graph H on 6 points with mask 5 on shared wires has an AND/OR/NOT circuit of fan-in two with at most 9 gates", "points": 60, "offerable": True},
+        {"id": "L-meta-3", "title": "It is false that: At fan-in two, one NOT gate saves nothing on edges 0-1", "points": 90, "offerable": True},
+        {"id": "L-meta-4", "title": "At fan-in two, one NOT gate saves nothing on edges 0-1 2-3", "points": 30, "offerable": False, "frees_at": 1000 + 300},
+        {"id": "L-meta-5", "title": "At fan-in two, one NOT gate saves nothing on edges 0-1", "points": 50, "offerable": True},
+        {"id": "L-meta-6", "title": "The 5 by 5 graph with mask 7 is represented on the one-a-side promise by an AND/OR/NOT circuit of fan-in two with at most 8 gates", "points": 70, "offerable": True},
+        {"id": "L-meta-7", "title": "Table 2: for the monotone six-input f with table 1 * 2^32 + 3: each AND/OR/NOT circuit ...", "points": 80, "offerable": True}]}
+    r = pick(b, {"L-meta-5"}, soon=True, now=1000)
+    assert [x[1] for x in r] == ["L-meta-2", "L-meta-1", "L-meta-4"], r
+    assert r[2][2] == "onenot-pos soon" and pick(b, set(), now=1000)[0][1] == "L-meta-2"
+    print("board_watch demo ok")
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if "--demo" in a: demo(); sys.exit(0)
+    rows = pick(json.load(sys.stdin), held(), "--soon" in a)
+    for p, gid, tag in rows[:int(a[a.index("--max") + 1]) if "--max" in a else None]:
+        print(gid, p, tag)
