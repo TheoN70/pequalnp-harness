@@ -94,8 +94,9 @@ auto() { # $1 = lane, $2 = id
   # setsid: survives the end of a --unit / --next call; fds 8 and 9 closed so the locks stay with the collector
   setsid bash -c 'o=$1 l=$2 i=$3 mode=$4 desk=$5 normal=$6
     lg() { echo "$(date -u +%H:%M:%S) $*" >> "$o/events.log"; }
-    "$o/../../fleet-tools/autosolve.sh" "$o/$i.json" > "$o/auto-$i.log" 2>&1; rc=$?
-    if [ $rc = 2 ] && [ "$mode" = auto ] && two_lit "$o/$i.json" && [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ]; then
+    t0=$SECONDS; "$o/../../fleet-tools/autosolve.sh" "$o/$i.json" > "$o/auto-$i.log" 2>&1; rc=$?
+    # retry only after a short first run: signed k >= 14 already gets AUTOSOLVE_S=600 in autosolve (Harness4, 37421d7)
+    if [ $rc = 2 ] && [ "$mode" = auto ] && [ $((SECONDS - t0)) -lt 300 ] && two_lit "$o/$i.json" && [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ]; then
       lg "AUTO-RETRY $l $i (two-lit rc=2, AUTOSOLVE_S=600)"
       AUTOSOLVE_S=600 "$o/../../fleet-tools/autosolve.sh" "$o/$i.json" >> "$o/auto-$i.log" 2>&1; rc=$?; fi
     if [ $rc = 0 ]; then [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ] && rm -f "$o/busy-$l"; lg "AUTO-SUBMITTED $l $i"; exit; fi
