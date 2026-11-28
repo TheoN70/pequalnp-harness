@@ -177,6 +177,7 @@ since 2026-11-27: orphaned circsat runs held 14 cores for 31 min) the whole scop
 | `liveg` | AND/OR size of an edge function on ≤ 16 vertices, on edges + maximal independent sets (exact for AND/OR; signed mode only a lower bound) |
 | `livegp` | parallel `liveg` (OpenMP), universe 1 (exact AND/OR) or 2 (stronger signed lower bound) |
 | `livegpx` | `livegp` + extra universe points from env `PTS` |
+| `liverep <n> <m> <hex mask> <varmask> 0 0 <lo> <hi> [log2 table]` | `live25` generalised: exact AND/OR size on the n*m one-a-side points (Represents), n*m <= 64; 4x6 at 11-13 gates in 1-35 s, < 0.6 GB; autosolve.py runs it first on RepSizeAtMost (none at k = unit false, rc 4). Matches koolkao 54681 (13) and edisonhello 54454 (12) exactly |
 | `live25`, `live28`, `livepts_18565` | `live` on fixed universes (5×5 bipartite "Represents"; weight-1/2 points on 7 inputs; one step) |
 | `mincirc n maxgates edges` | smallest AND/OR circuit of a small graph's edge function |
 | `allmin n gates edges` | all least AND/OR circuits, tabulated by dirty AND gates |

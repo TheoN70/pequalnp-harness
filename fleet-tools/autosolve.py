@@ -132,6 +132,27 @@ def live(n, k, table, secs):
     return {"n": n, "gates": gates, "output": n + len(gates) - 1}
 
 
+def liverep(n, m, mask, k, secs):
+    """fleet-tools/liverep (live25 on the n*m one-a-side points), exact AND/OR sizes 1..k: a circuit, False (none of <= k
+    gates) or None (time out / too large). 4x6 at 11-13 gates in 1-35 s (Harness4 2026-11-28: 53620, 54489 none at k)."""
+    exe = os.path.join(os.path.dirname(os.path.abspath(__file__)), "liverep")
+    if n * m > 64 or n + m > 20: return None
+    try:
+        out = subprocess.run([exe, str(n), str(m), f"{mask:x}", hex(2 ** (n + m) - 1), "0", "0", "1", str(k), "25"],
+                             capture_output=True, text=True, timeout=secs).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if "FOUND" not in out:
+        return False if f"N={k} none" in out else None
+    X = [((1 << m) - 1) << (m * u) for u in range(n)] + [sum(1 << (m * u + v) for u in range(n)) for v in range(m)]
+    wire = {x: i for i, x in enumerate(X)}
+    gates = []
+    for op, a, b, z in re.findall(r"^\s+(and|or) ([0-9a-f]{16}) ([0-9a-f]{16}) -> ([0-9a-f]{16})", out, re.M):
+        gates.append([op, [wire[int(a, 16)], wire[int(b, 16)]]])
+        wire.setdefault(int(z, 16), n + m + len(gates) - 1)
+    return {"n": n + m, "gates": gates, "output": n + m + len(gates) - 1}
+
+
 def shown_false(lease):
     """rep_lower_gen.py --is-false (3x5, 4x5, 5x5: counting, read-once trees, or its Lean proof compiles, ~40 s on its own
     `slots` core under capmem 6G): True only when shown false. L-meta-21050 (4x5 <= 9): lsr stuck at error 1 for 240 s."""
@@ -174,6 +195,10 @@ def main(lease, out):
     if p is None:
         print("family not recognised", file=sys.stderr); sys.exit(3)
     n, k, table, rows, no_not, sk, rep = p
+    if rep and not sk:   # exact first: a circuit, or none at k (unit false), in seconds on 4x6
+        sk = liverep(*rep, k, int(os.environ.get("LIVEREP_S", 120)))
+        if sk is False:
+            print(f"UNSAT (liverep): no AND/OR circuit of <= {k} gates on the one-a-side points", file=sys.stderr); sys.exit(2)
     if rep and not sk and shown_false(lease):
         print("UNSAT (rep_lower_gen --is-false): false at this bound", file=sys.stderr); sys.exit(2)
     if rep and not sk:
