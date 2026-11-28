@@ -36,6 +36,8 @@ awk -F'\t' -v d="$DAY" '$1==d {c[$7" "$8]++} END{for(k in c) print c[k], k}' ../
 echo; echo "== machine"
 free -g | awk 'NR==2{print "memory: " $7 " GB available of " $2}'
 uptime | sed 's/.*load/load/'
+n=$(find $L -maxdepth 1 -name 'auto-*.log' -mmin -60 | wc -l); r=$(find $L -maxdepth 1 -name 'auto-*.log' -mmin -60 -exec grep -l 'capmem: not enough free memory' {} + 2>/dev/null | wc -l)
+echo "autosolve last hour: $r of $n runs hit 'capmem: no room' (exit 75, not started)"
 fleet-tools/slots 2>/dev/null | tail -3
 [ -f master/heavy.lock ] && { flock -n master/heavy.lock true && echo "heavy.lock: free" || echo "heavy.lock: HELD"; }
 
