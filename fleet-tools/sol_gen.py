@@ -45,8 +45,14 @@ def instance(T, n=6):
 
 def live(tab, lo=0, hi=16):
     """exact AND/OR size and a least circuit of a 6-input monotone table (fleet-tools/live mode 0)"""
-    o = subprocess.run([os.path.join(HERE, "live"), "%016x" % tab, "0x3f", "0", "0", str(lo), str(hi), "26"],
-                       capture_output=True, text=True, timeout=900).stdout
+    cmd = [os.path.join(HERE, "live"), "%016x" % tab, "0x3f", "0", "0", str(lo), str(hi), "26"]
+    o = None   # on the box while it is up (Table 2 M = 14 units took ~6 min of local live); exit 76 = box down, local as before
+    if os.path.exists(os.path.join(HERE, "..", "master", "leases", "box")) and not os.environ.get("SSH_CONNECTION"):
+        r = subprocess.run([os.path.join(HERE, "rrun.sh"), "-m", "2G", "-t", "900s", "--"] + cmd, capture_output=True, text=True,
+                           env={**os.environ, "RRUN_NOSYNC": "1"})
+        if r.returncode != 76: o = r.stdout
+    if o is None:
+        o = subprocess.run(cmd, capture_output=True, text=True, timeout=900).stdout
     m = re.search(r"N=(\d+) FOUND", o)
     if not m: return None, None
     wires = {sum(1 << a for a in range(64) if a >> i & 1): i for i in range(6)}
