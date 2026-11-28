@@ -62,8 +62,8 @@ if __name__ == "__main__":
             n = sum(r["per_handle"].values())
             if r["best"]:
                 b = r["best"][0]
-                best = f"{n} merged by others; smallest {b['path']} ({b['bytes']} B, {b['handle']} #{b['pr']}, {','.join(b['markers'])})"
-            else: best = "no merged file of this statement shape upstream"
+                best = f"{n} merged as stated by others (twin side: {r['twin']}); smallest {b['path']} ({b['bytes']} B, {b['handle']} #{b['pr']}, {','.join(b['markers'])})"
+            else: best = f"0 merged as stated (twin side: {r['twin']}, not a template for this side)"
         line = f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\t{len(ids)} units/{MINUTES}min\t{k}\t{best}\te.g. {sorted(ids)[-1]}"
         print("FAMILY-ALERT", line)
         if not DRY:

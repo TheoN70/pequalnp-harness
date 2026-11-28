@@ -52,6 +52,8 @@ def lease_for_title(title):
 def find(gap, clone=None, n=3, others=True):
     clone = clone or os.path.join(PENP, "pequalnp-proofs")
     sk = stmt_key(re.sub(r"(let \w+) :=", r"\1 ≔", gap["statement"]))
+    neg = lambda t: bool(re.match(r"[\s(]*¬", t))   # the key folds "¬ P" onto P: count the two sides apart
+    side = neg(gap["statement"]); twin = []
     # one-line theorem statements: "theorem PEqualNP.Outside.<mod> : <statement> := by"
     # the statement may span lines: take 12 lines of context and cut at ":= by"
     out = theorems(clone)
@@ -59,7 +61,7 @@ def find(gap, clone=None, n=3, others=True):
     for blk in re.split(r"\n(?=theorem PEqualNP\.Outside\.)", out):
         blk = re.sub(r"(let \w+) :=", r"\1 ≔", blk)   # a `let x :=` inside the statement is not its end
         m = re.match(r"theorem PEqualNP\.Outside\.(\w+) :(.*?)(:=|$)", blk, re.S)
-        if m and stmt_key(m.group(2)) == sk: mods.append(m.group(1))
+        if m and stmt_key(m.group(2)) == sk: (mods if neg(m.group(2)) == side else twin).append(m.group(1))
     paths = [D + m + ".lean" for m in dict.fromkeys(mods)]
     # ponytail: author from the squash subject "L-meta-123 (#456)" (0.5 s); `git log --name-only` took 112 s.
     # Files whose module is not the plain id (e.g. V_meta_9980__k13) show handle "?".
@@ -80,7 +82,7 @@ def find(gap, clone=None, n=3, others=True):
     for b, p, h, pr in rows[:n]:
         txt = git(clone, "show", "upstream/main:" + p)
         best.append({"path": p, "handle": h, "pr": pr, "bytes": b, "markers": [k for k in MARKS if k in txt], "text": txt})
-    return {"title_key": title_key(gap.get("title", "")), "stmt_key": sk, "per_handle": Counter(r[2] for r in rows),
+    return {"title_key": title_key(gap.get("title", "")), "stmt_key": sk, "per_handle": Counter(r[2] for r in rows), "twin": len(set(twin)),
             "best": best, "recent": sorted((r for r in rows if r[3] != "-"), key=lambda r: -int(r[3]))[:n]}
 
 def diff_hint(a, b, k=12):
@@ -97,7 +99,8 @@ if __name__ == "__main__":
     if not gap: sys.exit("no lease in master/leases/ with that title key: pass a lease json")
     r = find(gap, opt("--clone", None), int(opt("-n", 3)), "--all-handles" not in a)
     print("title key :", r["title_key"]); print("stmt key  :", r["stmt_key"][:200])
-    print("merged    :", sum(r["per_handle"].values()), dict(r["per_handle"].most_common()))
+    print("merged as stated:", sum(r["per_handle"].values()), dict(r["per_handle"].most_common()))
+    print("merged twin (other side):", r["twin"])
     for x in r["best"]:
         print(f"  {x['bytes']:>8} B  {x['handle']:<18} #{x['pr']:<6} {x['path']}  [{', '.join(x['markers'])}]")
     for b, p, h, pr in r["recent"]: print(f"  recent {b:>8} B  {h:<18} #{pr:<6} {p}")
