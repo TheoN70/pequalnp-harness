@@ -90,7 +90,15 @@ pin() { if [ -n "$core" ]; then taskset -c "$core" "$@"; else "$@"; fi; }
 # a Sol-sized file (> 100 KB, ~4-6 GB to check) takes master/heavy.lock like the generators' compiles, so two never overlap
 # (Claude Desktop OOM-killed at 11:37 on 2026-11-28 with several unlocked 6G checks running)
 chk_m=6G; [ "$(stat -c %s "$wt/$file" 2>/dev/null || echo 0)" -gt 307200 ] && chk_m=8G   # M = 15 one-NOT files (~350 KB) peak at 6.74 GB
-[ "$(stat -c %s "$wt/$file" 2>/dev/null || echo 0)" -gt 102400 ] && pin() { if [ -n "$core" ]; then flock "$PENP/master/heavy.lock" taskset -c "$core" "$@"; else flock "$PENP/master/heavy.lock" "$@"; fi; }
+# 100-300 KB (Table 2 Sol, ~4.3 GB): two checks at once, heavy.c1 / heavy.c2 (6G each in the 20G slice; Orchestrator 2026-11-28:
+# ~12 Table 2 units queued on heavy.lock); > 300 KB (one-NOT M = 15, 8G): heavy.lock alone, as before
+sz=$(stat -c %s "$wt/$file" 2>/dev/null || echo 0); hl=$PENP/master/heavy.lock
+if [ "$sz" -gt 102400 ] && [ "$sz" -le 307200 ]; then
+  hl=; for c in c1 c2; do exec 4>"$PENP/master/heavy.$c.lock"; flock -n 4 && { hl=held; break; }; done
+  [ -n "$hl" ] || { exec 4>"$PENP/master/heavy.c1.lock"; flock 4; }; hl=   # slot held on fd 4 until autosolve exits
+  pin() { if [ -n "$core" ]; then taskset -c "$core" "$@"; else "$@"; fi; }
+fi
+[ "$sz" -gt 307200 ] && pin() { if [ -n "$core" ]; then flock "$PENP/master/heavy.lock" taskset -c "$core" "$@"; else flock "$PENP/master/heavy.lock" "$@"; fi; }
 if [ -n "$dry" ]; then
   (cd "$wt/lean" && pin "$T/capmem" -m "$chk_m" lake build "$mod"); rc=$?
   git -C "$wt" checkout -q -f --detach upstream/main; git -C "$wt" clean -fdq lean/PEqualNP/Outside
