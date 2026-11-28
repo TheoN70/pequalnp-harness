@@ -57,11 +57,19 @@ def forms(E):
     return (nest(["(x %d && x %d)" % e for e in E], "||"), nest(["(b%d && b%d)" % e for e in E], "||"),
             nest(["(rawP.getD %d 0 &&& rawP.getD %d 0)" % e for e in E], "|||"))
 
+def run(cmd, secs, core):
+    """stdout of one search; on the box when PNP_BOX is set (rrun.sh, no sync per call), else local on `core`; "" on timeout"""
+    if os.environ.get("PNP_BOX"):
+        r = subprocess.run([os.path.join(HERE, "rrun.sh"), "-m", "3G", "-t", "%ds" % secs, "--"] + cmd, capture_output=True, text=True,
+                           env={**os.environ, "RRUN_NOSYNC": "1"})
+        if r.returncode != 76: return r.stdout
+    try: return subprocess.run(["taskset", "-c", core] + cmd, capture_output=True, text=True, timeout=secs).stdout
+    except subprocess.TimeoutExpired: return ""
+
 def lsg_witness(edges, G, secs=20, core=None):
     core = core or str(min(os.sched_getaffinity(0)))   # the caller's core (autosolve pins one with taskset)
     args = [str(x) for e in edges for x in e]
-    o = subprocess.run(["taskset", "-c", core, os.path.join(HERE, "lsg"), str(G), "1", str(secs), str(N)] + args,
-                       capture_output=True, text=True).stdout
+    o = run([os.path.join(HERE, "lsg"), str(G), "1", str(secs), str(N)] + args, secs + 30, core)
     gs = re.findall(r"^w(\d+) = (AND|OR)\(w(\d+),w(\d+)\)", o, re.M)
     if not gs: return None
     assert int(gs[0][0]) == N and len(gs) == G
@@ -126,20 +134,17 @@ def main15(g, E, lit, outp, clone, gates):
     def bound(i, Z):   # an overshoot makes its okE check search until it runs out of memory (36030: OOM at 8G), so
         core = str(8 + i % 6)   # exact liveg when it ends in 20 s, else the best of two lsg seeds at 10 s per level
         es = ",".join("%d-%d" % e for e in subs[Z])
-        try:
-            o = subprocess.run(["taskset", "-c", core, os.path.join(HERE, "liveg"), str(N), es, "0", "0", "0", "16", "26"],
-                               capture_output=True, text=True, timeout=20).stdout
-            m = re.findall(r"N=(\d+) FOUND", o)
-            if m: return int(m[0])
-        except subprocess.TimeoutExpired: pass
+        # on the box: exact liveg up to 120 s (Orchestrator: no lsg overshoot), locally 20 s
+        o = run([os.path.join(HERE, "liveg"), str(N), es, "0", "0", "0", "16", "26"], 120 if os.environ.get("PNP_BOX") else 20, core)
+        m = re.findall(r"N=(\d+) FOUND", o)
+        if m: return int(m[0])
         best = lsg_size(subs[Z], secs=10, core=core)
         for G in range(best - 1, 0, -1):
-            o = subprocess.run(["taskset", "-c", core, os.path.join(HERE, "lsg"), str(G), "2", "10", str(N)] + [str(x) for e in subs[Z] for x in e],
-                               capture_output=True, text=True).stdout
+            o = run([os.path.join(HERE, "lsg"), str(G), "2", "10", str(N)] + [str(x) for e in subs[Z] for x in e], 30, core)
             if re.search(r"^w\d+ =", o, re.M): best = G
             else: break
         return best
-    with ThreadPoolExecutor(2) as ex:   # liveg peaks ~2.2 GB: two at once fit the 5G scope autosolve gives this run
+    with ThreadPoolExecutor(8 if os.environ.get("PNP_BOX") else 2) as ex:   # box: 8 at once; locally liveg peaks ~2.2 GB: two at once fit the 5G scope autosolve gives this run
         sz = list(ex.map(lambda iz: bound(*iz), enumerate(Zs)))
     # one less on single-vertex restrictions: the kernel search cannot always prove their exact size (36030 proves 12 where
     # liveg gives 13 for Z = 4), and an unprovable bound costs more than 8 GB before it fails
