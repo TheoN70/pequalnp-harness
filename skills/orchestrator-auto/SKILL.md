@@ -43,6 +43,18 @@ around; the harness repo is public (no secrets); `capmem` on every heavy command
 4. Cuts / reductions (1/4 price) when the desk offers nothing else.
 5. Refute twins: a false unit pays only through its `refute` twin with a Lean negation (`rep_lower_gen.py`, `lrat/lower.sh`); events `REFUTABLE <id>`, Master leases the twin with `--proof`.
 
+## After every wave (the owner, 2026-11-28)
+
+"A chaque vague on veut diagnostiquer ce qui s'est passé et comment faire mieux la prochaine fois et améliorer en conséquence."
+A wave ends when the board's offerable count for its family falls back (or the all-handle PR rate for it drops). Within the hour:
+1. Scout measures, per family: leased / auto-started / AUTO-SUBMITTED / merged, the AUTO-FAIL rc mix, lease → PR time,
+   our PRs against the leaders' (count, timing), and units we released that others then proved.
+2. Orchestrator names the root cause of the biggest loss (not leased in time, search too slow, false "no circuit",
+   memory, slots, box off...) and assigns one or more fixes (Master rule, Harness tool, box / burst setting), each with
+   the number that will show on the next wave of that family whether it worked.
+3. A dated entry in `$PENP/work/waves/WAVES.md` (family, window, numbers, cause, fixes, measure) and a short French
+   summary to the owner. On the next wave of the same family, check the measure first.
+
 ## Journal discipline
 
 `JOURNAL.md`: one dated entry (UTC) per decision, experiment or result: what, why, outcome, points before/after.
