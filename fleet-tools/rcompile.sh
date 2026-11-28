@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Compile .lean files on the remote compile box, in parallel, each under its own memory cap; logs come back here.
+#   PNP_BOX=root@<host> rcompile.sh [-m 12G] [-p 10] [-t 40m] <file.lean>...
+# Box set up by Harness2 (2026-11-28): elan + the proofs clone at /root/pequalnp-proofs (read-only, no push creds),
+# Mathlib cache fetched. Prints "<file> rc=<rc> peak_kb=<kb> errors=<n>" per file; full log next to it as <file>.rlog.
+# A remote result is only a measurement: re-check locally with tools/pnp.sh check before any submit. The box holds
+# no GitHub token and no desk access; its address stays in PNP_BOX (never in this public repo).
+# rc 0 = compiles, 137 = over the cap, 124 = past -t. Nothing is submitted from the box: check + submit stay here.
+set -u
+box=${PNP_BOX:?set PNP_BOX=root@<compile box>}; mem=12G; par=10; tmo=40m
+while getopts m:p:t: o; do case $o in m) mem=$OPTARG;; p) par=$OPTARG;; t) tmo=$OPTARG;; *) exit 2;; esac; done; shift $((OPTIND - 1))
+[ $# -gt 0 ] || { echo "usage: rcompile.sh [-m 12G] [-p 10] [-t 40m] <file.lean>..." >&2; exit 2; }
+t0=$(date +%s); job=j$$-$t0; ssh -o BatchMode=yes "$box" "mkdir -p /root/jobs/$job" || exit 1
+scp -q -o BatchMode=yes "$@" "$box:/root/jobs/$job/" || exit 1
+ssh -o BatchMode=yes "$box" "cd /root/pequalnp-proofs && git fetch -q origin && git checkout -q -f --detach origin/main
+  . /root/.elan/env; cd lean; lake build -q PEqualNP.Defs >/dev/null || exit 1
+  ls /root/jobs/$job/*.lean | xargs -P $par -I{} sh -c 'systemd-run --scope -q -p MemoryMax=$mem -p MemorySwapMax=0 timeout $tmo /usr/bin/time -v lake env lean {} > {}.rlog 2>&1; echo \"\$(basename {}) rc=\$? peak_kb=\$(grep -oP \"Maximum resident set size \\(kbytes\\): \\K\\d+\" {}.rlog) errors=\$(grep -c \": error\" {}.rlog)\"'"
+for f in "$@"; do scp -q -o BatchMode=yes "$box:/root/jobs/$job/$(basename "$f").rlog" "$f.rlog"; done
+ssh -o BatchMode=yes "$box" "rm -r /root/jobs/$job"
+# remote use log for the owner's cost call (remote seconds vs PRs): master/leases/remote-hours.log
+echo "$(date -u +%FT%TZ) rcompile files=$# secs=$(( $(date +%s) - t0 )) $*" >> "$(dirname "$(readlink -f "$0")")/../master/leases/remote-hours.log"

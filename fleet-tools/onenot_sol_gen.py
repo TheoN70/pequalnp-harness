@@ -74,7 +74,13 @@ def lsg_size(edges, hi=16, secs=3, core="13"):
         else: break
     return best
 
-def compile_(path, clone, mem="6G", t="25m"):   # M = 15 files peak at 6.74 GB (upstream 36030): mem="8G", still one at a time (heavy.lock)
+def compile_(path, clone, mem="6G", t="25m"):
+    if os.environ.get("PNP_BOX"):   # remote compile box (rcompile.sh): 24G cap, no heavy.lock; check + submit stay local
+        r = subprocess.run([os.path.join(HERE, "rcompile.sh"), "-m", os.environ.get("SOL_REMOTE_MEM", "24G"), "-p", "1", "-t", t, os.path.abspath(path)],
+                           capture_output=True, text=True)
+        print(r.stdout.strip(), file=sys.stderr, flush=True)
+        m = re.search(r" rc=(\d+)", r.stdout); log = open(path + ".rlog", encoding="utf-8", errors="replace").read() if os.path.exists(path + ".rlog") else ""
+        return (int(m.group(1)) if m else 1), [int(x) for x in re.findall(r"^\S+?:(\d+):\d+: error", log, re.M)]   # M = 15 files peak at 6.74 GB (upstream 36030): mem="8G", still one at a time (heavy.lock)
     core = subprocess.run([os.path.join(HERE, "slots"), "1", "--range", "8-13"], capture_output=True, text=True).stdout.strip() or "13"
     r = subprocess.run(["flock", os.path.join(PENP, "master", "heavy.lock"), "taskset", "-c", core, os.path.join(HERE, "capmem"),
                         "-m", mem, "-t", t, "lake", "env", "lean", os.path.abspath(path)], cwd=os.path.join(clone, "lean"),
