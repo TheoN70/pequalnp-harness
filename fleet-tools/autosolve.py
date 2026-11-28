@@ -263,6 +263,40 @@ def shrink1(c, n, table, rows, no_not, secs=20):
     return None
 
 
+def race_circsat(n, k, table, rows, no_not, par=None):
+    """circsat on par input orders at once (natural, reversed, then seeded shuffles), one process each; the first answer
+    wins and the others are killed. A circuit is mapped back to the original inputs; an UNSAT on any order is an UNSAT
+    (complete solver). par: RACE_PAR, else 4 on the box (run over ssh by rrun.sh), 2 locally. L-meta-58249: 10 min on
+    the natural order, < 1 min reversed (Master 2026-11-28)."""
+    import multiprocessing as mp, random
+    par = int(os.environ.get("RACE_PAR") or (4 if os.environ.get("SSH_CONNECTION") else 2))
+    orders = [list(range(n)), list(range(n))[::-1]]
+    rnd = random.Random(1)
+    while len(orders) < par:
+        p = list(range(n)); rnd.shuffle(p)
+        if p not in orders: orders.append(p)
+    def solve(p, q):   # wire i of the permuted problem is original input p[i]
+        inv = [0] * n
+        for i, x in enumerate(p): inv[x] = i
+        rmap = lambda r: sum((r >> p[i] & 1) << i for i in range(n))
+        t2 = sum(1 << rmap(r) for r in range(2 ** n) if table >> r & 1) if rows is None else \
+             sum(1 << rmap(r) for r in rows if table >> r & 1)
+        c = circsat.solve(n, k, t2, None if rows is None else [rmap(r) for r in rows], no_not)
+        if c is not None:
+            c = {"n": c["n"], "output": c["output"],
+                 "gates": [[op, [p[a] if a < n else a for a in args]] for op, args in c["gates"]]}
+        q.put((p, c))
+    q = mp.Queue(); ps = [mp.Process(target=solve, args=(p, q), daemon=True) for p in orders[:par]]
+    for x in ps: x.start()
+    try:
+        p, c = q.get()
+    finally:
+        for x in ps:
+            if x.is_alive(): x.kill()
+    if c is not None: print("circsat race: order %s won" % p, file=sys.stderr)
+    return c
+
+
 def fits(c, n, table, rows, no_not):
     if no_not and any(op == "not" for op, _ in c["gates"]):
         return False
@@ -307,7 +341,7 @@ def main(lease, out):
         c, how = sk, "sketch" if not no_not else "lsr" if rep else "live"
     else:
         slot = sat_slot()
-        c, how = circsat.solve(n, k, table, rows, no_not), "circsat"
+        c, how = (race_circsat(n, k, table, rows, no_not), "circsat race") if mt else (circsat.solve(n, k, table, rows, no_not), "circsat")
         if c is None:
             print(f"UNSAT: no circuit of <= {k} gates", file=sys.stderr); sys.exit(2)
     json.dump(c, open(out, "w"))
