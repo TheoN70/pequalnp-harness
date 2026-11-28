@@ -138,7 +138,7 @@ def liverep(n, m, mask, k, secs):
     exe = os.path.join(os.path.dirname(os.path.abspath(__file__)), "liverep")
     if n * m > 64 or n + m > 20: return None
     try:
-        out = subprocess.run([exe, str(n), str(m), f"{mask:x}", hex(2 ** (n + m) - 1), "0", "0", "1", str(k), "25"],
+        out = subprocess.run([os.path.join(os.path.dirname(exe), "capmem"), "-m", "2G", "-t", "5m", exe, str(n), str(m), f"{mask:x}", hex(2 ** (n + m) - 1), "0", "0", "1", str(k), "25"],
                              capture_output=True, text=True, timeout=secs).stdout
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -197,8 +197,9 @@ def main(lease, out):
     n, k, table, rows, no_not, sk, rep = p
     if rep and not sk:   # exact first: a circuit, or none at k (unit false), in seconds on 4x6
         sk = liverep(*rep, k, int(os.environ.get("LIVEREP_S", 120)))
-        if sk is False:
-            print(f"UNSAT (liverep): no AND/OR circuit of <= {k} gates on the one-a-side points", file=sys.stderr); sys.exit(2)
+        # ponytail: "none" is NOT a proof: like live, liverep counts only circuits reading EVERY input (3x4 mask 0x8: says 6,
+        # true size 1; 19/30 random 3x4 disagree with circsat). A FOUND circuit is sound; none -> the old lsr / circsat path
+        if sk is False: sk = None
     if rep and not sk and shown_false(lease):
         print("UNSAT (rep_lower_gen --is-false): false at this bound", file=sys.stderr); sys.exit(2)
     if rep and not sk:
