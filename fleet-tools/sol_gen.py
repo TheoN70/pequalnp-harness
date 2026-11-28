@@ -79,7 +79,7 @@ def main():
     sid = gap["id"].replace("-", "_")
     tstr = re.search(r"Nat\.testBit \((\d+ \* 2 \^ 32 \+ \d+)\)", gap["statement"]).group(1)
     T = int(tstr.split("*")[0]) * 2 ** 32 + int(tstr.split("+")[1])
-    M, gates = live(T)
+    M, gates = live(T, hi=13)   # templates cover M = 11-13: none <= 13 -> exit 3 at once (was up to 16, ~7.5 min per M >= 14 unit)
     if "--witness" in sys.argv:
         gates = [tuple(g) for g in json.load(open(sys.argv[sys.argv.index("--witness") + 1]))]; M = len(gates)
     if M == 13: os.execv(sys.executable, [sys.executable, "-I", os.path.join(HERE, "sol13_gen.py")] + sys.argv[1:])   # willakone's 49521 engine

@@ -46,7 +46,7 @@ def main():
     sid = gap["id"].replace("-", "_")
     tstr = re.search(r"Nat\.testBit \((\d+ \* 2 \^ 32 \+ \d+)\)", gap["statement"]).group(1)
     T = int(tstr.split("*")[0]) * 2 ** 32 + int(tstr.split("+")[1])
-    M, gates = live(T)
+    M, gates = live(T, hi=13)   # templates cover M = 11-13: none <= 13 -> exit 3 at once (was up to 16, ~7.5 min per M >= 14 unit)
     if arg("--witness"):
         gates = [tuple(g) for g in json.load(open(arg("--witness")))]; M = len(gates)
     if M != 13: print("AND/OR size M = %s, not 13" % M, file=sys.stderr); sys.exit(3)
