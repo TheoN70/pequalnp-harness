@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Run one heavy search on the remote box (address in gitignored master/leases/box or PNP_BOX), same absolute paths there.
+#   rrun.sh [-m 6G] [-t 30m] -i in1,in2 -o out1,out2 -- <cmd> [args...]
+# Inputs are copied to the same path on the box (a lease JSON loses its "lease" field: the box never holds desk access),
+# outputs copied back; stdout/stderr and the exit code are the command's. fleet-tools is mirrored and built on the box
+# (rrun.sh --sync). Box unreachable: exit 76, the caller runs locally. Remote time logged in master/leases/remote-hours.log.
+set -u
+T=$(dirname "$(readlink -f "$0")"); PENP=$(dirname "$(dirname "$T")"); L=$PENP/master/leases
+box=${PNP_BOX:-$(cat "$L/box" 2>/dev/null)}; [ -n "$box" ] || exit 76
+S="ssh -o BatchMode=yes -o ConnectTimeout=10 $box"
+if [ "${1:-}" = --sync ]; then   # tools only: never master/ (leases)
+  rsync -a --delete --exclude sat-venv --exclude __pycache__ -e "ssh -o BatchMode=yes" "$T/" "$box:$T/" && $S "ln -sfn harness/fleet-tools $PENP/fleet-tools; ln -sfn harness/master $PENP/master; cd $T && make -s >/dev/null && { [ -x sat-venv/bin/python ] || { python3 -m venv sat-venv && sat-venv/bin/pip -q install -r requirements.txt; }; }"; exit; fi
+mem=6G tmo=30m ins= outs=
+while [ $# -gt 0 ] && [ "$1" != -- ]; do case $1 in -m) mem=$2;; -t) tmo=$2;; -i) ins=$2;; -o) outs=$2;; esac; shift 2; done; shift
+$S true 2>/dev/null || exit 76
+t0=$(date +%s); tmp=$(mktemp -d)
+for f in ${ins//,/ }; do
+  src=$f; if python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if "lease" in d else 1)' "$f" 2>/dev/null; then
+    src=$tmp/$(basename "$f"); python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); d.pop("lease"); json.dump(d, open(sys.argv[2], "w"))' "$f" "$src"; fi
+  $S "mkdir -p '$(dirname "$f")'" && scp -q -o BatchMode=yes "$src" "$box:$f" || exit 76; done
+for f in ${outs//,/ }; do $S "mkdir -p '$(dirname "$f")'"; done
+q=; for a in "$@"; do q="$q '${a//\'/\'\\\'\'}'"; done
+$S "cd '$PWD' 2>/dev/null || cd /; systemd-run --scope -q -p MemoryMax=$mem -p MemorySwapMax=0 timeout $tmo $q"; rc=$?
+for f in ${outs//,/ }; do scp -q -o BatchMode=yes "$box:$f" "$f" 2>/dev/null; done
+$S "rm -f ${ins//,/ } ${outs//,/ }" 2>/dev/null; rm -r "$tmp"
+echo "$(date -u +%FT%TZ) rrun secs=$(( $(date +%s) - t0 )) rc=$rc $(basename "$1")" >> "$L/remote-hours.log"
+exit $rc

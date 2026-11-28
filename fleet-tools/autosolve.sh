@@ -11,9 +11,15 @@
 # worktree); 3 family not recognised; 4 circsat UNSAT: no circuit within the bound (statement false); 5 unit already on main.
 # ponytail: a named worktree waits for its lock (30 min); the default pool takes a free one or exits 2 when all are busy.
 set -u
+# heavy <mem> <timeout> <inputs,> <outputs,> <cmd...>: on the remote box when master/leases/box (or PNP_BOX) is set (rrun.sh:
+# the lease JSON goes without its lease id), locally under taskset + capmem when the box is unset or unreachable (rc 76)
+heavy() { local m=$1 t=$2 i=$3 o=$4; shift 4
+  if [ -z "${LOCAL_ONLY:-}" ]; then "$T/rrun.sh" -m "$m" -t "$t" -i "$i" -o "$o" -- "$@"; local r=$?; [ $r = 76 ] || return $r; fi
+  taskset -c "$core" "$T/capmem" -m "$m" -t "$t" "$@"; }
 T=$(dirname "$(readlink -f "$0")"); PENP=$(dirname "$(dirname "$T")")
 lease=${1:?usage: autosolve.sh <lease.json> [worktree] [--dry]}; wt=${2:-}; dry=${3:-}
 [ "$wt" = --dry ] && { wt=; dry=--dry; }
+lease=$(readlink -f "$lease")   # absolute: rrun.sh runs it from the same path on the box
 export PNP_MODEL=${PNP_MODEL:-claude-sonnet-5-5}
 export SLOTS_RANGE=${SLOTS_RANGE:-0-13}   # Orchestrator 2026-11-27: all 14 cores while no Research runs (0-7 when one holds 8-13)
 if [ -n "$wt" ]; then exec 7>"$wt.lock"; flock -w 1800 7 || { echo "worktree busy for 30 min" >&2; exit 2; }
@@ -47,15 +53,15 @@ elif [ "${ONENOT_SOL:-1}" = 1 ] && grep -qE '"title": "(At fan-in two, one NOT g
   # (Orchestrator 2026-11-28: six cs8 runs repeated liveg at 2.2 GB each for 11-13 min, 13 GB of RAM)
   cs8() { [ -n "$gates" ] || exit 3; tpl="$wt/.pnp/cs_tpl.lean"; git -C "$wt" show upstream/main:lean/PEqualNP/Outside/L_meta_28120.lean > "$tpl" || exit 3
     exec 6>"$PENP/master/cs8.1.lock"; flock -n 6 || { exec 6>"$PENP/master/cs8.2.lock"; flock -w 600 6 || exit 6; }
-    timeout "${ONENOT_CS_S:-300}" taskset -c "$core" "$T/capmem" -m 2G -t 6m python3 -I "$T/onenot_cs8_gen.py" "$tpl" "$lease" "$wt/$file" --gates "$gates" || { echo "onenot_cs8_gen rc=$?" >&2; exit 3; }; exec 6>&-; }
+    heavy 2G "${ONENOT_CS_S:-300}s" "$tpl,$lease" "$wt/$file" python3 -I "$T/onenot_cs8_gen.py" "$tpl" "$lease" "$wt/$file" --gates "$gates" || { echo "onenot_cs8_gen rc=$?" >&2; exit 3; }; exec 6>&-; }
   # exact liveg up to 14 first (~120 s, 4G): a 13 or less goes straight to CoreSearch; inconclusive / 14 / none falls through to lsg triage
   es=$(python3 -I -c 'import json,re,sys; L=re.search(r"\(\[([\d, ]+)\] : List ℕ\)", json.load(open(sys.argv[1]))["gap"]["statement"]).group(1).split(","); print(",".join("%s-%s" % (L[i].strip(), L[i+1].strip()) for i in range(0, len(L), 2)))' "$lease" 2>/dev/null)
-  lgo="$wt/.pnp/liveg.out"; : > "$lgo"; [ -n "$es" ] && timeout "${ONENOT_LIVEG_S:-120}" taskset -c "$core" "$T/capmem" -m 4G -t 5m "$T/liveg" 8 "$es" 0 0 0 14 26 > "$lgo" 2>/dev/null
+  lgo="$wt/.pnp/liveg.out"; : > "$lgo"; [ -n "$es" ] && heavy 4G "${ONENOT_LIVEG_S:-120}s" "" "" "$T/liveg" 8 "$es" 0 0 0 14 26 > "$lgo" 2>/dev/null
   lm=$(sed -n 's/.*N=\([0-9]*\) FOUND.*/\1/p' "$lgo" | head -1)
   gates=$([ -n "$lm" ] && python3 -I -c 'import json,re,sys; o=open(sys.argv[1]).read().split("FOUND",1)[1]; print(json.dumps([[op,[int(a),int(b)]] for op,a,b in re.findall(r"w\d+ = (and|or) \[(\d+), (\d+)\]", o)]))' "$lgo")
   echo "onenot liveg <= 14: ${lm:-inconclusive}" >&2
   if [ -n "$lm" ] && [ "$lm" -le 13 ]; then cs8
-  elif ! taskset -c "$core" "$T/capmem" -m 1G -t 5m python3 -I "$T/onenot_sol_gen.py" "$lease" /dev/null --triage; then cs8
+  elif ! heavy 1G 5m "$lease" "" python3 -I "$T/onenot_sol_gen.py" "$lease" /dev/null --triage; then cs8
   else
   [ -s "$PENP/master/leases/box" ] && [ -z "${PNP_BOX:-}" ] && export PNP_BOX=$(cat "$PENP/master/leases/box")   # M = 15 compiles on the remote box (gitignored address; first proof 34228, PR #59441)
   ot=3000 ct=30m; [ -n "${PNP_BOX:-}" ] && ot=6000 ct=100m   # remote fit + full compile took 52 min on 34228
@@ -69,7 +75,7 @@ elif grep -qE '"title": "(On five input bits, three|Three) ordered outputs' "$le
   [ $rc = 3 ] && { timeout "${THREE_S:-600}" taskset -c "$core" python3 -I "$T/three_out_fit_gen.py" "$lease" "$wt/$file"; rc=$?; }   # true "fit" unit (foudres L-meta-50062)
   [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc
 else
-CAPMEM_WAIT_S=${CAPMEM_WAIT_S:-20} timeout "${AUTOSOLVE_S:-120}" taskset -c "$core" "$T/capmem" -m ${AUTOSOLVE_MEM:-2G} "$T/sat-venv/bin/python" -I "$T/autosolve.py" "$lease" "$wt/.pnp/$id.circuit.json"
+CAPMEM_WAIT_S=${CAPMEM_WAIT_S:-20} heavy ${AUTOSOLVE_MEM:-2G} "${AUTOSOLVE_S:-120}s" "$lease" "$wt/.pnp/$id.circuit.json" "$T/sat-venv/bin/python" -I "$T/autosolve.py" "$lease" "$wt/.pnp/$id.circuit.json"
 rc=$?; [ $rc = 3 ] && exit 3; [ $rc = 2 ] && exit 4; [ $rc = 0 ] || exit 2
 python3 -I "$T/circuit2lean.py" "$lease" "$wt/.pnp/$id.circuit.json" -o "$wt/$file" || exit 1
 fi
