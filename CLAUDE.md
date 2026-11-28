@@ -109,7 +109,7 @@ Any other undocumented pequalnp.com URL stays forbidden: never probe one.
    (round robin after `leases/last-assigned`, lanes listed in `NORMAL_LANES`).
 2. Before giving the step to a lane, it auto-releases it to the desk (no lane spends time on it) when:
    - `master/verdicts.txt` already judges this id (unless every blocker id listed there is now merged upstream: `UNBLOCKED`);
-   - the title matches an always-open family (regex in `grab.sh`) → `missing_lemma`;
+   - the title matches an always-open family (regex in `grab.sh`) → `missing_lemma` (since 2026-11-28 also "seeded binary AND/OR … erasure": 5/5 research-sized, 0 merged);
    - the statement uses `FoldExtra.` / `SyntacticFold.` (absent from main) → `does_not_elaborate`;
    - it is a negation refuted by its merged twin (`twin_merged.py`) → `statement_seems_false`;
    - someone else already has an open PR on it, or on its positive twin (id − 1) for a negation → `other`;
