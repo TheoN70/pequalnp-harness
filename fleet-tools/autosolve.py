@@ -141,6 +141,8 @@ def liverep(n, m, mask, k, secs):
     value of e_v alone, below e_v + e_w by monotonicity), y_v unread forces column v <= every other column; 0 disagreements
     with circsat --no-not on random 3x4 (Harness4 2026-11-28)."""
     exe = os.path.join(os.path.dirname(os.path.abspath(__file__)), "liverep")
+    os.environ.setdefault("CAPMEM_RESERVE_G", "1"); os.environ.setdefault("CAPMEM_WAIT_S", "30")   # < 0.6 GB used; a 600 s wait for 2+4G
+    # free stalled 54343 past its 120-400 s budgets on a saturated machine (Normal5, 2026-11-28), the search itself takes 1 s
     if n * m > 64 or n + m > 20: return None
     A = lambda u, v: mask >> (m * u + v) & 1
     drop = [u for u in range(n) if all(A(u, v) <= A(w, v) for w in range(n) for v in range(m))] + \
@@ -149,7 +151,7 @@ def liverep(n, m, mask, k, secs):
     for sub in range(1 << len(drop)):
         vm = (2 ** (n + m) - 1) & ~sum(1 << drop[b] for b in range(len(drop)) if sub >> b & 1)
         try:
-            out = subprocess.run([os.path.join(os.path.dirname(exe), "capmem"), "-m", "2G", "-t", "5m", exe, str(n), str(m),
+            out = subprocess.run([os.path.join(os.path.dirname(exe), "capmem"), "-m", "1G", "-t", "5m", exe, str(n), str(m),
                                   f"{mask:x}", hex(vm), "0", "0", "1", str(k), "25"],
                                  capture_output=True, text=True, timeout=max(1, secs - (time.time() - t0))).stdout
         except (OSError, subprocess.TimeoutExpired):
@@ -174,6 +176,7 @@ def twolit_live(n, M, k, secs):
     (none of <= k gates) or None (time out). The live-wire search reads every input it is given, and with NOT any input
     may go unread, so this takes the min over all input subsets (2^n runs, n <= 6 in practice)."""
     exe = os.path.join(os.path.dirname(os.path.abspath(__file__)), "livetl")
+    os.environ.setdefault("CAPMEM_RESERVE_G", "1"); os.environ.setdefault("CAPMEM_WAIT_S", "30")
     P = [(i, j) for i in range(n) for j in range(i, n)]
     if len(P) > 64: return None
     F = sum(1 << p for p, (i, j) in enumerate(P) if M >> (n * i + j) & 1)
@@ -185,7 +188,7 @@ def twolit_live(n, M, k, secs):
         hi = k if best is None else len(best["gates"]) - 1
         if hi < 1: break
         try:
-            out = subprocess.run([os.path.join(os.path.dirname(exe), "capmem"), "-m", "2G", "-t", "5m", exe, str(n), f"{F:x}",
+            out = subprocess.run([os.path.join(os.path.dirname(exe), "capmem"), "-m", "1G", "-t", "5m", exe, str(n), f"{F:x}",
                                   hex(vm), "2", "0", "1", str(hi), "24"], capture_output=True, text=True, timeout=left).stdout
         except (OSError, subprocess.TimeoutExpired):
             return None
