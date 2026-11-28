@@ -30,7 +30,8 @@ LOG="$OUT/events.log"; touch "$LOG"
 # AUTO-PARKED (Orchestrator 2026-11-28: one-NOT positives released after autosolve rc 2/3/6 were merged by others within the
 # hour): a "saves nothing" positive whose auto log shows a witness goes to the first free busy-park1..4 (beaten like any
 # busy file, listed in parked.txt; Master releases it after 2 h) instead of a release, while capacity keeps >= 3 slots free
-park_try() { # <leases dir> <slot> <id> <rc>: 0 = parked
+park_try() { # <leases dir> <slot> <id> <rc>: 0 = parked; AUTO_PARK=1 to park (default 0 since 2026-11-28 20:18: remote box off)
+  [ "${AUTO_PARK:-0}" = 1 ] || return 1
   case $4 in 2|3|6) ;; *) return 1;; esac
   grep -q '"title": "At fan-in two, one NOT gate saves nothing on edges' "$1/$3.json" 2>/dev/null || return 1
   grep -qE 'lsg 15 True|onenot liveg <= 14: [0-9]' "$1/auto-$3.log" 2>/dev/null || return 1
@@ -43,6 +44,7 @@ park_try() { # <leases dir> <slot> <id> <rc>: 0 = parked
 }
 export -f park_try
 if [ "${1:-}" = --park-demo ]; then   # self-check on a fake leases dir
+  export AUTO_PARK=1
   d=$(mktemp -d); t='{"gap": {"title": "At fan-in two, one NOT gate saves nothing on edges (x)"}}'
   for k in 1 2 3 4 5 6; do echo "$t" > "$d/L-meta-$k.json"; echo "triage: lsg 15 True, 14 False" > "$d/auto-L-meta-$k.log"; echo "L-meta-$k" > "$d/busy-auto$k"; done
   echo 12 > "$d/capacity"; echo "triage: lsg 15 False" > "$d/auto-L-meta-6.log"
