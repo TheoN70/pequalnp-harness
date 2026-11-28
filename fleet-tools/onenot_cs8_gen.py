@@ -164,6 +164,7 @@ def main():
     sets = "set_option maxRecDepth 16000 in\nset_option maxHeartbeats 0 in\n"
     body = stmt[len("∀ x : Fin 8 → Bool, "):] if False else None
     rhs = re.search(r"Circuit\.eval ⟨gates, o⟩ \(List\.ofFn x\) = (decide \(.*?\)\)) →", stmt).group(1)
+    while rhs.count(")") > rhs.count("("): rhs = rhs[:-1]   # statement written "(∀ x, ... = decide (...))": drop the outer ")"
     tail = (f"end CoreSearch\ndef target : F := fun x => {tgt}\n\n\n{sets}theorem lower : Low {M - 1} target := {term}\n\n"
             f"def witness : List Gate := [{W}]\n\n"
             "theorem witness_ok : ∀ g ∈ witness, (g.op = .and ∨ g.op = .or) ∧ g.inputs.length ≤ 2 := by\n  simp [witness]\n\n"
