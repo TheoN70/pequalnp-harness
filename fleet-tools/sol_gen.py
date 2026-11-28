@@ -43,16 +43,19 @@ def instance(T, n=6):
                 raw=[sum(((a >> i & 1) << c) | ((b >> i & 1) << (NN + c)) for c, (a, b, _) in enumerate(co)) for i in range(n)],
                 segX=segX, segY=sp("y", segX[-1][1]), mins=mins)
 
+LIVE_S = int(os.environ.get("SOL_LIVE_S", 180))   # Orchestrator 2026-11-28: a M >= 14 unit spent ~6.5 min proving none <= 13
+
 def live(tab, lo=0, hi=16):
     """exact AND/OR size and a least circuit of a 6-input monotone table (fleet-tools/live mode 0)"""
     cmd = [os.path.join(HERE, "live"), "%016x" % tab, "0x3f", "0", "0", str(lo), str(hi), "26"]
     o = None   # on the box while it is up (Table 2 M = 14 units took ~6 min of local live); exit 76 = box down, local as before
     if os.path.exists(os.path.join(HERE, "..", "master", "leases", "box")) and not os.environ.get("SSH_CONNECTION"):
-        r = subprocess.run([os.path.join(HERE, "rrun.sh"), "-m", "2G", "-t", "900s", "--"] + cmd, capture_output=True, text=True,
+        r = subprocess.run([os.path.join(HERE, "rrun.sh"), "-m", "2G", "-t", "%ss" % LIVE_S, "--"] + cmd, capture_output=True, text=True,
                            env={**os.environ, "RRUN_NOSYNC": "1"})
         if r.returncode != 76: o = r.stdout
     if o is None:
-        o = subprocess.run(cmd, capture_output=True, text=True, timeout=900).stdout
+        try: o = subprocess.run(cmd, capture_output=True, text=True, timeout=LIVE_S).stdout
+        except subprocess.TimeoutExpired: o = ""   # no answer in SOL_LIVE_S: M unknown, exit 3 (released other, re-offered)
     m = re.search(r"N=(\d+) FOUND", o)
     if not m: return None, None
     wires = {sum(1 << a for a in range(64) if a >> i & 1): i for i in range(6)}
