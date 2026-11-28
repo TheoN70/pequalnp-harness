@@ -13,6 +13,7 @@ if [ "${1:-}" = --sync ]; then   # tools only: never master/ (leases)
 mem=6G tmo=30m ins= outs=
 while [ $# -gt 0 ] && [ "$1" != -- ]; do case $1 in -m) mem=$2;; -t) tmo=$2;; -i) ins=$2;; -o) outs=$2;; esac; shift 2; done; shift
 $S true 2>/dev/null || exit 76
+flock "$L/box-sync.lock" "$0" --sync >/dev/null 2>&1   # incremental: other sessions edit fleet-tools, the box must never run a stale copy
 t0=$(date +%s); tmp=$(mktemp -d)
 for f in ${ins//,/ }; do
   src=$f; if python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if "lease" in d else 1)' "$f" 2>/dev/null; then
