@@ -187,7 +187,10 @@ try_unlocked() { # $1 = lane, $2 = extra query; returns 1 when the desk had noth
   # a step this handle already holds (note "already hold") belongs to the other session: never hand it on
   # gap null: the answer names when to ask again (retry_after_s, 1..3600 s); the caller waits that long
   read -r id retry_s <<< "$(python3 -c 'import json,re,sys; d=json.load(open(sys.argv[1])); g=d.get("gap"); ok=g and re.fullmatch(r"L-[a-z]+-\d+", g.get("id","")); w=d.get("retry_after_s"); print(g["id"] if ok else "-", w if type(w) is int and 1 <= w <= 3600 else 300)' "$f" 2>/dev/null)"
-  [ -z "$id" ] || [ "$id" = - ] && return 1
+  if [ -z "$id" ] || [ "$id" = - ]; then   # NEXT-EMPTY at most once a minute: does the desk pace us, and how (Orchestrator 2026-11-28)
+    [ $(( $(date +%s) - ${last_empty:-0} )) -ge 60 ] && { last_empty=$(date +%s)
+      log "NEXT-EMPTY $1 retry_after=$retry_s note=$(python3 -I -c 'import json,sys; print(str(json.load(open(sys.argv[1])).get("note",""))[:80].replace("\n"," "))' "$f" 2>/dev/null)"; }
+    return 1; fi
   # at its cap the desk hands back a step we already hold (note "release one to get another"): never give it to a 2nd lane
   # the desk re-issues that step under a NEW lease id (the old one then answers 410): keep the new one so beats keep working
   grep -qxF "$id" "$OUT"/busy-* 2>/dev/null && { mv "$f" "$OUT/$id.json"; log "CAPPED $1 $id already held, lease re-issued"; return 1; }
