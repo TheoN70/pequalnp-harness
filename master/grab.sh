@@ -304,6 +304,10 @@ orphans_unlocked() { # an auto slot whose autosolve died (killed at 04:50 on 202
     rm -f "$b"; log "AUTO-RELEASED $s $id other (orphan)"
   done
 }
+box_up() { # the remote box answered within the last 2 min (one probe per minute at most; rrun.sh exit 76 = down)
+  [ -s "$OUT/box" ] || return 1
+  [ -n "$(find "$OUT/box.up" -mmin -1 2>/dev/null)" ] || { if RRUN_NOSYNC=1 "$OUT/../../fleet-tools/rrun.sh" -- true >/dev/null 2>&1; then touch "$OUT/box.up"; else rm -f "$OUT/box.up"; fi; }
+  [ -n "$(find "$OUT/box.up" -mmin -2 2>/dev/null)" ]; }
 next_free() { # round robin: first lane without a busy file, after the last one assigned; none at the desk's capacity
   local last l on= cap
   cap=$(cat "$OUT/capacity" 2>/dev/null)
@@ -317,6 +321,7 @@ next_free() { # round robin: first lane without a busy file, after the last one 
     # AUTO_NEEDS_LANE=1 restores the 11-27 gate; default 0 (Orchestrator 2026-11-28 18:3x: lanes always busy, auto slots idle
     # since 18:01 while ~270 two-lit/RepSizeAtMost units/h went to other handles): an rc 2/3 with no lane free is released or parked
     [ "${AUTO_NEEDS_LANE:-0}" = 1 ] && [ -z "$lane_free" ] && case " $AUTO_LANES " in *" $l "*) [ "$l" = "$last" ] && on=1; continue;; esac
+    case $l in auto8|auto9|auto1[0-9]) box_up || { [ "$l" = "$last" ] && on=1; continue; };; esac   # slots 8+ only while the box answers
     [ -n "$on" ] && [ ! -e "$OUT/busy-$l" ] && { echo "$l"; return; }
     [ "$l" = "$last" ] && on=1
   done

@@ -15,7 +15,7 @@ set -u
 # the lease JSON goes without its lease id), locally under taskset + capmem when the box is unset or unreachable (rc 76)
 heavy() { local m=$1 t=$2 i=$3 o=$4; shift 4
   if [ -z "${LOCAL_ONLY:-}" ]; then "$T/rrun.sh" -m "$m" -t "$t" -i "$i" -o "$o" -- "$@"; local r=$?; [ $r = 76 ] || return $r; fi
-  taskset -c "$core" "$T/capmem" -m "$m" -t "$t" "$@"; }
+  if [ -n "${core:-}" ]; then taskset -c "$core" "$T/capmem" -m "$m" -t "$t" "$@"; else "$T/capmem" -m "$m" -t "$t" "$@"; fi; }
 T=$(dirname "$(readlink -f "$0")"); PENP=$(dirname "$(dirname "$T")")
 lease=${1:?usage: autosolve.sh <lease.json> [worktree] [--dry]}; wt=${2:-}; dry=${3:-}
 [ "$wt" = --dry ] && { wt=; dry=--dry; }
@@ -24,7 +24,8 @@ export PNP_MODEL=${PNP_MODEL:-claude-sonnet-5-5}
 export SLOTS_RANGE=${SLOTS_RANGE:-0-13}   # Orchestrator 2026-11-27: all 14 cores while no Research runs (0-7 when one holds 8-13)
 if [ -n "$wt" ]; then exec 7>"$wt.lock"; flock -w 1800 7 || { echo "worktree busy for 30 min" >&2; exit 2; }
 else
-  for i in $(seq 1 "${AUTO_PAR:-7}"); do wt=$PENP/pequalnp-auto$i; exec 7>"$wt.lock"; flock -n 7 && break; wt=; done
+  box=; [ -z "${LOCAL_ONLY:-}" ] && RRUN_NOSYNC=1 "$T/rrun.sh" -- true 2>/dev/null && box=1   # searches on the box: 12 runs, else 7
+  for i in $(seq 1 "${AUTO_PAR:-$([ -n "$box" ] && echo 12 || echo 7)}"); do wt=$PENP/pequalnp-auto$i; exec 7>"$wt.lock"; flock -n 7 && break; wt=; done
   [ -n "$wt" ] || { echo "all autosolve worktrees busy" >&2; exit 2; }
 fi
 if [ ! -d "$wt" ]; then
@@ -37,7 +38,7 @@ git -C "$wt" clean -fdq lean/PEqualNP/Outside   # skeletons left by an earlier f
 read -r id file mod < <(python3 -I -c 'import json,sys; g=json.load(open(sys.argv[1]))["gap"]; print(g["id"], g["file"], g["module"])' "$lease") || exit 3
 out=$(python3 -I "$T/take_lease.py" "$lease" "$wt") || exit 1
 case $out in *"ALREADY EXISTED"*) [ -z "$dry" ] && { echo "$id is already on main" >&2; exit 5; } ;; esac
-w=0; until core=$("$T/slots" 1 2>/dev/null); do   # a full machine (Research) gets CORE_WAIT_S (60) s to free a core
+w=0; until core=$("$T/slots" 1 2>/dev/null) || [ -n "${box:-}" ]; do   # box up: the search runs there, no local core needed   # a full machine (Research) gets CORE_WAIT_S (60) s to free a core
   w=$((w + 2)); [ $w -ge "${CORE_WAIT_S:-60}" ] && { echo "no free core in ${CORE_WAIT_S:-60} s" >&2; exit 2; }; sleep 2; done
 if grep -q '"title": "Table 2: for the monotone six-input' "$lease"; then   # Sol engine, M = 11 or 12 (sol_fit.py)
   timeout "${SOL_S:-900}" python3 -I "$T/sol_fit.py" "$lease" "$wt/$file"; rc=$?
