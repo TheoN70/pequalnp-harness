@@ -63,7 +63,7 @@ elif [ "${ONENOT_SOL:-1}" = 1 ] && grep -qE '"title": "(At fan-in two, one NOT g
   if [ -n "$lm" ] && [ "$lm" -le 13 ]; then cs8
   elif ! heavy 1G 5m "$lease" "" python3 -I "$T/onenot_sol_gen.py" "$lease" /dev/null --triage; then cs8
   else
-  [ -s "$PENP/master/leases/box" ] && [ -z "${PNP_BOX:-}" ] && export PNP_BOX=$(cat "$PENP/master/leases/box")   # M = 15 compiles on the remote box (gitignored address; first proof 34228, PR #59441)
+  [ -s "$PENP/master/leases/box" ] && [ -z "${PNP_BOX:-}" ] && [ -z "${LOCAL_ONLY:-}" ] && "$T/rrun.sh" -- true && export PNP_BOX=$(cat "$PENP/master/leases/box")   # box down: local limits (1 check, <= 5 s)   # M = 15 compiles on the remote box (gitignored address; first proof 34228, PR #59441)
   ot=3000 ct=30m om=5G; [ -n "${PNP_BOX:-}" ] && ot=6000 ct=100m om=1G   # remote fit + full compile took 52 min on 34228
   nl=1; [ -n "${PNP_BOX:-}" ] && nl=${ONENOT_PAR:-3}   # compiles on the box: 3 one-NOT runs at once (onenot.1-3.lock), else 1
   lk=; for i in $(seq 1 "$nl"); do exec 5>"$PENP/master/onenot.$i.lock"; flock -n 5 && { lk=$i; break; }; done

@@ -87,6 +87,8 @@ def compile_(path, clone, mem="6G", t="25m"):
         r = subprocess.run([os.path.join(HERE, "rcompile.sh"), "-m", os.environ.get("SOL_REMOTE_MEM", "24G"), "-p", "1", "-t", t, os.path.abspath(path)],
                            capture_output=True, text=True)
         print(r.stdout.strip(), file=sys.stderr, flush=True)
+        if r.returncode == 76 or not re.search(r" rc=\d+", r.stdout):   # box down or lost: compile here as before
+            print("box unreachable: local compile", file=sys.stderr); os.environ.pop("PNP_BOX", None); return compile_(path, clone, mem, t)
         m = re.search(r" rc=(\d+)", r.stdout); log = open(path + ".rlog", encoding="utf-8", errors="replace").read() if os.path.exists(path + ".rlog") else ""
         pk = re.search(r"peak_kb=(\d+)", r.stdout); wall = re.search(r"Elapsed \(wall clock\) time \(h:mm:ss or m:ss\): (?:(\d+):)?(\d+):", log)
         mins = int(wall.group(1) or 0) * 60 + int(wall.group(2)) if wall else 0
@@ -138,7 +140,9 @@ def main15(g, E, lit, outp, clone, gates):
         o = run([os.path.join(HERE, "liveg"), str(N), es, "0", "0", "0", "16", "26"], 120 if os.environ.get("PNP_BOX") else 20, core)
         m = re.findall(r"N=(\d+) FOUND", o)
         if m: return int(m[0])
-        best = lsg_size(subs[Z], secs=10, core=core)
+        best = lsg_size(subs[Z], secs=10, core=core) or lsg_size(subs[Z], secs=30, core=core)
+        if best is None:   # nothing found up to 16 (56123): a safe but weak bound; the fit and the root decide
+            print("bound Z=%d: no liveg / lsg size, using %d" % (Z, len(subs[Z]) // 2), file=sys.stderr); return len(subs[Z]) // 2
         for G in range(best - 1, 0, -1):
             o = run([os.path.join(HERE, "lsg"), str(G), "2", "10", str(N)] + [str(x) for e in subs[Z] for x in e], 30, core)
             if re.search(r"^w\d+ =", o, re.M): best = G
@@ -206,23 +210,31 @@ def main15(g, E, lit, outp, clone, gates):
     if rc or errs: print("baseFloor pre-check failed (rc=%d, %d errors): floor too heavy for 8G" % (rc, len(errs)), file=sys.stderr); sys.exit(3)
     if os.environ.get("PNP_BOX"):   # per-lemma fit on the box (Orchestrator 2026-11-28): one small file per Z, only its p_Z / g_Z live;
         import tempfile                 # a bad bound costs > 24G inside the whole file, here it fails alone under 6G
-        for k in range(4):
+        groups = [list(rt)[i:i + 8] for i in range(0, len(rt), 8)]   # 8 Zs per file; a failing group is split per Z next round
+        for k in range(6):
             src = render().split("\n"); d = tempfile.mkdtemp(prefix="fit", dir=os.path.dirname(os.path.abspath(outp))); files = {}
-            for z in rt:
-                fl, cur = list(src), None
+            for gi, grp in enumerate(groups):
+                live = {"p_%d" % z for z in grp} | {"g_%d" % z for z in grp}; fl, cur = list(src), None
                 for i, l in enumerate(fl):
                     m = re.match(r"(?:lemma|theorem) (\w+)", l); cur = m.group(1) if m else cur
-                    if "decide +kernel" in l and cur and cur not in ("p_%d" % z, "g_%d" % z) and re.match(r"(p_\d+|g_\d+|case_\d+|casesCover|base\d+_\d+|fullShardsCover)$", cur):
+                    if "decide +kernel" in l and cur and cur not in live and re.match(r"(p_\d+|g_\d+|case_\d+|casesCover|base\d+_\d+|fullShardsCover)$", cur):
                         fl[i] = l.replace("by decide +kernel", "by sorry")
-                f = os.path.join(d, "z%d.lean" % z); open(f, "w", encoding="utf-8").write("\n".join(fl)); files[f] = z
-            r = subprocess.run([os.path.join(HERE, "rcompile.sh"), "-m", "6G", "-p", "5", "-t", "10m"] + list(files), capture_output=True, text=True)
-            bad = {int(m.group(1)) for m in re.finditer(r"^z(\d+)\.lean rc=(\d+) peak_kb=\S* errors=(\d+)", r.stdout, re.M) if m.group(2) != "0" or m.group(3) != "0"}
-            seen = {int(m.group(1)) for m in re.finditer(r"^z(\d+)\.lean rc=", r.stdout, re.M)}
+                f = os.path.join(d, "g%d.lean" % gi); open(f, "w", encoding="utf-8").write("\n".join(fl)); files["g%d" % gi] = grp
+            if not os.environ.get("PNP_BOX"): break   # box lost during the fit: the full-file loop below goes on locally
+            r = subprocess.run([os.path.join(HERE, "rcompile.sh"), "-m", "8G", "-p", "4", "-t", "12m"] + [os.path.join(d, f + ".lean") for f in files],
+                               capture_output=True, text=True)
+            res = {m.group(1): m.group(2) == "0" and m.group(3) == "0" for m in re.finditer(r"^(g\d+)\.lean rc=(\d+) peak_kb=\S* errors=(\d+)", r.stdout, re.M)}
             subprocess.run(["rm", "-r", d])
-            print("remote fit %d: %d/%d lemmas checked, lowered %s" % (k, len(seen), len(rt), sorted(bad)), file=sys.stderr, flush=True)
-            if len(seen) < len(rt): print("remote fit: missing results", file=sys.stderr); sys.exit(2)
-            if not bad: break
-            for z in bad: rt[z] -= 1
+            if len(res) < len(files):
+                if r.returncode == 76 or not res: print("box unreachable: fit stops, local compiles", file=sys.stderr); os.environ.pop("PNP_BOX", None); break
+                print("remote fit: missing results", file=sys.stderr); sys.exit(2)
+            failed = [files[g] for g, ok in res.items() if not ok]
+            print("remote fit %d: %d files, %d failed groups %s" % (k, len(files), len(failed), failed), file=sys.stderr, flush=True)
+            if not failed: break
+            groups = []
+            for grp in failed:
+                if len(grp) > 1: groups += [[z] for z in grp]   # locate the bad Z first
+                else: rt[grp[0]] -= 1; groups.append(grp)       # a single Z that fails: lower it, check it again
     for k in range(6):
         src = render(); open(outp, "w", encoding="utf-8").write(src)
         rc, errs = compile_(outp, clone, "8G")
