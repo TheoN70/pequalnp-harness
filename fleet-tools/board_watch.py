@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 LEASES = os.path.join(HERE, "..", "master", "leases")
 VERDICTS = os.path.join(HERE, "..", "master", "verdicts.txt")
 FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from the titles of our leases (2026-11-28)
+    ("two-lit-not", r"^The two-lit function of the graph H on \d+ points.* AND/OR/NOT circuit"),   # signed: autosolve often times out
     ("two-lit", r"^The two-lit function of the graph H on \d+ points"),
     ("one-a-side", r"^One-a-side promise: the \d+ by \d+ bipartite graph with mask \d+ has a fan-in-two AND/OR circuit"),
     ("one-a-side", r"graph with mask \d+ is represented on the one-a-side promise by an AND/OR circuit"),
