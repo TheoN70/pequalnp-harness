@@ -80,6 +80,11 @@ def compile_(path, clone, mem="6G", t="25m"):
                            capture_output=True, text=True)
         print(r.stdout.strip(), file=sys.stderr, flush=True)
         m = re.search(r" rc=(\d+)", r.stdout); log = open(path + ".rlog", encoding="utf-8", errors="replace").read() if os.path.exists(path + ".rlog") else ""
+        pk = re.search(r"peak_kb=(\d+)", r.stdout); wall = re.search(r"Elapsed \(wall clock\) time \(h:mm:ss or m:ss\): (?:(\d+):)?(\d+):", log)
+        mins = int(wall.group(1) or 0) * 60 + int(wall.group(2)) if wall else 0
+        if not path.endswith(".floor.lean") and m and m.group(1) == "0" and (pk and int(pk.group(1)) > 10_500_000 or mins >= 17):
+            # ponytail: compiles on the box but the local check (capmem 10G) or the checker (~20 min) would fail: 35558 took 36 GB / 21:44
+            print("compiles on the box but too heavy for the local check / checker (peak %s kB, %d min)" % (pk and pk.group(1), mins), file=sys.stderr); sys.exit(2)
         return (int(m.group(1)) if m else 1), [int(x) for x in re.findall(r"^\S+?:(\d+):\d+: error", log, re.M)]   # M = 15 files peak at 6.74 GB (upstream 36030): mem="8G", still one at a time (heavy.lock)
     core = subprocess.run([os.path.join(HERE, "slots"), "1", "--range", "8-13"], capture_output=True, text=True).stdout.strip() or "13"
     r = subprocess.run(["flock", os.path.join(PENP, "master", "heavy.lock"), "taskset", "-c", core, os.path.join(HERE, "capmem"),

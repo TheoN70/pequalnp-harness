@@ -57,7 +57,9 @@ elif [ "${ONENOT_SOL:-1}" = 1 ] && grep -qE '"title": "(At fan-in two, one NOT g
   if [ -n "$lm" ] && [ "$lm" -le 13 ]; then cs8
   elif ! taskset -c "$core" "$T/capmem" -m 1G -t 5m python3 -I "$T/onenot_sol_gen.py" "$lease" /dev/null --triage; then cs8
   else
-  timeout "${ONENOT_S:-3000}" flock -w "${ONENOT_WAIT_S:-1200}" -E 75 "$PENP/master/onenot.lock" env CAPMEM_RESERVE_G=${SOL_RESERVE_G:-2} "$T/capmem" -m 5G -t 30m python3 -I "$T/onenot_sol_gen.py" "$lease" "$wt/$file"; rc=$?
+  [ -s "$PENP/master/leases/box" ] && [ -z "${PNP_BOX:-}" ] && export PNP_BOX=$(cat "$PENP/master/leases/box")   # M = 15 compiles on the remote box (gitignored address; first proof 34228, PR #59441)
+  ot=3000 ct=30m; [ -n "${PNP_BOX:-}" ] && ot=6000 ct=100m   # remote fit + full compile took 52 min on 34228
+  timeout "${ONENOT_S:-$ot}" flock -w "${ONENOT_WAIT_S:-1200}" -E 75 "$PENP/master/onenot.lock" env CAPMEM_RESERVE_G=${SOL_RESERVE_G:-2} "$T/capmem" -m 5G -t $ct python3 -I "$T/onenot_sol_gen.py" "$lease" "$wt/$file"; rc=$?
   echo "onenot_sol_gen rc=$rc (75 onenot.lock wait or capmem no room, 124 timeout, 3 other M / floor over 8G, 2 not proved or killed)" >&2
   [ $rc = 75 ] && { echo "another one-NOT run holds onenot.lock" >&2; exit 6; }   # busy: grab.sh releases an auto slot at once (no handoff)
   [ $rc = 124 ] && exit 2; [ $rc = 3 ] && cs8; [ $rc = 0 ] || [ $rc = 3 ] || exit 2   # 3 with a liveg witness <= 14: try CoreSearch; none: cs8 exits 3
