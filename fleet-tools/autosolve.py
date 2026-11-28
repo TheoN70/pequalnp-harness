@@ -43,7 +43,7 @@ def bool_fun(n, body):
 
 def problem(gap):
     """(n, k, table, rows or None, no_not, sketch circuit or None), or None for an unknown family."""
-    st = gap["statement"].strip()
+    st = c2l.unwrap(gap["statement"])
     m = c2l.TWO.fullmatch(st)
     if m:
         k, n, M = int(m[1]), int(m[2]), int(m[3])
@@ -283,7 +283,7 @@ def main(lease, out):
         sk = shrink1(SKETCH_OVER[0], n, table, rows, no_not)
         if sk and not fits(sk, n, table, rows, no_not): sk = None
         if sk: print("sketch - 1: a gate removed from the desk's sketch", file=sys.stderr)
-    mt = c2l.TWO.fullmatch(gap["statement"].strip()) if not no_not else None
+    mt = c2l.TWO.fullmatch(c2l.unwrap(gap["statement"])) if not no_not else None
     if mt and not sk:   # signed two-lit (AND/OR/NOT) by livetl, before circsat: a FOUND circuit is sound (checked below and in Lean)
         sk = twolit_live(int(mt.group(2)), int(mt.group(3)), k, int(os.environ.get("TWOLIT_S", 120)))
         if sk is False:   # "none" -> rc 4 only with TWOLIT_LIVE=1 (until its cross-check is done); else the circsat path

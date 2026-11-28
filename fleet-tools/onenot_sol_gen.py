@@ -250,12 +250,50 @@ def main15(g, E, lit, outp, clone, gates):
         for z in bad: rt[z] -= 1
     sys.exit(2)
 
+def main15_64(g, E, lit, outp, gates, tpl):
+    """M = 15 on 64 points: nickdwhite's #60314 shape (29168 engine + proot layer lifting the root from 14 to 15), read from
+    SOL64_TPL. NOT MERGED upstream yet (2026-11-28): local tests only, never submitted until it merges."""
+    src = open(tpl, encoding="utf-8").read()
+    old = re.search(r"theorem PEqualNP\.Outside\.(L_meta_\d+) :", src).group(1)
+    oldlit = re.search(r"decide \(∃ i < \((\[[\d, ]+\]) : List ℕ\)", src).group(1)
+    src = src.replace(oldlit, lit).replace(old, g["id"].replace("-", "_"))
+    rt = {}
+    for Z in range(1, 256):
+        sub = [e for e in E if not (Z >> e[0] & 1 or Z >> e[1] & 1)]
+        if bin(Z).count("1") <= 3 and sub: rt[Z] = liveg(sub)[0]
+    I = instance(E)
+    def big(x):
+        limbs = []
+        while x: limbs.append(x & (2 ** 64 - 1)); x >>= 64
+        return "([%s] : List Nat).foldr (fun x a => x + 18446744073709551616 * a) 0" % ", ".join(map(str, limbs or [0]))
+    def sub(pat, new):
+        nonlocal src
+        assert len(re.findall(pat, src, re.M)) == 1, pat
+        src = re.sub(pat, lambda _: new, src, flags=re.M)
+    for k, v in enumerate([I["AA"], I["HX"], I["HY"]] + I["raw"] + [I["TG"]]): sub(r"^def bigNat_%d : Nat := .*$" % k, "def bigNat_%d : Nat := %s" % (k, big(v)))
+    sub(r"^def NN : Nat := \d+$", "def NN : Nat := %d" % I["NN"])
+    sub(r"^def segsX : List \(ℕ × ℕ\) := .*$", "def segsX : List (ℕ × ℕ) := %s" % str(I["segX"]))
+    sub(r"^def segsY : List \(ℕ × ℕ\) := .*$", "def segsY : List (ℕ × ℕ) := %s" % str(I["segY"]))
+    for k in (1, 2, 3):
+        sub(r"^def rt%d : List \(ℕ × ℕ\) := .*$" % k, "def rt%d : List (ℕ × ℕ) := [%s]" % (k, ", ".join(
+            "(%d, %d)" % (Z, rt[Z]) for Z in sorted(rt) if bin(Z).count("1") == k)))
+    sub(r"^def f \(x : Fin 8 → Bool\) : Bool := .*$", "def f (x : Fin 8 → Bool) : Bool := " + " || ".join("(x %d && x %d)" % e for e in E))
+    ef = "(rawP.getD %d 0 &&& rawP.getD %d 0)" % E[0]
+    for e in E[1:]: ef = "(%s ||| (rawP.getD %d 0 &&& rawP.getD %d 0))" % ((ef,) + e)
+    sub(r"^def EF : ℕ := .*$", "def EF : ℕ := " + ef)
+    sub(r"^def onWit : List Gate := .*$", "def onWit : List Gate := [%s]" % ", ".join("⟨.%s, [%d, %d]⟩" % gg for gg in gates))
+    hdr = ("-- Shape of nickdwhite's L-meta-35558 (open-goat/pequalnp-proofs#60314: Tianhao Wang's L_meta_29168 engine, #42324,\n"
+           "-- plus a root layer lifting 14 to 15); instance data, bounds, graph and witness regenerated (fleet-tools/onenot_sol_gen.py).\n")
+    src = src.replace("import PEqualNP.Defs\n", "import PEqualNP.Defs\n" + hdr, 1)
+    open(outp, "w", encoding="utf-8").write(src)
+    print("wrote %s: NN=%d, M=15 (64-point shape), %d rt entries, %d bytes" % (outp, I["NN"], len(rt), len(src.encode())))
+
 def main():
     leasep, outp = sys.argv[1:3]
     clone = sys.argv[sys.argv.index("--clone") + 1] if "--clone" in sys.argv else os.path.join(HERE, "..", "..", "pequalnp-proofs")
     g = json.load(open(leasep))["gap"]; st = g["statement"]
     m = re.search(r"\(\[([\d, ]+)\] : List ℕ\)", st)
-    if not ("Fin 8 → Bool" in st and "GateOp.not → i = j" in st and m) or st.lstrip().startswith("¬"): sys.exit(3)
+    if not ("Fin 8 → Bool" in st and "GateOp.not → i = j" in st and m) or st.lstrip("( ").startswith("¬"): sys.exit(3)   # also the wrapped "(¬ ...)"
     lit = "[%s]" % m.group(1); L = [int(x) for x in m.group(1).split(",")]
     E = [(L[2 * k], L[2 * k + 1]) for k in range(len(L) // 2)]
     if "--triage" in sys.argv:   # cheap, outside any lock (autosolve): exit 3 when lsg finds no 15 or finds 13 (no template), else 0
@@ -273,6 +311,7 @@ def main():
         if M != 15: M, gates = liveg(E)
     if M == 15 and os.environ.get("SOL_NO_LOCAL15") and not os.environ.get("PNP_BOX"):   # autosolve: box down, a local M = 15 compile does not fit 8G
         print("M = 15 and the box is unreachable: no local attempt", file=sys.stderr); sys.exit(3)
+    if M == 15 and os.environ.get("SOL64_TPL"): return main15_64(g, E, lit, outp, gates, os.environ["SOL64_TPL"])
     if M == 15: return main15(g, E, lit, outp, clone, gates)
     if M != TPL_M: print("M = %s; templates prove M = 14 or 15 only" % M, file=sys.stderr); sys.exit(3)
     rt = {}

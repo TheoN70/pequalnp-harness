@@ -143,6 +143,18 @@ def cofactors(n, k):
     return "\n".join(out)
 
 
+def unwrap(st):
+    """the statement without one outer pair of parentheses ("(∃ C, ...)": the wrapped variant of every family)"""
+    st = st.strip()
+    if st.startswith("(") and st.endswith(")"):
+        d = 0
+        for i, ch in enumerate(st):
+            d += ch == "("; d -= ch == ")"
+            if d == 0 and i < len(st) - 1: return st
+        return st[1:-1].strip()
+    return st
+
+
 TWO = re.compile(r"∃ C : PEqualNP\.CircuitLowerBounds\.Circuit, PEqualNP\.MetaComplexity\.(?:FanInTwo|Monotone2) C ∧ C\.size ≤ (\d+) ∧ "
                  r"∀ i j : Fin (\d+), C\.eval \(List\.ofFn fun k : Fin \2 => decide \(k = i ∨ k = j\)\) = "
                  r"\((\d+) : ℕ\)\.testBit \((\d+) \* min i\.val j\.val \+ max i\.val j\.val\)")
@@ -167,7 +179,7 @@ def lean_twolit(gap, c, mt):
     if c["n"] is None:  # a sketch: inputs are the n wires, output the last gate
         c = {"n": n, "gates": c["gates"], "output": n + len(c["gates"]) - 1}
     check_shape(c, n, k)
-    pred = "Monotone2" if "Monotone2 C" in gap["statement"] else "FanInTwo"   # shared-wires variant (L-meta-53789): AND/OR only
+    pred = "Monotone2" if "Monotone2 C" in unwrap(gap["statement"]) else "FanInTwo"   # shared-wires variant (L-meta-53789): AND/OR only
     if pred == "Monotone2" and any(op == "not" for op, _ in c["gates"]):
         sys.exit("Monotone2 allows AND/OR only: the circuit has a NOT gate")
     for i in range(n):
@@ -290,18 +302,18 @@ theorem {mod} : {gap['statement'].strip()} :=
 
 
 def lean(gap, c, split=None):
-    mt = rep_parts(gap["statement"])
+    mt = rep_parts(unwrap(gap["statement"]))
     if mt:
         return lean_rep(gap, c, mt)
-    mt = mono_parts(gap["statement"])
+    mt = mono_parts(unwrap(gap["statement"]))
     if mt:
         return lean_mono(gap, c, mt)
-    mt = TWO.fullmatch(gap["statement"].strip())
+    mt = TWO.fullmatch(unwrap(gap["statement"]))
     if mt:
         return lean_twolit(gap, c, mt)
     if c["n"] is None:
         sys.exit("the sketch format (OR(a,b), NOT(a)...) is read only for the two-lit statement; give JSON or .bench")
-    m = re.fullmatch(r"PEqualNP\.MetaComplexity\.HasCircuitSize (\d+) (\(fun .*\)) (\d+)", gap["statement"].strip(), re.S)
+    m = re.fullmatch(r"PEqualNP\.MetaComplexity\.HasCircuitSize (\d+) (\(fun .*\)) (\d+)", unwrap(gap["statement"]), re.S)
     if not m:
         sys.exit("statement is neither `PEqualNP.MetaComplexity.HasCircuitSize n (fun ...) k` nor `PEqualNP.Represents.RepSizeAtMost (fun (u : Fin n) (v : Fin m) => ...) s`")
     n, fun, k = int(m[1]), m[2], int(m[3])

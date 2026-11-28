@@ -8,7 +8,7 @@ busy-* file. --soon also lists not-offerable ones whose frees_at is within 10 mi
 Master (owner OK 2026-11-28: desk/board at most once a minute): every 60 s curl | board_watch, then
 `grab.sh --unit <id> auto<k>` onto free auto slots, at most 10 a minute.
 Titles are the desk's (statements are not on the board); autosolve still checks the statement and exits 3 when its
-shape is not covered. Table 2 is left out: its title does not show M (autosolve covers M = 11-13 only).
+shape is not covered. Table 2 is listed although its title does not show M: autosolve covers M = 11-13 and exits 3 at once otherwise.
 """
 import datetime, glob, json, os, re, sys, time
 
@@ -23,6 +23,8 @@ FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from
     ("rep-table", r"^Table \d+a, \d+ by \d+, mask \d+: represented by an AND/OR circuit"),
     ("onenot-pos", r"^At fan-in two, one NOT gate saves nothing on edges"),
     ("edge-upper", r"^An AND/OR(/NOT)? circuit of fan-in at most two with at most \d+ gates computes the edge function"),
+    ("table2", r"^Table 2: for the monotone six-input f"),   # sol_gen / sol13_gen: M = 11-13 only, else autosolve exits 3 at once
+    ("three-out", r"^(On five input bits, three|Three) ordered outputs"),
 ]
 
 def family(title):
@@ -66,8 +68,8 @@ def demo():
         {"id": "L-meta-6", "title": "The 5 by 5 graph with mask 7 is represented on the one-a-side promise by an AND/OR/NOT circuit of fan-in two with at most 8 gates", "points": 70, "offerable": True},
         {"id": "L-meta-7", "title": "Table 2: for the monotone six-input f with table 1 * 2^32 + 3: each AND/OR/NOT circuit ...", "points": 80, "offerable": True}]}
     r = pick(b, {"L-meta-5"}, soon=True, now=1000)
-    assert [x[1] for x in r] == ["L-meta-2", "L-meta-1", "L-meta-4"], r
-    assert r[2][2] == "onenot-pos soon" and pick(b, set(), now=1000)[0][1] == "L-meta-2"
+    assert [x[1] for x in r] == ["L-meta-7", "L-meta-2", "L-meta-1", "L-meta-4"], r
+    assert r[3][2] == "onenot-pos soon" and r[0][2] == "table2"
     print("board_watch demo ok")
 
 if __name__ == "__main__":
