@@ -27,6 +27,35 @@
 DESK=${DESK:-https://pequalnp.com/desk}
 OUT=$(dirname "$(readlink -f "$0")")/leases; mkdir -p "$OUT"
 LOG="$OUT/events.log"; touch "$LOG"
+# AUTO-PARKED (Orchestrator 2026-11-28: one-NOT positives released after autosolve rc 2/3/6 were merged by others within the
+# hour): a "saves nothing" positive whose auto log shows a witness goes to the first free busy-park1..4 (beaten like any
+# busy file, listed in parked.txt; Master releases it after 2 h) instead of a release, while capacity keeps >= 3 slots free
+park_try() { # <leases dir> <slot> <id> <rc>: 0 = parked
+  case $4 in 2|3|6) ;; *) return 1;; esac
+  grep -q '"title": "At fan-in two, one NOT gate saves nothing on edges' "$1/$3.json" 2>/dev/null || return 1
+  grep -qE 'lsg 15 True|onenot liveg <= 14: [0-9]' "$1/auto-$3.log" 2>/dev/null || return 1
+  ( flock 7; cap=$(cat "$1/capacity" 2>/dev/null || echo 0); held=$(cat "$1"/busy-* 2>/dev/null | grep -c .)
+    [ $((cap - held)) -ge 3 ] || exit 1
+    for n in 1 2 3 4; do [ -s "$1/busy-park$n" ] && continue
+      echo "$3" > "$1/busy-park$n"; rm -f "$1/busy-$2"; echo "$3 $(date -u +%FT%TZ) rc=$4" >> "$1/parked.txt"
+      echo "$(date -u +%H:%M:%S) AUTO-PARKED park$n $3 (from $2, rc=$4)" >> "$1/events.log"; exit 0; done; exit 1
+  ) 7>"$1/manager.lock"
+}
+export -f park_try
+if [ "${1:-}" = --park-demo ]; then   # self-check on a fake leases dir
+  d=$(mktemp -d); t='{"gap": {"title": "At fan-in two, one NOT gate saves nothing on edges (x)"}}'
+  for k in 1 2 3 4 5 6; do echo "$t" > "$d/L-meta-$k.json"; echo "triage: lsg 15 True, 14 False" > "$d/auto-L-meta-$k.log"; echo "L-meta-$k" > "$d/busy-auto$k"; done
+  echo 12 > "$d/capacity"; echo "triage: lsg 15 False" > "$d/auto-L-meta-6.log"
+  ok=1; park_try "$d" auto1 L-meta-1 3 && [ "$(cat "$d/busy-park1")" = L-meta-1 ] && [ ! -e "$d/busy-auto1" ] || ok=0
+  park_try "$d" auto6 L-meta-6 3 && ok=0                     # no witness in the log
+  park_try "$d" auto2 L-meta-2 1 && ok=0                     # rc 1: not parked
+  park_try "$d" auto2 L-meta-2 6 && park_try "$d" auto3 L-meta-3 2 || ok=0   # 6 held of 12: still parks
+  echo L-x > "$d/busy-n1"; echo L-y > "$d/busy-n2"; echo L-z > "$d/busy-n3"   # 9 held of 12: 3 free, parks the 4th
+  park_try "$d" auto4 L-meta-4 2 || ok=0
+  echo L-w > "$d/busy-n4"; park_try "$d" auto5 L-meta-5 2 && ok=0   # 4 parks in use (and 10 of 12 held)
+  [ "$(grep -c AUTO-PARKED "$d/events.log")" = 4 ] && [ "$(wc -l < "$d/parked.txt")" = 4 ] || ok=0
+  rm -rf "$d"; [ $ok = 1 ] && { echo "park demo ok"; exit 0; }; echo "park demo FAILED"; exit 1
+fi
 H=TheoN70
 NORMAL_LANES=${NORMAL_LANES:-normal normal2 normal3 normal4 hard normal5 normal6}   # The owner 2026-11-25 18:40: Hard takes ordinary steps
 # AUTO_LANES (Orchestrator 2026-11-27, e.g. "auto1 auto2 auto3 auto4 auto5 auto6 auto7"): slots with no session; their
@@ -68,6 +97,7 @@ auto() { # $1 = lane, $2 = id
         echo "$i" > "$o/busy-$n"; rm -f "$o/busy-$l"; lg "AUTO-HANDOFF $l $n $i (rc=$rc)"; lg "LEASED $n $i $o/$i.json"; exit; done
       exec 8>&-
     fi
+    park_try "$o" "$l" "$i" "$rc" && exit   # one-NOT positive with a witness: parked, not released
     why=other; [ $rc = 4 ] && why=statement_seems_false   # rc 4: circsat UNSAT, no circuit within the bound
     [[ "$lease" =~ ^[0-9a-f-]{36}$ ]] && curl -sS --max-time 20 -X POST "$desk/release?lease=$lease&reason=$why" >/dev/null 2>&1
     rm -f "$o/busy-$l"; lg "AUTO-RELEASED $l $i $why (level $lvl, rc=$rc)"' _ "$OUT" "$1" "$2" "$mode" "$DESK" "$NORMAL_LANES" 9>&- 8>&- </dev/null >/dev/null 2>&1 &
