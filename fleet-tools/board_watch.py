@@ -10,7 +10,7 @@ Master (owner OK 2026-11-28: desk/board at most once a minute): every 60 s curl 
 Titles are the desk's (statements are not on the board); autosolve still checks the statement and exits 3 when its
 shape is not covered. Table 2 is left out: its title does not show M (autosolve covers M = 11-13 only).
 """
-import glob, json, os, re, sys, time
+import datetime, glob, json, os, re, sys, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 LEASES = os.path.join(HERE, "..", "master", "leases")
@@ -34,7 +34,15 @@ def held():
         except OSError: pass
     try: ids |= {l.split()[0] for l in open(VERDICTS) if l.strip()}
     except OSError: pass
+    try:   # already tried by us (Master 2026-11-28: 52642, 52312, 52200 released out_of_time, no verdict line)
+        ids |= set(re.findall(r"^\S+ (?:RELEASED|AUTO-RELEASED|AUTO-FAIL|SKIPPED\S*) \S+ (L-[a-z]+-\d+)", open(os.path.join(LEASES, "events.log")).read(), re.M))
+    except OSError: pass
     return ids
+
+def epoch(x):   # frees_at: ISO "2026-11-28T19:50:38.102Z" (or a number)
+    if isinstance(x, (int, float)): return x
+    try: return datetime.datetime.strptime(x[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc).timestamp()
+    except (TypeError, ValueError): return None
 
 def pick(board, skip, soon=False, now=None):
     now = now or time.time(); out = []
@@ -42,7 +50,7 @@ def pick(board, skip, soon=False, now=None):
         f = family(g.get("title")); gid = g.get("id", "")
         if not f or gid in skip or not re.fullmatch(r"L-[a-z]+-\d+", gid): continue
         if g.get("offerable") is True: tag = f
-        elif soon and isinstance(g.get("frees_at"), (int, float)) and 0 <= g["frees_at"] - now <= 600: tag = f + " soon"
+        elif soon and epoch(g.get("frees_at")) is not None and 0 <= epoch(g.get("frees_at")) - now <= 600: tag = f + " soon"
         else: continue
         out.append((g.get("points") or 0, gid, tag))
     return sorted(out, key=lambda r: (-r[0], r[1]))
@@ -52,7 +60,7 @@ def demo():
         {"id": "L-meta-1", "title": "One-a-side promise: the 4 by 6 bipartite graph with mask 9 has a fan-in-two AND/OR circuit of at most 12 gates", "points": 40, "offerable": True},
         {"id": "L-meta-2", "title": "The two-lit function of the graph H on 6 points with mask 5 on shared wires has an AND/OR/NOT circuit of fan-in two with at most 9 gates", "points": 60, "offerable": True},
         {"id": "L-meta-3", "title": "It is false that: At fan-in two, one NOT gate saves nothing on edges 0-1", "points": 90, "offerable": True},
-        {"id": "L-meta-4", "title": "At fan-in two, one NOT gate saves nothing on edges 0-1 2-3", "points": 30, "offerable": False, "frees_at": 1000 + 300},
+        {"id": "L-meta-4", "title": "At fan-in two, one NOT gate saves nothing on edges 0-1 2-3", "points": 30, "offerable": False, "frees_at": "1970-01-01T00:21:40.000Z"},
         {"id": "L-meta-5", "title": "At fan-in two, one NOT gate saves nothing on edges 0-1", "points": 50, "offerable": True},
         {"id": "L-meta-6", "title": "The 5 by 5 graph with mask 7 is represented on the one-a-side promise by an AND/OR/NOT circuit of fan-in two with at most 8 gates", "points": 70, "offerable": True},
         {"id": "L-meta-7", "title": "Table 2: for the monotone six-input f with table 1 * 2^32 + 3: each AND/OR/NOT circuit ...", "points": 80, "offerable": True}]}
