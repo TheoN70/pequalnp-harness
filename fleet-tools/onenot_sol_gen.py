@@ -210,7 +210,7 @@ def main15(g, E, lit, outp, clone, gates):
                     if "decide +kernel" in l and cur and cur not in ("p_%d" % z, "g_%d" % z) and re.match(r"(p_\d+|g_\d+|case_\d+|casesCover|base\d+_\d+|fullShardsCover)$", cur):
                         fl[i] = l.replace("by decide +kernel", "by sorry")
                 f = os.path.join(d, "z%d.lean" % z); open(f, "w", encoding="utf-8").write("\n".join(fl)); files[f] = z
-            r = subprocess.run([os.path.join(HERE, "rcompile.sh"), "-m", "6G", "-p", "10", "-t", "10m"] + list(files), capture_output=True, text=True)
+            r = subprocess.run([os.path.join(HERE, "rcompile.sh"), "-m", "6G", "-p", "5", "-t", "10m"] + list(files), capture_output=True, text=True)
             bad = {int(m.group(1)) for m in re.finditer(r"^z(\d+)\.lean rc=(\d+) peak_kb=\S* errors=(\d+)", r.stdout, re.M) if m.group(2) != "0" or m.group(3) != "0"}
             seen = {int(m.group(1)) for m in re.finditer(r"^z(\d+)\.lean rc=", r.stdout, re.M)}
             subprocess.run(["rm", "-r", d])
