@@ -10,7 +10,7 @@ set -u
 box=${PNP_BOX:-$(cat "$(dirname "$(readlink -f "$0")")/../master/leases/box" 2>/dev/null)}; [ -n "$box" ] || exit 76; mem=12G; par=10; tmo=40m
 while getopts m:p:t: o; do case $o in m) mem=$OPTARG;; p) par=$OPTARG;; t) tmo=$OPTARG;; *) exit 2;; esac; done; shift $((OPTIND - 1))
 [ $# -gt 0 ] || { echo "usage: rcompile.sh [-m 12G] [-p 10] [-t 40m] <file.lean>..." >&2; exit 2; }
-SO="-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"; down=$(dirname "$(readlink -f "$0")")/../master/leases/box.down
+SO="-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=6"; down=$(dirname "$(readlink -f "$0")")/../master/leases/box.down
 [ -n "$(find "$down" -mmin -5 2>/dev/null)" ] && exit 76   # box seen down < 5 min ago
 ssh $SO "$box" true 2>/dev/null || { touch "$down"; exit 76; }
 t0=$(date +%s); job=j$$-$t0; ssh $SO "$box" "mkdir -p /root/jobs/$job" || exit 76

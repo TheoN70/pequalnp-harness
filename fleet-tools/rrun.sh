@@ -7,7 +7,7 @@
 set -u
 T=$(dirname "$(readlink -f "$0")"); PENP=$(dirname "$(dirname "$T")"); L=$PENP/master/leases
 box=${PNP_BOX:-$(cat "$L/box" 2>/dev/null)}; [ -n "$box" ] || exit 76
-S="ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 $box"   # a dead box ends a run within ~1 min
+S="ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=6 $box"   # a dead box ends a run within ~1 min
 down=$L/box.down; [ -n "$(find "$down" -mmin -5 2>/dev/null)" ] && exit 76   # box seen down < 5 min ago: local at once
 if [ "${1:-}" = --sync ]; then   # tools only: never master/ (leases)
   rsync -a --delete --exclude sat-venv --exclude __pycache__ -e "ssh -o BatchMode=yes" "$T/" "$box:$T/" && $S "ln -sfn harness/fleet-tools $PENP/fleet-tools; ln -sfn harness/master $PENP/master; cd $T && make -s >/dev/null && { [ -x sat-venv/bin/python ] || { python3 -m venv sat-venv && sat-venv/bin/pip -q install -r requirements.txt; }; }"; exit; fi
