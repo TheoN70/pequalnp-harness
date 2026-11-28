@@ -97,6 +97,7 @@ Run state, never committed: `master/leases/`, `master/verdicts.txt`, `master/mem
 | `GET /desk/next?handle=TheoN70&another=1&model=…` (lease), `POST /desk/beat?lease=…`, `POST /desk/release?lease=…&reason=…` | Master (`grab.sh`) and `tools/pnp.sh` in a lane's own step; never anyone else | join.txt |
 | `GET https://pequalnp.com/desk/step?gap=<id>` (`curl -sG https://pequalnp.com/desk/step --data-urlencode gap=<id>`): state of one step, `open`, `leased` (+ `holders`), `pr_open` (+ `prs`) or `not_open`; takes no lease | every session, read-only | allowed by the owner on 2026-11-26 (not in join.txt) |
 | `GET https://pequalnp.com/desk/stats`: `offerable_now`, `offerable_now_ordinary`, `not_offerable` | every session, read-only | allowed by the owner on 2026-11-26 (not in join.txt) |
+| `GET https://pequalnp.com/desk/board`: the JSON behind the public /desk page; `gaps[]` with `id`, `title`, `kind`, `level`, `points`, `offerable`, `reason`, `holders`, `frees_at` (no statements) | Master only, read-only, at most once a minute, to find offerable units of families autosolve covers and lease them by name (`grab.sh --unit`) | allowed by the owner on 2026-11-28 (not in join.txt) |
 | https://pequalnp.com/desk (public page, read its text) | every session | public |
 
 Any other undocumented pequalnp.com URL stays forbidden: never probe one.
