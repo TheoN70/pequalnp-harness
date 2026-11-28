@@ -86,6 +86,11 @@ auto() { # $1 = lane, $2 = id
     [ $rc = 4 ] && { r=$o/../backup-proofs/refutes; mkdir -p "$r" && "$o/../../fleet-tools/refutable.sh" "$o/$i.json" "$r/$i.lean" &&
       lg "REFUTABLE $l $i (negation in backup-proofs/refutes/$i.lean, not compiled)"; } &
     read -r lease lvl < <(python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); print(d[\"lease\"][\"id\"], ((d[\"lease\"].get(\"terms\") or {}).get(\"level\") or d[\"gap\"].get(\"level\") or \"-\"))" "$o/$i.json")
+    # rc 4 from liverep alone (one method): released out_of_time on any lane or auto slot, no lane time (Master 2026-11-28:
+    # 53452, 54124, 53496 released by hand); a second method is needed only before a false verdict / refutation
+    if [ $rc = 4 ] && [ "$mode" != keep ] && grep -q "UNSAT (liverep)" "$o/auto-$i.log" && [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ]; then
+      [[ "$lease" =~ ^[0-9a-f-]{36}$ ]] && curl -sS --max-time 20 -X POST "$desk/release?lease=$lease&reason=out_of_time" >/dev/null 2>&1
+      rm -f "$o/busy-$l"; lg "AUTO-RELEASED $l $i out_of_time (liverep none at k, one method; level $lvl, rc=4)"; exit; fi
     [ "$mode" = auto ] || { [ "$mode" = normal ] && { [ "$lvl" = open ] || [ "$lvl" = hard ]; }; } || exit
     [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ] || exit   # Master already moved it on
     # rc 2 or 3 (nothing found in 2 min, or a family autosolve does not know) on an auto slot: a free NORMAL_LANES lane
