@@ -48,11 +48,20 @@ export -f park_try
 keep_unit() { [[ "$1" =~ ^L-(lib|pcx)- ]]; }
 # two-lit units released at rc 2 after 120 s were proved by others within the hour (14 in one hour): one retry at 600 s
 two_lit() { grep -q '"title": "The two-lit function' "$1" 2>/dev/null; }
-export -f keep_unit two_lit
+# AUTO-HOLD out of the auto slot (Orchestrator 2026-11-28: 3 of 12 auto slots sat on held L-lib / L-pcx units during a burst):
+# the unit moves to the first free busy-hold1..4 (beaten, counted in capacity, not an auto slot); the beat hands it to a free lane
+hold_move() { # <leases dir> <slot> <id>: 0 = moved (caller holds manager.lock)
+  local n; for n in 1 2 3 4; do [ -s "$1/busy-hold$n" ] && continue
+    echo "$3" > "$1/busy-hold$n"; rm -f "$1/busy-$2"; echo "$(date -u +%H:%M:%S) AUTO-HOLD $2 hold$n $3 (slot freed)" >> "$1/events.log"; return 0; done
+  return 1; }
+export -f keep_unit two_lit hold_move
 if [ "${1:-}" = --keep-demo ]; then   # self-check of the two rules above
   d=$(mktemp -d); echo '{"gap": {"title": "The two-lit function of the graph H on 6 points ..."}}' > "$d/a.json"; echo '{"gap": {"title": "Table 2: x"}}' > "$d/b.json"
   ok=1; keep_unit L-lib-1497 && keep_unit L-pcx-474 || ok=0; keep_unit L-meta-1 && ok=0; keep_unit L-library-1 && ok=0
-  two_lit "$d/a.json" || ok=0; two_lit "$d/b.json" && ok=0; rm -rf "$d"
+  two_lit "$d/a.json" || ok=0; two_lit "$d/b.json" && ok=0
+  for k in 1 2 3 4 5; do echo "L-lib-$k" > "$d/busy-auto$k"; hold_move "$d" "auto$k" "L-lib-$k" || [ $k = 5 ] || ok=0; done
+  [ "$(cat "$d/busy-hold4")" = L-lib-4 ] && [ ! -e "$d/busy-auto1" ] && [ -s "$d/busy-auto5" ] && [ "$(grep -c "AUTO-HOLD" "$d/events.log")" = 4 ] || ok=0
+  rm -rf "$d"
   [ $ok = 1 ] && { echo "keep demo ok"; exit 0; }; echo "keep demo FAILED"; exit 1
 fi
 if [ "${1:-}" = --park-demo ]; then   # self-check on a fake leases dir
@@ -122,7 +131,7 @@ auto() { # $1 = lane, $2 = id
       for n in $normal; do [ -s "$o/busy-$n" ] && continue
         echo "$i" > "$o/busy-$n"; rm -f "$o/busy-$l"; lg "AUTO-HANDOFF $l $n $i (rc=$rc)"; lg "LEASED $n $i $o/$i.json"; exit; done
       exec 8>&-
-      keep_unit "$i" && { lg "AUTO-HOLD $l $i (rc=$rc, no lane free: waits for one, never auto-released)"; exit; }
+      keep_unit "$i" && { hold_move "$o" "$l" "$i" || lg "AUTO-HOLD $l $i (rc=$rc, no lane free, no hold slot free: waits in $l)"; exit; }
     fi
     park_try "$o" "$l" "$i" "$rc" && exit   # one-NOT positive with a witness: parked, not released
     why=other; [ $rc = 4 ] && why=statement_seems_false   # rc 4: circsat UNSAT, no circuit within the bound
@@ -294,7 +303,12 @@ beat_unlocked() { # renew the lease of each busy lane; stop renewing it once the
 orphans_unlocked() { # an auto slot whose autosolve died (killed at 04:50 on 2026-11-28: 5 slots beaten 2.5 h, nobody
   # working): busy file older than 10 min and no autosolve.sh for its unit -> a free NORMAL_LANES lane takes it, else released
   local s b id n lease
+  for s in hold1 hold2 hold3 hold4; do b=$OUT/busy-$s; [ -s "$b" ] || continue; id=$(cat "$b")   # held units first
+    for n in $NORMAL_LANES; do [ -s "$OUT/busy-$n" ] && continue
+      echo "$id" > "$OUT/busy-$n"; rm -f "$b"; log "AUTO-HANDOFF $s $n $id (held)"; log "LEASED $n $id $OUT/$id.json"; continue 2; done
+  done
   for s in $AUTO_LANES; do b=$OUT/busy-$s; [ -s "$b" ] || continue; id=$(cat "$b")
+    keep_unit "$id" && ! pgrep -f "autosolve.sh .*$id\.json" >/dev/null && hold_move "$OUT" "$s" "$id" && continue   # also held before this change
     [ -n "$(find "$b" -mmin +10)" ] && ! pgrep -f "autosolve.sh .*$id\.json" >/dev/null || continue
     keep_unit "$id" || log "AUTO-ORPHAN $s $id"   # a held L-lib / L-pcx unit (AUTO-HOLD) comes here at every beat, quietly
     for n in $NORMAL_LANES; do [ -s "$OUT/busy-$n" ] && continue
