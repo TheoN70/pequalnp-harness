@@ -167,6 +167,37 @@ def liverep(n, m, mask, k, secs):
     return best if best else False
 
 
+def twolit_live(n, M, k, secs):
+    """fleet-tools/livetl (live.c mode 2: AND, OR, NOT each a gate) on the two-lit points {i, j}, i <= j: a circuit, False
+    (none of <= k gates) or None (time out). The live-wire search reads every input it is given, and with NOT any input
+    may go unread, so this takes the min over all input subsets (2^n runs, n <= 6 in practice)."""
+    exe = os.path.join(os.path.dirname(os.path.abspath(__file__)), "livetl")
+    P = [(i, j) for i in range(n) for j in range(i, n)]
+    if len(P) > 64: return None
+    F = sum(1 << p for p, (i, j) in enumerate(P) if M >> (n * i + j) & 1)
+    X = [sum(1 << p for p, ij in enumerate(P) if i in ij) for i in range(n)]
+    t0, best = time.time(), None
+    for vm in sorted(range(1, 1 << n), key=lambda v: -bin(v).count("1")):
+        left = secs - (time.time() - t0)
+        if left <= 0: return None
+        hi = k if best is None else len(best["gates"]) - 1
+        if hi < 1: break
+        try:
+            out = subprocess.run([os.path.join(os.path.dirname(exe), "capmem"), "-m", "2G", "-t", "5m", exe, str(n), f"{F:x}",
+                                  hex(vm), "2", "0", "1", str(hi), "24"], capture_output=True, text=True, timeout=left).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if "inputs do not determine" in out or f"N={hi} none" in out: continue
+        if "FOUND" not in out: return None
+        wire = {x: i for i, x in enumerate(X)}
+        gates = []
+        for op, a, b, z in re.findall(r"^\s+(and|or|not) ([0-9a-f]{16}) ([0-9a-f]{16}) -> ([0-9a-f]{16})", out, re.M):
+            gates.append([op, [wire[int(a, 16)]] if op == "not" else [wire[int(a, 16)], wire[int(b, 16)]]])
+            wire.setdefault(int(z, 16), n + len(gates) - 1)
+        best = {"n": n, "gates": gates, "output": n + len(gates) - 1}
+    return best if best else False
+
+
 def shown_false(lease):
     """rep_lower_gen.py --is-false (3x5, 4x5, 5x5: counting, read-once trees, or its Lean proof compiles, ~40 s on its own
     `slots` core under capmem 6G): True only when shown false. L-meta-21050 (4x5 <= 9): lsr stuck at error 1 for 240 s."""
@@ -209,6 +240,13 @@ def main(lease, out):
     if p is None:
         print("family not recognised", file=sys.stderr); sys.exit(3)
     n, k, table, rows, no_not, sk, rep = p
+    mt = c2l.TWO.fullmatch(gap["statement"].strip()) if not no_not else None
+    if mt and not sk:   # signed two-lit (AND/OR/NOT) by livetl, before circsat: a FOUND circuit is sound (checked below and in Lean)
+        sk = twolit_live(int(mt.group(2)), int(mt.group(3)), k, int(os.environ.get("TWOLIT_S", 120)))
+        if sk is False:   # "none" -> rc 4 only with TWOLIT_LIVE=1 (until its cross-check is done); else the circsat path
+            if os.environ.get("TWOLIT_LIVE") == "1":
+                print(f"UNSAT (livetl): no AND/OR/NOT circuit of <= {k} gates on the two-lit points", file=sys.stderr); sys.exit(2)
+            sk = None
     if rep and not sk:   # exact first: a circuit, or none at k (unit false), in seconds on 4x6
         sk = liverep(*rep, k, int(os.environ.get("LIVEREP_S", 120)))
         if sk is False:   # sound: min over droppable inputs; 0 / 70 random 3x4 disagree with circsat --no-not
