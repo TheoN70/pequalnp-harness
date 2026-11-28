@@ -75,6 +75,7 @@ auto() { # $1 = lane, $2 = id
   local mode=keep
   case " $NORMAL_LANES " in *" $1 "*) mode=normal;; esac
   case " $AUTO_LANES " in *" $1 "*) mode=auto;; esac
+  case "$1" in auto[0-9]*) mode=auto;; esac   # a one-shot --unit / --next call has no AUTO_LANES env (Master 2026-11-28: 6 auto slots sat on failed units)
   log "AUTO-START $1 $2"
   # setsid: survives the end of a --unit / --next call; fds 8 and 9 closed so the locks stay with the collector
   setsid bash -c 'o=$1 l=$2 i=$3 mode=$4 desk=$5 normal=$6
