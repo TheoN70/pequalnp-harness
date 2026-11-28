@@ -51,7 +51,7 @@ this role should act, edit this SKILL.md too. Commit both to the harness repo (`
 ## Never
 
 - Lease, beat, release or call `desk/next` yourself (Master), or run solvers yourself (sessions do).
-- Let all 5 slots sit idle or a held unit sit with no session on it.
+- Let slots sit idle or a held unit sit with no session on it. Every check, compare `leases/capacity` with the non-empty busy files: on 2026-11-28 capacity rose to 59 while we held 9 for hours (grab.sh skipped auto slots while every lane was busy).
 - Let a lane release a unit at triage unless it is clearly out of reach: a released unit cannot be leased back at once (desk: "not free to you now").
 - Filter a family out before checking upstream main for merged siblings (`git ls-tree` / `git grep` near its ids): a merged template makes it a lane family.
 - Trust a full set of busy files: every ~20 min compare `master/leases/busy-*` with the lanes' state (`list_sessions {"linked": true}`). A busy lane that sits idle means Master missed a BAIL (2026-11-27 18:40-19:21 UTC: 6 units held 40 min with no lane on them). Wake Master by session id, not a socket path, since those go stale. After an app restart every `uds:` socket is stale: BAILs go by session id (`local_…`).
