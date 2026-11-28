@@ -45,7 +45,12 @@ elif [ "${ONENOT_SOL:-1}" = 1 ] && grep -qE '"title": "(At fan-in two, one NOT g
   # M <= 13 (no Sol template): CoreSearch generator (exact liveg) on cadavid1/max-otc's merged M = 13 form (L_meta_28120); ~48 KB, 50 s / 3.8 GB to check
   cs8() { tpl="$wt/.pnp/cs_tpl.lean"; git -C "$wt" show upstream/main:lean/PEqualNP/Outside/L_meta_28120.lean > "$tpl" || exit 3
     timeout "${ONENOT_CS_S:-1500}" taskset -c "$core" "$T/capmem" -m 4G -t 25m python3 -I "$T/onenot_cs8_gen.py" "$tpl" "$lease" "$wt/$file" || { echo "onenot_cs8_gen rc=$?" >&2; exit 3; }; }
-  if ! taskset -c "$core" "$T/capmem" -m 1G -t 5m python3 -I "$T/onenot_sol_gen.py" "$lease" /dev/null --triage; then cs8
+  # exact liveg up to 14 first (~120 s, 4G): a 13 or less goes straight to CoreSearch; inconclusive / 14 / none falls through to lsg triage
+  es=$(python3 -I -c 'import json,re,sys; L=re.search(r"\(\[([\d, ]+)\] : List ℕ\)", json.load(open(sys.argv[1]))["gap"]["statement"]).group(1).split(","); print(",".join("%s-%s" % (L[i].strip(), L[i+1].strip()) for i in range(0, len(L), 2)))' "$lease" 2>/dev/null)
+  lm=$([ -n "$es" ] && timeout "${ONENOT_LIVEG_S:-120}" taskset -c "$core" "$T/capmem" -m 4G -t 5m "$T/liveg" 8 "$es" 0 0 0 14 26 2>/dev/null | sed -n 's/.*N=\([0-9]*\) FOUND.*/\1/p' | head -1)
+  echo "onenot liveg <= 14: ${lm:-inconclusive}" >&2
+  if [ -n "$lm" ] && [ "$lm" -le 13 ]; then cs8
+  elif ! taskset -c "$core" "$T/capmem" -m 1G -t 5m python3 -I "$T/onenot_sol_gen.py" "$lease" /dev/null --triage; then cs8
   else
   timeout "${ONENOT_S:-3000}" flock -w "${ONENOT_WAIT_S:-1200}" -E 75 "$PENP/master/onenot.lock" env CAPMEM_RESERVE_G=${SOL_RESERVE_G:-2} "$T/capmem" -m 5G -t 30m python3 -I "$T/onenot_sol_gen.py" "$lease" "$wt/$file"; rc=$?
   echo "onenot_sol_gen rc=$rc (75 onenot.lock wait or capmem no room, 124 timeout, 3 other M / floor over 8G, 2 not proved or killed)" >&2
