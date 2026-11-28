@@ -43,7 +43,7 @@ def instance(T, n=6):
                 raw=[sum(((a >> i & 1) << c) | ((b >> i & 1) << (NN + c)) for c, (a, b, _) in enumerate(co)) for i in range(n)],
                 segX=segX, segY=sp("y", segX[-1][1]), mins=mins)
 
-LIVE_S = int(os.environ.get("SOL_LIVE_S", 180))   # Orchestrator 2026-11-28: a M >= 14 unit spent ~6.5 min proving none <= 13
+LIVE_S = int(os.environ.get("SOL_LIVE_S", 300))   # Orchestrator 2026-11-28: a M >= 14 unit spent ~6.5 min proving none <= 13
 
 def live(tab, lo=0, hi=16):
     """exact AND/OR size and a least circuit of a 6-input monotone table (fleet-tools/live mode 0)"""
