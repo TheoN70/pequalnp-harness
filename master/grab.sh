@@ -43,6 +43,18 @@ park_try() { # <leases dir> <slot> <id> <rc>: 0 = parked; AUTO_PARK=1 to park (d
   ) 7>"$1/manager.lock"
 }
 export -f park_try
+# never auto-released (Orchestrator 2026-11-28: L-lib-1497 released from auto3 with no lane free, then Volkopat's #63038):
+# an L-lib / L-pcx unit on an auto slot waits there until a NORMAL_LANES lane frees (AUTO-HANDOFF); release only by release.sh
+keep_unit() { [[ "$1" =~ ^L-(lib|pcx)- ]]; }
+# two-lit units released at rc 2 after 120 s were proved by others within the hour (14 in one hour): one retry at 600 s
+two_lit() { grep -q '"title": "The two-lit function' "$1" 2>/dev/null; }
+export -f keep_unit two_lit
+if [ "${1:-}" = --keep-demo ]; then   # self-check of the two rules above
+  d=$(mktemp -d); echo '{"gap": {"title": "The two-lit function of the graph H on 6 points ..."}}' > "$d/a.json"; echo '{"gap": {"title": "Table 2: x"}}' > "$d/b.json"
+  ok=1; keep_unit L-lib-1497 && keep_unit L-pcx-474 || ok=0; keep_unit L-meta-1 && ok=0; keep_unit L-library-1 && ok=0
+  two_lit "$d/a.json" || ok=0; two_lit "$d/b.json" && ok=0; rm -rf "$d"
+  [ $ok = 1 ] && { echo "keep demo ok"; exit 0; }; echo "keep demo FAILED"; exit 1
+fi
 if [ "${1:-}" = --park-demo ]; then   # self-check on a fake leases dir
   export AUTO_PARK=1
   d=$(mktemp -d); t='{"gap": {"title": "At fan-in two, one NOT gate saves nothing on edges (x)"}}'
@@ -83,17 +95,22 @@ auto() { # $1 = lane, $2 = id
   setsid bash -c 'o=$1 l=$2 i=$3 mode=$4 desk=$5 normal=$6
     lg() { echo "$(date -u +%H:%M:%S) $*" >> "$o/events.log"; }
     "$o/../../fleet-tools/autosolve.sh" "$o/$i.json" > "$o/auto-$i.log" 2>&1; rc=$?
+    if [ $rc = 2 ] && [ "$mode" = auto ] && two_lit "$o/$i.json" && [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ]; then
+      lg "AUTO-RETRY $l $i (two-lit rc=2, AUTOSOLVE_S=600)"
+      AUTOSOLVE_S=600 "$o/../../fleet-tools/autosolve.sh" "$o/$i.json" >> "$o/auto-$i.log" 2>&1; rc=$?; fi
     if [ $rc = 0 ]; then [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ] && rm -f "$o/busy-$l"; lg "AUTO-SUBMITTED $l $i"; exit; fi
     lg "AUTO-FAIL $l $i rc=$rc (log leases/auto-$i.log)"
     # rc 4 (false at the bound): its Lean negation when a generator covers it, beside the release (not delaying it)
     [ $rc = 4 ] && { r=$o/../backup-proofs/refutes; mkdir -p "$r" && "$o/../../fleet-tools/refutable.sh" "$o/$i.json" "$r/$i.lean" &&
       lg "REFUTABLE $l $i (negation in backup-proofs/refutes/$i.lean, not compiled)"; } &
     read -r lease lvl < <(python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); print(d[\"lease\"][\"id\"], ((d[\"lease\"].get(\"terms\") or {}).get(\"level\") or d[\"gap\"].get(\"level\") or \"-\"))" "$o/$i.json")
-    # rc 4 from liverep alone (one method): released out_of_time on any lane or auto slot, no lane time (Master 2026-11-28:
+    # rc 8 (liverep / livetl none, one method): released out_of_time on any lane or auto slot, no lane time, no verdict (Master 2026-11-28:
     # 53452, 54124, 53496 released by hand); a second method is needed only before a false verdict / refutation
-    if [ $rc = 4 ] && [ "$mode" != keep ] && grep -q "UNSAT (liverep)" "$o/auto-$i.log" && [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ]; then
+    if [ $rc = 8 ] && [ "$mode" != keep ] && [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ]; then   # rc 8: liverep / livetl none, one method
+      tool=$(grep -oE "UNSAT .live[a-z]*" "$o/auto-$i.log" | head -1 | cut -c8-)
       [[ "$lease" =~ ^[0-9a-f-]{36}$ ]] && curl -sS --max-time 20 -X POST "$desk/release?lease=$lease&reason=out_of_time" >/dev/null 2>&1
-      rm -f "$o/busy-$l"; lg "AUTO-RELEASED $l $i out_of_time (liverep none at k, one method; level $lvl, rc=4)"; exit; fi
+      rm -f "$o/busy-$l"; lg "AUTO-RELEASED $l $i out_of_time (${tool:-?} none at k, one method; level $lvl, rc=8)"
+      lg "REFUTABLE-1 $l $i (${tool:-?} none at k, one method: a second method is due before any refutation)"; exit; fi
     [ "$mode" = auto ] || { [ "$mode" = normal ] && { [ "$lvl" = open ] || [ "$lvl" = hard ]; }; } || exit
     [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ] || exit   # Master already moved it on
     # rc 2 or 3 (nothing found in 2 min, or a family autosolve does not know) on an auto slot: a free NORMAL_LANES lane
@@ -104,6 +121,7 @@ auto() { # $1 = lane, $2 = id
       for n in $normal; do [ -s "$o/busy-$n" ] && continue
         echo "$i" > "$o/busy-$n"; rm -f "$o/busy-$l"; lg "AUTO-HANDOFF $l $n $i (rc=$rc)"; lg "LEASED $n $i $o/$i.json"; exit; done
       exec 8>&-
+      keep_unit "$i" && { lg "AUTO-HOLD $l $i (rc=$rc, no lane free: waits for one, never auto-released)"; exit; }
     fi
     park_try "$o" "$l" "$i" "$rc" && exit   # one-NOT positive with a witness: parked, not released
     why=other; [ $rc = 4 ] && why=statement_seems_false   # rc 4: circsat UNSAT, no circuit within the bound
@@ -277,9 +295,10 @@ orphans_unlocked() { # an auto slot whose autosolve died (killed at 04:50 on 202
   local s b id n lease
   for s in $AUTO_LANES; do b=$OUT/busy-$s; [ -s "$b" ] || continue; id=$(cat "$b")
     [ -n "$(find "$b" -mmin +10)" ] && ! pgrep -f "autosolve.sh .*$id\.json" >/dev/null || continue
-    log "AUTO-ORPHAN $s $id"
+    keep_unit "$id" || log "AUTO-ORPHAN $s $id"   # a held L-lib / L-pcx unit (AUTO-HOLD) comes here at every beat, quietly
     for n in $NORMAL_LANES; do [ -s "$OUT/busy-$n" ] && continue
       echo "$id" > "$OUT/busy-$n"; rm -f "$b"; log "AUTO-HANDOFF $s $n $id (orphan)"; log "LEASED $n $id $OUT/$id.json"; continue 2; done
+    keep_unit "$id" && continue
     lease=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["lease"]["id"])' "$OUT/$id.json" 2>/dev/null)
     [[ "$lease" =~ ^[0-9a-f-]{36}$ ]] && curl -sS --max-time 20 -X POST "$DESK/release?lease=$lease&reason=other" >/dev/null 2>&1
     rm -f "$b"; log "AUTO-RELEASED $s $id other (orphan)"
