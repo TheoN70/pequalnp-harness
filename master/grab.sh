@@ -284,7 +284,9 @@ next_free() { # round robin: first lane without a busy file, after the last one 
   # (Owner/Orchestrator 2026-11-27: 6 solid units lost in a minute). ponytail: also pauses autosolve families then.
   local lane_free= n; for n in $NORMAL_LANES; do [ -e "$OUT/busy-$n" ] || lane_free=1; done
   for l in $LANES $LANES; do
-    [ -z "$lane_free" ] && case " $AUTO_LANES " in *" $l "*) [ "$l" = "$last" ] && on=1; continue;; esac
+    # AUTO_NEEDS_LANE=1 restores the 11-27 gate; default 0 (Orchestrator 2026-11-28 18:3x: lanes always busy, auto slots idle
+    # since 18:01 while ~270 two-lit/RepSizeAtMost units/h went to other handles): an rc 2/3 with no lane free is released or parked
+    [ "${AUTO_NEEDS_LANE:-0}" = 1 ] && [ -z "$lane_free" ] && case " $AUTO_LANES " in *" $l "*) [ "$l" = "$last" ] && on=1; continue;; esac
     [ -n "$on" ] && [ ! -e "$OUT/busy-$l" ] && { echo "$l"; return; }
     [ "$l" = "$last" ] && on=1
   done
