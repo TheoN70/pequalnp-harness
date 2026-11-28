@@ -78,7 +78,8 @@ def compile_(path, clone, mem="6G", t="25m"):   # M = 15 files peak at 6.74 GB (
     core = subprocess.run([os.path.join(HERE, "slots"), "1", "--range", "8-13"], capture_output=True, text=True).stdout.strip() or "13"
     r = subprocess.run(["flock", os.path.join(PENP, "master", "heavy.lock"), "taskset", "-c", core, os.path.join(HERE, "capmem"),
                         "-m", mem, "-t", t, "lake", "env", "lean", os.path.abspath(path)], cwd=os.path.join(clone, "lean"),
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, env={**os.environ, "CAPMEM_RESERVE_G": os.environ.get("SOL_RESERVE_G", "2")})
+    if r.returncode == 75: print("capmem: no room for %s (exit 75)" % mem, file=sys.stderr)   # ponytail: 20G pnpfleet.slice is the guard, reserve 2G (Orchestrator)
     return r.returncode, [int(m) for m in re.findall(r"^\S+?:(\d+):\d+: error", r.stdout + r.stderr, re.M)]
 
 def flat(E, a, op):
