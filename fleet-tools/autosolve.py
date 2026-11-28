@@ -7,7 +7,7 @@ RepSizeAtMost first tries `lsr` (local search, LSR_S seconds, default 30): exact
 (merged L_meta_23657, edisonhello's `upper_mono : Monotone2 upperC` family), lsr finds such circuits in seconds.
 
 Usage: sat-venv/bin/python -I autosolve.py <lease.json> <circuit.json>
-Exit 0: circuit written (pequalnp numbering, for circuit2lean.py); 2: no circuit of <= k gates (UNSAT); 3: family not
+Exit 0: circuit written (pequalnp numbering, for circuit2lean.py); 2: no circuit of <= k gates (UNSAT); 8: none by one exact method only (liverep / livetl); 3: family not
 recognised. The caller bounds the time (timeout) and the memory (capmem); the Lean check stays circuit2lean + pnp.sh.
 """
 import fcntl, json, os, re, subprocess, sys, time
@@ -287,13 +287,13 @@ def main(lease, out):
     if mt and not sk:   # signed two-lit (AND/OR/NOT) by livetl, before circsat: a FOUND circuit is sound (checked below and in Lean)
         sk = twolit_live(int(mt.group(2)), int(mt.group(3)), k, int(os.environ.get("TWOLIT_S", 120)))
         if sk is False:   # "none" -> rc 4 only with TWOLIT_LIVE=1 (until its cross-check is done); else the circsat path
-            if os.environ.get("TWOLIT_LIVE") == "1":
-                print(f"UNSAT (livetl): no AND/OR/NOT circuit of <= {k} gates on the two-lit points", file=sys.stderr); sys.exit(2)
+            if os.environ.get("TWOLIT_LIVE", "1") == "1":   # rc 8 = "none, one method": slot freed, no verdict (Orchestrator 2026-11-28)
+                print(f"UNSAT (livetl): no AND/OR/NOT circuit of <= {k} gates on the two-lit points", file=sys.stderr); sys.exit(8)
             sk = None
     if rep and not sk:   # exact first: a circuit, or none at k (unit false), in seconds on 4x6
         sk = liverep(*rep, k, int(os.environ.get("LIVEREP_S", 120)))
         if sk is False:   # sound: min over droppable inputs; 0 / 70 random 3x4 disagree with circsat --no-not
-            print(f"UNSAT (liverep): no AND/OR circuit of <= {k} gates on the one-a-side points", file=sys.stderr); sys.exit(2)
+            print(f"UNSAT (liverep): no AND/OR circuit of <= {k} gates on the one-a-side points", file=sys.stderr); sys.exit(8)   # one method
     if rep and not sk and shown_false(lease):
         print("UNSAT (rep_lower_gen --is-false): false at this bound", file=sys.stderr); sys.exit(2)
     if rep and not sk:

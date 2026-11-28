@@ -81,7 +81,7 @@ else
 # signed two-lit at k >= 14: circsat needs ~4 min (L-meta-58881, 59070 found by lanes at 15), 600 s by default
 as_s=120; grep -qE 'FanInTwo C ∧ C\.size ≤ (1[4-9]|[2-9][0-9]) ∧ ∀ i j' "$lease" && as_s=600
 CAPMEM_WAIT_S=${CAPMEM_WAIT_S:-20} heavy ${AUTOSOLVE_MEM:-2G} "${AUTOSOLVE_S:-$as_s}s" "$lease" "$wt/.pnp/$id.circuit.json" "$T/sat-venv/bin/python" -I "$T/autosolve.py" "$lease" "$wt/.pnp/$id.circuit.json"
-rc=$?; [ $rc = 3 ] && exit 3; [ $rc = 2 ] && exit 4; [ $rc = 0 ] || exit 2
+rc=$?; [ $rc = 3 ] && exit 3; [ $rc = 2 ] && exit 4; [ $rc = 8 ] && exit 8; [ $rc = 0 ] || exit 2   # 8: none by one method (liverep / livetl)
 python3 -I "$T/circuit2lean.py" "$lease" "$wt/.pnp/$id.circuit.json" -o "$wt/$file" || exit 1
 fi
 core=$("$T/slots" 1) || core=   # the check runs on a free core if there is one
