@@ -228,3 +228,4 @@ exceed-6 generator (Normal2, 2026-11-28): `python3 -I $PENP/work/exceed6/gen.py 
 - Table 2 M = 13: sol13_gen.py (via sol_gen.py / sol_fit.py), template willakone L_meta_49521; data = sol_gen instance + 12 cut masks (x_j:=0 / x_j:=1) + rt over 12-bit Z.
 
 - One-NOT M=15 on NlkIas9's Sol template (onenot_sol_gen.py, Harness2 2026-11-28): the instance is regenerated exactly, but on live unit L-meta-33565 the root floor `baseFloor` (Imp [] 0 14) alone exceeds 8 GB (bisection: every other lemma compiles at 4.3-4.9 GB; exact rt bounds do not help), while the merged 36030 peaks at 6.7 GB. Graph-dependent and not tunable: the autosolve branch stays off (ONENOT_SOL=1 to retry).
+- L-pcx (Fable): the checker refuses `macro` (inline tactic macros); under `letI := Classical...`, `omega` / `tauto` may time out: use an explicit case tree with `simp [*]` (Normal2, L-pcx-474 #61638).
