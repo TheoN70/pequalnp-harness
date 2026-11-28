@@ -194,6 +194,25 @@ def main15(g, E, lit, outp, clone, gates):
     floorp = outp + ".floor.lean"; open(floorp, "w", encoding="utf-8").write("\n".join(fl))
     rc, errs = compile_(floorp, clone, "8G", "10m"); os.remove(floorp)
     if rc or errs: print("baseFloor pre-check failed (rc=%d, %d errors): floor too heavy for 8G" % (rc, len(errs)), file=sys.stderr); sys.exit(3)
+    if os.environ.get("PNP_BOX"):   # per-lemma fit on the box (Orchestrator 2026-11-28): one small file per Z, only its p_Z / g_Z live;
+        import tempfile                 # a bad bound costs > 24G inside the whole file, here it fails alone under 6G
+        for k in range(4):
+            src = render().split("\n"); d = tempfile.mkdtemp(prefix="fit", dir=os.path.dirname(os.path.abspath(outp))); files = {}
+            for z in rt:
+                fl, cur = list(src), None
+                for i, l in enumerate(fl):
+                    m = re.match(r"(?:lemma|theorem) (\w+)", l); cur = m.group(1) if m else cur
+                    if "decide +kernel" in l and cur and cur not in ("p_%d" % z, "g_%d" % z) and re.match(r"(p_\d+|g_\d+|case_\d+|casesCover|base\d+_\d+|fullShardsCover)$", cur):
+                        fl[i] = l.replace("by decide +kernel", "by sorry")
+                f = os.path.join(d, "z%d.lean" % z); open(f, "w", encoding="utf-8").write("\n".join(fl)); files[f] = z
+            r = subprocess.run([os.path.join(HERE, "rcompile.sh"), "-m", "6G", "-p", "10", "-t", "10m"] + list(files), capture_output=True, text=True)
+            bad = {int(m.group(1)) for m in re.finditer(r"^z(\d+)\.lean rc=(\d+) peak_kb=\S* errors=(\d+)", r.stdout, re.M) if m.group(2) != "0" or m.group(3) != "0"}
+            seen = {int(m.group(1)) for m in re.finditer(r"^z(\d+)\.lean rc=", r.stdout, re.M)}
+            subprocess.run(["rm", "-r", d])
+            print("remote fit %d: %d/%d lemmas checked, lowered %s" % (k, len(seen), len(rt), sorted(bad)), file=sys.stderr, flush=True)
+            if len(seen) < len(rt): print("remote fit: missing results", file=sys.stderr); sys.exit(2)
+            if not bad: break
+            for z in bad: rt[z] -= 1
     for k in range(6):
         src = render(); open(outp, "w", encoding="utf-8").write(src)
         rc, errs = compile_(outp, clone, "8G")
