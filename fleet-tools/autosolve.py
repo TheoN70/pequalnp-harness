@@ -329,7 +329,7 @@ def main(lease, out):
             sk = None
     if rep and not sk:   # exact first: a circuit, or none at k (unit false), in seconds on 4x6
         sk = liverep(*rep, k, int(os.environ.get("LIVEREP_S", 120)))
-        if sk is False and os.environ.get("LIVEREP_NONE", "0") == "1":   # off by default: suspect wave of "none" (2026-11-28)
+        if sk is False and os.environ.get("LIVEREP_NONE", "1") == "1":   # on again: circsat agrees 2/2 (54108, 54134); LIVEREP_NONE=0 to stop
             print(f"UNSAT (liverep): no AND/OR circuit of <= {k} gates on the one-a-side points", file=sys.stderr); sys.exit(8)   # one method
         if sk is False: sk = None   # FOUND-only: fall through to lsr / circsat
     if rep and not sk and shown_false(lease):
