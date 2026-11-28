@@ -218,8 +218,8 @@ def main():
         gates = [(o, a, b) for o, (a, b) in json.loads(sys.argv[sys.argv.index("--gates") + 1])]; M = len(gates)
     else:   # lsg first (seconds): 15 goes to the M = 15 template; 14 or less to liveg for the exact size
         M = 16 if lsg_witness(E, 16, 10) else None
-        for G in (15, 14):
-            w = lsg_witness(E, G, 30)
+        for G, secs in ((15, 90), (14, 60)):   # same limits as --triage (34832: 15 needs > 30 s)
+            w = lsg_witness(E, G, secs)
             if not w: break
             M, gates = G, w
         if M != 15: M, gates = liveg(E)
