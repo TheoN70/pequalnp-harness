@@ -56,7 +56,7 @@ def problem(gap):
                  for op, args in re.findall(r"\b(AND|OR|NOT)\s*\(([^)]*)\)", gap.get("sketch") or "")]
         if 0 < len(gates) <= k:
             sk = {"n": n, "gates": gates, "output": n + len(gates) - 1}
-        return n, k, table, rows, False, sk, None
+        return n, k, table, rows, "Monotone2 C" in st, sk, None
     m = c2l.rep_parts(st)
     if m:
         n, mm, body, k = m

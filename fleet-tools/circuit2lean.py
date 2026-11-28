@@ -143,7 +143,7 @@ def cofactors(n, k):
     return "\n".join(out)
 
 
-TWO = re.compile(r"∃ C : PEqualNP\.CircuitLowerBounds\.Circuit, PEqualNP\.MetaComplexity\.FanInTwo C ∧ C\.size ≤ (\d+) ∧ "
+TWO = re.compile(r"∃ C : PEqualNP\.CircuitLowerBounds\.Circuit, PEqualNP\.MetaComplexity\.(?:FanInTwo|Monotone2) C ∧ C\.size ≤ (\d+) ∧ "
                  r"∀ i j : Fin (\d+), C\.eval \(List\.ofFn fun k : Fin \2 => decide \(k = i ∨ k = j\)\) = "
                  r"\((\d+) : ℕ\)\.testBit \((\d+) \* min i\.val j\.val \+ max i\.val j\.val\)")
 
@@ -167,6 +167,9 @@ def lean_twolit(gap, c, mt):
     if c["n"] is None:  # a sketch: inputs are the n wires, output the last gate
         c = {"n": n, "gates": c["gates"], "output": n + len(c["gates"]) - 1}
     check_shape(c, n, k)
+    pred = "Monotone2" if "Monotone2 C" in gap["statement"] else "FanInTwo"   # shared-wires variant (L-meta-53789): AND/OR only
+    if pred == "Monotone2" and any(op == "not" for op, _ in c["gates"]):
+        sys.exit("Monotone2 allows AND/OR only: the circuit has a NOT gate")
     for i in range(n):
         for j in range(n):
             if evaluate(c, [x in (i, j) for x in range(n)]) != bool(M >> (n * min(i, j) + max(i, j)) & 1):
@@ -184,7 +187,7 @@ open PEqualNP.CircuitLowerBounds PEqualNP.MetaComplexity
 /-- {g} gates; wires 0..{n - 1} are the inputs, gate j makes wire {n} + j. -/
 def C0 : Circuit := ⟨[{gl}], {c['output']}⟩
 
-theorem ok0 : FanInTwo C0 := by
+theorem ok0 : {pred} C0 := by
 {ok}
 
 end {mod}
