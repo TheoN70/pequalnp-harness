@@ -134,23 +134,37 @@ def live(n, k, table, secs):
 
 def liverep(n, m, mask, k, secs):
     """fleet-tools/liverep (live25 on the n*m one-a-side points), exact AND/OR sizes 1..k: a circuit, False (none of <= k
-    gates) or None (time out / too large). 4x6 at 11-13 gates in 1-35 s (Harness4 2026-11-28: 53620, 54489 none at k)."""
+    gates) or None (time out / too large). liverep counts only circuits that read every input it is given, so this takes
+    the min over the inputs that may go unread: x_u unread forces row u <= every other row (point (u,v) then has the
+    value of e_v alone, below e_v + e_w by monotonicity), y_v unread forces column v <= every other column; 0 disagreements
+    with circsat --no-not on random 3x4 (Harness4 2026-11-28)."""
     exe = os.path.join(os.path.dirname(os.path.abspath(__file__)), "liverep")
     if n * m > 64 or n + m > 20: return None
-    try:
-        out = subprocess.run([os.path.join(os.path.dirname(exe), "capmem"), "-m", "2G", "-t", "5m", exe, str(n), str(m), f"{mask:x}", hex(2 ** (n + m) - 1), "0", "0", "1", str(k), "25"],
-                             capture_output=True, text=True, timeout=secs).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if "FOUND" not in out:
-        return False if f"N={k} none" in out else None
-    X = [((1 << m) - 1) << (m * u) for u in range(n)] + [sum(1 << (m * u + v) for u in range(n)) for v in range(m)]
-    wire = {x: i for i, x in enumerate(X)}
-    gates = []
-    for op, a, b, z in re.findall(r"^\s+(and|or) ([0-9a-f]{16}) ([0-9a-f]{16}) -> ([0-9a-f]{16})", out, re.M):
-        gates.append([op, [wire[int(a, 16)], wire[int(b, 16)]]])
-        wire.setdefault(int(z, 16), n + m + len(gates) - 1)
-    return {"n": n + m, "gates": gates, "output": n + m + len(gates) - 1}
+    A = lambda u, v: mask >> (m * u + v) & 1
+    drop = [u for u in range(n) if all(A(u, v) <= A(w, v) for w in range(n) for v in range(m))] + \
+           [n + v for v in range(m) if all(A(u, v) <= A(u, w) for w in range(m) for u in range(n))]
+    t0, best = time.time(), None
+    for sub in range(1 << len(drop)):
+        vm = (2 ** (n + m) - 1) & ~sum(1 << drop[b] for b in range(len(drop)) if sub >> b & 1)
+        try:
+            out = subprocess.run([os.path.join(os.path.dirname(exe), "capmem"), "-m", "2G", "-t", "5m", exe, str(n), str(m),
+                                  f"{mask:x}", hex(vm), "0", "0", "1", str(k), "25"],
+                                 capture_output=True, text=True, timeout=max(1, secs - (time.time() - t0))).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if "inputs do not determine" in out: continue   # this input set cannot compute f: no circuit
+        if "FOUND" not in out:
+            if f"N={k} none" in out: continue
+            return None
+        X = [((1 << m) - 1) << (m * u) for u in range(n)] + [sum(1 << (m * u + v) for u in range(n)) for v in range(m)]
+        wire = {x: i for i, x in enumerate(X)}
+        gates = []
+        for op, a, b, z in re.findall(r"^\s+(and|or) ([0-9a-f]{16}) ([0-9a-f]{16}) -> ([0-9a-f]{16})", out, re.M):
+            gates.append([op, [wire[int(a, 16)], wire[int(b, 16)]]])
+            wire.setdefault(int(z, 16), n + m + len(gates) - 1)
+        if best is None or len(gates) < len(best["gates"]):
+            best = {"n": n + m, "gates": gates, "output": n + m + len(gates) - 1}
+    return best if best else False
 
 
 def shown_false(lease):
@@ -197,9 +211,8 @@ def main(lease, out):
     n, k, table, rows, no_not, sk, rep = p
     if rep and not sk:   # exact first: a circuit, or none at k (unit false), in seconds on 4x6
         sk = liverep(*rep, k, int(os.environ.get("LIVEREP_S", 120)))
-        # ponytail: "none" is NOT a proof: like live, liverep counts only circuits reading EVERY input (3x4 mask 0x8: says 6,
-        # true size 1; 19/30 random 3x4 disagree with circsat). A FOUND circuit is sound; none -> the old lsr / circsat path
-        if sk is False: sk = None
+        if sk is False:   # sound: min over droppable inputs; 0 / 70 random 3x4 disagree with circsat --no-not
+            print(f"UNSAT (liverep): no AND/OR circuit of <= {k} gates on the one-a-side points", file=sys.stderr); sys.exit(2)
     if rep and not sk and shown_false(lease):
         print("UNSAT (rep_lower_gen --is-false): false at this bound", file=sys.stderr); sys.exit(2)
     if rep and not sk:
