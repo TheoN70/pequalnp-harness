@@ -7,7 +7,7 @@
 # no GitHub token and no desk access; its address stays in PNP_BOX (never in this public repo).
 # rc 0 = compiles, 137 = over the cap, 124 = past -t. Nothing is submitted from the box: check + submit stay here.
 set -u
-box=${PNP_BOX:?set PNP_BOX=root@<compile box>}; mem=12G; par=10; tmo=40m
+box=${PNP_BOX:-$(cat "$(dirname "$(readlink -f "$0")")/../master/leases/box" 2>/dev/null)}; [ -n "$box" ] || exit 76; mem=12G; par=10; tmo=40m
 while getopts m:p:t: o; do case $o in m) mem=$OPTARG;; p) par=$OPTARG;; t) tmo=$OPTARG;; *) exit 2;; esac; done; shift $((OPTIND - 1))
 [ $# -gt 0 ] || { echo "usage: rcompile.sh [-m 12G] [-p 10] [-t 40m] <file.lean>..." >&2; exit 2; }
 SO="-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"; down=$(dirname "$(readlink -f "$0")")/../master/leases/box.down
