@@ -336,7 +336,7 @@ next_free() { # round robin: first lane without a busy file, after the last one 
     # AUTO_NEEDS_LANE=1 restores the 11-27 gate; default 0 (Orchestrator 2026-11-28 18:3x: lanes always busy, auto slots idle
     # since 18:01 while ~270 two-lit/RepSizeAtMost units/h went to other handles): an rc 2/3 with no lane free is released or parked
     [ "${AUTO_NEEDS_LANE:-0}" = 1 ] && [ -z "$lane_free" ] && case " $AUTO_LANES " in *" $l "*) [ "$l" = "$last" ] && on=1; continue;; esac
-    case $l in auto8|auto9|auto1[0-9]) box_up || { [ "$l" = "$last" ] && on=1; continue; };; esac   # slots 8+ only while the box answers
+    case $l in auto8|auto9|auto1[0-9]|auto2[0-9]) box_up || { [ "$l" = "$last" ] && on=1; continue; };; esac   # slots 8+ only while the box answers
     [ -n "$on" ] && [ ! -e "$OUT/busy-$l" ] && { echo "$l"; return; }
     [ "$l" = "$last" ] && on=1
   done
