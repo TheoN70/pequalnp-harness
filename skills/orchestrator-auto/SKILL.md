@@ -28,6 +28,8 @@ around; the harness repo is public (no secrets); `capmem` on every heavy command
   units appear. New units come in waves; at any moment `offerable_now_ordinary` is often 0 because 130+ handles poll.
 - Capacity: read `capacity` in each lease answer (12 on 2026-11-27, grows as proofs are checked). Keep every slot busy; open/hard units go to autosolve only, never to a lane in volume mode.
 
+**Desk check-queue cap** (2026-11-29): while the upstream check queue is over 1 h, the desk refuses new leases to a handle with 5 or more PRs waiting for the check ("13 steps you took have a pull request waiting…"). Then more slots or faster tools add nothing: back off, lease only the highest-points covered unit when one frees, and count points per lease, not leases.
+
 ## Strategy levers (keep the journal's scoreboard of each)
 
 1. **Volume**: collector `grab.sh` polling fast, all 5 slots used, lanes (Sonnet) on ordinary units, short limit
