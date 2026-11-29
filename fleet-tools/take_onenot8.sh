@@ -4,7 +4,7 @@
 # then the exact AND/OR size (liveg) and the signed lower bound (livegpx, enriched universe).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
-W="$1"; ID="$2"; J="$3"; cd "$W" || exit 1
+W="$1"; ID="$2"; J="$3"; [ -n "$J" ] && J="$(realpath "$J")"; cd "$W" || exit 1
 cp "$J" ".pnp/$ID.json"
 E=$(python3 -I -c '
 import json,sys,re
