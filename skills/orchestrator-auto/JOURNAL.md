@@ -339,3 +339,4 @@ PAUSED by the owner at 07:56 UTC on 2026-11-27 (collector off, lanes closed, lan
 - Checkpoint 3 on live L-meta-51890 (busy-research): bounds 57 s, the 8 singles settled in one round (<= 5.9 GB); the root is heavy (baseFloor 26 GB / 4.5 min, 36 root cases > 25 min). Harness4 adds baseFloor in cube form and an adaptive root split; ETA 1.5-2 h, lease beaten meanwhile.
 - Owner approved a box resize: first to 32C-64G, then, after my memory caveat, to POP2-32C-128G (1.18 €/h). The Owner session resizes; box_auto is paused (box.scw.resize-hold); waiting for Harness4 r4/r7/r8 before "box idle".
 - Family "optimal fan-in-two AND/OR equality" (33605, 32582, 32575): 3/3 research-sized, 0 merged → SKIP_FAMILIES at the next restart.
+- ~10:20 box resized to POP2-32C-128G (32 cores, 125 GB, 1.18 €/h), type accepted. Master restores box.scw; Harness4 resumes 51890 (12 × 9 GB); Harness2 raises the 16-core limits (rrun 20 jobs, race orders, ONENOT_PAR).
