@@ -20,9 +20,10 @@ def side_text(st, ident):
     r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "rep_lower_gen.py"), "--raw", "5", "5", str(T), str(k), ident],
                        capture_output=True, text=True)
     if r.returncode or not r.stdout: return None
-    head = "theorem PEqualNP.Outside.%s :" % ident
-    assert r.stdout.count(head) == 1
-    return r.stdout.replace(head, "theorem PEqualNP.Outside.%s.rep :" % ident) + (
+    head, end = "theorem PEqualNP.Outside.%s :" % ident, "end PEqualNP.Outside.%s\n" % ident
+    assert r.stdout.count(head) == 1 and r.stdout.count(end) == 1
+    # `rep` inside the file's namespace (pnp.sh check refuses a declaration after its `end`: Master, 63948), then `end`, then the unit
+    return r.stdout.replace(end, "").replace(head, "theorem rep :").rstrip("\n") + "\n\n" + end + (
         "\n-- the unit: drop the ReadsBack conjunct and use the RepSizeAtMost bound above\n"
         "theorem PEqualNP.Outside.%s : ¬ (%s) := by\n"
         "  rintro ⟨C, h1, -, h3, h4⟩\n"
@@ -33,7 +34,7 @@ def main(a):
         st = ("∃ C : PEqualNP.CircuitLowerBounds.Circuit,\n  PEqualNP.MetaComplexity.Monotone2 C ∧\n  PEqualNP.MetaComplexity.NestedCover.ReadsBack 10 C ∧\n"
               "  C.size ≤ 8 ∧\n  PEqualNP.Represents.Represents (fun (i : Fin 5) (j : Fin 5) => Nat.testBit 8658019 (5 * i.val + j.val)) C")
         t = side_text(st, "L_meta_62458")
-        ok = t is not None and "theorem PEqualNP.Outside.L_meta_62458.rep :" in t and t.rstrip().endswith("⟨C, h1, h3, h4⟩") \
+        ok = t is not None and "theorem rep :" in t and t.index("theorem rep :") < t.index("end PEqualNP.Outside.L_meta_62458") and t.rstrip().endswith("⟨C, h1, h3, h4⟩") \
             and side_text(st.replace("Fin 5", "Fin 6").replace("ReadsBack 10", "ReadsBack 12").replace("(5 *", "(6 *"), "X") is None
         print("side_refute demo", "ok" if ok else "FAILED"); sys.exit(0 if ok else 1)
     g = json.load(open(a[0]))["gap"]; out = a[a.index("-o") + 1]

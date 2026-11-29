@@ -45,13 +45,15 @@ case $out in *"ALREADY EXISTED"*) [ -z "$dry" ] && { echo "$id is already on mai
 w=0; until core=$("$T/slots" 1 2>/dev/null) || [ -n "${box:-}" ]; do   # box up: the search runs there, no local core needed   # a full machine (Research) gets CORE_WAIT_S (60) s to free a core
   w=$((w + 2)); [ $w -ge "${CORE_WAIT_S:-60}" ] && { echo "no free core in ${CORE_WAIT_S:-60} s" >&2; exit 2; }; sleep 2; done
 if grep -qE '"title": "Side-(five|six) table [0-9]+: no AND/OR circuit' "$lease"; then   # Side "no" unit = the refute twin of the "an" unit id-1
-  # (Master / Harness4 2026-11-29). lsr finds a circuit of <= k gates (refute_side.py, checked on the promise rows): the unit is
-  # false, exit 4 (grab releases statement_seems_false; the "an" twin is served by its own lease). Else a 5x5 unit may be true:
-  # side_refute.py proves it (rep_lower_gen's ¬ RepSizeAtMost, ReadsBack dropped) and the check below judges it. 6x6: no generator.
-  rf=$wt/.pnp/$id.circuit.lean; mkdir -p "$wt/.pnp"
-  heavy 2G "${SIDE_NO_S:-300}s" "$lease" "$rf" python3 -I "$T/refute_side.py" "$lease" "$rf" --secs "${SIDE_NO_LSR_S:-120}"; rc=$?
+  # (Master / Harness4 2026-11-29). autosolve.py on the positive statement (liverep exact, lsr): a circuit of <= k gates = the unit is
+  # false, exit 4 (grab releases statement_seems_false; the "an" unit id-1 is proved from its own lease). None at k: a 5x5 unit is
+  # proved true by side_refute.py (rep_lower_gen's ¬ RepSizeAtMost, ReadsBack dropped), checked below. 6x6 with no circuit: exit 2.
+  pos=$wt/.pnp/$id.pos.json; mkdir -p "$wt/.pnp"
+  python3 -I -c 'import json,re,sys; d=json.load(open(sys.argv[1])); g=d["gap"]; st=g["statement"].strip(); st=re.sub(r"^¬\s*\((.*)\)$", r"\1", st, flags=re.S); g["statement"]=st; json.dump(d, open(sys.argv[2], "w"))' "$lease" "$pos"
+  heavy 2G "${SIDE_NO_S:-480}s" "$pos" "$wt/.pnp/$id.circuit.json" "$T/sat-venv/bin/python" -I "$T/autosolve.py" "$pos" "$wt/.pnp/$id.circuit.json"; rc=$?
   [ $rc = 3 ] && exit 3
-  [ $rc = 0 ] && [ -s "$rf" ] && { echo "refute_side: a circuit of <= k gates exists: the unit is false (its 'an' twin holds)" >&2; exit 4; }
+  [ $rc = 0 ] && { echo "a circuit of <= k gates exists: the unit is false; its 'an' twin $(echo "$id" | awk -F- '{print $1"-"$2"-"$3-1}') holds" >&2; exit 4; }
+  [ $rc = 8 ] || [ $rc = 2 ] || { echo "no circuit in the time (rc=$rc): no claim" >&2; exit 2; }
   python3 -I "$T/side_refute.py" "$lease" -o "$wt/$file" || { echo "no circuit by lsr, and no proof generator (6x6, or k > |R| + 1)" >&2; exit 2; }
 elif grep -q '"title": "Table 2: for the monotone six-input' "$lease"; then   # Sol engine, M = 11 or 12 (sol_fit.py)
   timeout "${SOL_S:-900}" python3 -I "$T/sol_fit.py" "$lease" "$wt/$file"; rc=$?
