@@ -213,7 +213,7 @@ def fit(outp, mk, E, rt, gw, cube, rounds=6):
         sing = "|".join(str(z) for z in hard) or "x"
         open(os.path.join(d, "rest.lean"), "w").write(isolate(src, r"(?!(p_|g_|p0P|gP|pT|strong)(%s)(_\d+|Cover|All)?$)" % sing))
         files[os.path.join(d, "rest.lean")] = ("rest", None)
-        res = box_compile(list(files))
+        res = box_compile(list(files), tmo="12m")   # a single past 12 min is lowered anyway: no need to wait 25
         if res is None: print("box unreachable", file=sys.stderr); return None, None, None
         change = False
         for f, (kind, z) in files.items():
@@ -222,7 +222,7 @@ def fit(outp, mk, E, rt, gw, cube, rounds=6):
             if kind == "single":
                 if errs: rt[z] -= 1; change = True
                 elif (rc != 0 or kb > HEAVY_KB) and z not in cube: cube.add(z); change = True
-                elif rc != 0: print("single %d fails even as cubes" % z, file=sys.stderr); return None, None, None
+                elif rc != 0 or kb > HEAVY_KB: rt[z] -= 1; change = True   # still too heavy / slow as cubes: one less (NlkIas9 52440: 12 where liveg says 13)
             else:
                 bad = {int(m.group(2)) for n in errs for m in [re.match(r"(p|g)_(\d+)$", lemma_at(lines, n) or "")] if m}
                 if errs and not bad: print("rest: errors outside p_Z / g_Z: %s" % [lemma_at(lines, n) for n in errs[:5]], file=sys.stderr); return None, None, None
@@ -258,8 +258,10 @@ def main():
         gw = {int(z) for z in re.findall(r"^lemma g_(\d+) : HasGrade 1 \(\d+,\d+\) := gradeWeak", r, re.M)}
     elif "--rt" in a:
         rt = json.loads(a[a.index("--rt") + 1]); rt = {int(k): v for k, v in rt.items()}; gw = set()
+    elif os.path.exists(outp + ".rt.json"):   # bounds of an earlier run (liveg on 162 Zs takes ~10 min on the box)
+        rt, gw = {int(k): v for k, v in json.load(open(outp + ".rt.json")).items()}, set()
     else:
-        rt, gw = bounds(E), set()
+        rt, gw = bounds(E), set(); json.dump(rt, open(outp + ".rt.json", "w"))
     cube = {int(x) for x in a[a.index("--cube") + 1].split(",")} if "--cube" in a else set()
     if "--fit" in a:
         rt, gw, cube = fit(outp, lambda rt, gw, cube: render(tpl, E, lit, sid, gates, rt, gw, blocks6(), cube), E, rt, gw, cube)
