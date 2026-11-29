@@ -331,3 +331,4 @@ PAUSED by the owner at 07:56 UTC on 2026-11-27 (collector off, lanes closed, lan
 - Two-lit: the search is the slowest stage (59/70 at the 120 s cap, leaders ~7 min). Bug found: autosolve.sh l.92 reset as_s=120 after l.91 had set 300. → Harness2: 600 s for all two-lit. Master: board.hist for timing.
 - Harness2 719ee6d: every two-lit form gets 600 s (checked with --dry on 57525: "limit 600s"); the race is unchanged.
 - 08:05 first PR since the restart: L-pcx-562 #66822 (normal4), glued from merged L_pcx_553 + L_pcx_566 + the 585 partial. → playbook line; Harness2, after M=15: pcx_sibling_find.py.
+- Family "Eight-input vertex cover and two marked parity outputs fit k gates": 4/4 out_of_time, and template_find shows 0 merged (as stated or as twin). → SKIP_FAMILIES; no tool for now.
