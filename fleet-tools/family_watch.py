@@ -8,11 +8,16 @@ usage: python3 -I family_watch.py [--min 20] [--minutes 60] [--no-find] [--dry]
   printed with template_find's smallest upstream file (skip with --no-find). Idempotent: alerted keys in
   master/leases/family-alerts.state (both gitignored). --dry: print, write nothing. The Orchestrator decides what to do.
   Cron / Master loop: fleet-tools/capmem -m 2G taskset -c "$(fleet-tools/slots 1)" python3 -I fleet-tools/family_watch.py
+python3 -I family_watch.py --board [FILE] [--min 50] [--dry]   (Orchestrator 2026-11-29: a ~3,000-unit wave sat 3.5 h unseen)
+  Reads the board Master saves (default master/leases/board.json): offerable units whose title no board_watch FAMILIES regex
+  covers, grouped by title_key; a key with >= --min (50) units not alerted before: a line in family-alerts.log (key "board:<key>"
+  in family-alerts.state) and notify-send. Cron every 10 min: */10 * * * * <harness>/fleet-tools/family_watch.py --board
 """
 import json, os, re, sys, time
 from collections import defaultdict
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import template_find as tf
+import board_watch as bw
 
 L = os.path.join(tf.PENP, "master", "leases")
 a = sys.argv[1:]
@@ -53,6 +58,21 @@ if __name__ == "__main__":
         sys.exit(print("demo ok"))
     state_p = os.path.join(L, "family-alerts.state")
     seen = set(open(state_p).read().split("\n")) if os.path.exists(state_p) else set()
+    if "--board" in a:   # uncovered families on the desk board
+        i = a.index("--board"); bp = a[i + 1] if len(a) > i + 1 and not a[i + 1].startswith("-") else os.path.join(L, "board.json")
+        MINB = int(opt("--min", 50)); grp, pts = defaultdict(list), defaultdict(int)
+        for g in json.load(open(bp)).get("gaps", []):
+            t = g.get("title") or ""
+            if not g.get("offerable") or any(re.search(r, t) for _, r in bw.FAMILIES): continue
+            k = tf.title_key(t); grp[k].append(g["id"]); pts[k] += int(g.get("points") or 0)
+        for k, ids in sorted(grp.items(), key=lambda kv: -len(kv[1])):
+            if len(ids) < MINB or "board:" + k in seen: continue
+            line = f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\tboard: {len(ids)} offerable, {pts[k]} pts, not covered\t{k}\te.g. {ids[0]}"
+            print("FAMILY-ALERT", line)
+            if not DRY:
+                open(os.path.join(L, "family-alerts.log"), "a").write(line + "\n"); open(state_p, "a").write("board:" + k + "\n")
+                os.system("notify-send -u critical 'pequalnp: uncovered family on the board' %s 2>/dev/null" % json.dumps("%d units, %d pts: %s" % (len(ids), pts[k], k[:120])))
+        sys.exit(0)
     fam = units(window(open(os.path.join(L, "events.log")).read().splitlines(), MINUTES))
     for k, ids in sorted(fam.items(), key=lambda kv: -len(kv[1])):
         if len(ids) < MIN or k in seen: continue
