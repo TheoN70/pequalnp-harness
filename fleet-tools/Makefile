@@ -17,6 +17,7 @@ test: bfcirc
 	./slots --demo
 	sat-venv/bin/python -I autosolve.py --demo
 	python3 -I cube.py --demo
+	tests/onenot15_regen.sh
 	./bfcirc 3 3 0xe8 | grep -q NONE && ./bfcirc 3 4 0xe8 | grep -q FOUND && ./bfcirc --two-lit 5 203 6 | grep -q NONE && ./bfcirc --two-lit 5 203 7 | grep -q FOUND && echo "bfcirc ok"
 
 cirbo: $(CIRBO_DIR)/cirbo-venv/.ok-$(CIRBO_REV)
