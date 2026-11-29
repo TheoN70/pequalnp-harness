@@ -219,6 +219,22 @@ case "$*" in *"L-meta-11 in:title"*) echo 1;; *) echo 0;; esac
   taken L-meta-11 "$d/p.json" || ok=0; taken L-meta-12 "$d/n.json" || ok=0; taken L-meta-12 "$d/p.json" && ok=0; taken L-meta-13 "$d/n.json" && ok=0
   rm -rf "$d"; [ $ok = 1 ] && { echo "pr demo ok"; exit 0; }; echo "pr demo FAILED"; exit 1
 fi
+if [ "${1:-}" = --submitted ]; then   # <id>...: the desk call pnp.sh submit makes after the PR (release reason=submitted), for a unit
+  # whose PR is open but whose call failed (Orchestrator 2026-11-29: 8 side units got 429 after their PR, were released `other`).
+  # Only with an open TheoN70 PR titled <id>; retries a 429 after 5, 15, 45 s; then empties the unit's busy file. Master runs it.
+  shift; rc=0
+  for id in "$@"; do
+    pr=$(gh pr list --repo open-goat/pequalnp-proofs --author "$H" --search "$id in:title" --state open --json number,title --jq ".[] | select(.title==\"$id\") | .number" 2>/dev/null | head -1)
+    [ -n "$pr" ] || { echo "$id: no open PR by $H: not marked submitted" >&2; rc=1; continue; }
+    lease=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["lease"]["id"])' "$OUT/$id.json" 2>/dev/null)
+    [[ "$lease" =~ ^[0-9a-f-]{36}$ ]] || { echo "$id: no lease id in $OUT/$id.json" >&2; rc=1; continue; }
+    code=; for w in 0 5 15 45; do sleep $w; code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -X POST "$DESK/release?lease=$lease&reason=submitted" 2>/dev/null)
+      [ "$code" = 429 ] || break; done
+    if [[ "$code" == 2* ]]; then log "SUBMITTED $id PR #$pr (release reason=submitted redone, --submitted)"; echo "$id: PR #$pr linked (http $code)"
+      for b in "$OUT"/busy-*; do [ "$(cat "$b" 2>/dev/null)" = "$id" ] && rm -f "$b"; done
+    else echo "$id: desk answered http $code" >&2; rc=1; fi
+  done; exit $rc
+fi
 if [ "${1:-}" = --unit ]; then
   id=${2:-}; shift 2 2>/dev/null; q="&gap=$id"; how=unit
   [ "${1:-}" = --proof ] && { q="$q&have=proof"; how=proof; shift; }
