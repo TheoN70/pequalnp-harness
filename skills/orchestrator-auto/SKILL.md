@@ -51,6 +51,16 @@ around; the harness repo is public (no secrets); `capmem` on every heavy command
 
 Lanes earn little off-wave (results.tsv: 27 Nov 216 released / 15 submitted, 28 Nov ~4280 / 35, 29 Nov morning 41 / 1). Off-wave they are closed: no desk/next for NORMAL_LANES (empty busy files held), no Sonnet or Fable spent. They reopen for a wave of a lane family seen on `board.hist`, or for one high-points unit the Orchestrator picks from the board with a plan (Master leases it by name). The board loop (covered families, no LLM), generator work and the box on demand go on. The 2026-11-26 rule "always a unit to prove" is lifted by the owner.
 
+## New family runbook (the owner, 2026-11-29)
+
+Trigger: stall_alert `wave` or `board-blind`, a `family-alerts.log` line, or Master seeing rc 3 on many units of one title. On 2026-11-29 a 3,575-unit wave (Side-five/six tables) went unseen for ~3.5 h: board blind, titles unknown to board_watch, lanes closed.
+1. Master leases 1 sample per title form by name (`--unit`, a keep slot) at once, and sends Harness the JSON paths within 5 min.
+2. Pause blind leasing of that family (rc 3 releases lock us out of each unit for 1 h): AUTO_DESKNEXT=0 if desk/next serves it.
+3. Check upstream first (`git grep` a key name of the statement; template_find): merged count per side, smallest file, data-only or not.
+4. Prove side first: Harness wires it into autosolve, `--dry` on a merged unit, adds the titles to board_watch. Then Master bursts the board loop on it.
+5. Refute side next (a second Harness session in parallel), then REFUTED-LEAN.
+6. Lanes reopen only if a side needs a hand proof with a template.
+
 ## After every wave (the owner, 2026-11-28)
 
 "A chaque vague on veut diagnostiquer ce qui s'est passé et comment faire mieux la prochaine fois et améliorer en conséquence."
