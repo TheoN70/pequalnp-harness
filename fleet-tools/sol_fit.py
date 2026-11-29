@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """sol_fit.py: run sol_gen.py, compile, lower the restriction bounds the kernel rejects, repeat; then the final file.
 
-usage: python3 -I sol_fit.py <lease.json> <out.lean> [--clone DIR] [--tries N] [--core C]
+usage: python3 -I sol_fit.py <lease.json> <out.lean> [--clone DIR] [--tries N] [--core C] [--value] [--gen sol_gen.py]
+--value: a six-input value unit (sol_gen --value), its last stdout line "k=M module=..." passed through.
 Each compile: `lake env lean` in <clone>/lean (default $PENP/pequalnp-proofs), under capmem -m 6G and master/heavy.lock,
 pinned to one core (default: fleet-tools/slots 1 --range 8-13). Exit 0 when the final file compiles with no error.
 """
@@ -34,7 +35,7 @@ def compile_(path):
     return r.returncode, errs, (r.stdout + r.stderr)[-2000:]
 
 def gen(extra):
-    cmd = [sys.executable, "-I", os.path.join(HERE, "sol_gen.py"), lease, out, "--clone", clone] + extra
+    cmd = [sys.executable, "-I", os.path.join(HERE, arg("--gen", "sol_gen.py")), lease, out, "--clone", clone] + extra + (["--value"] if "--value" in sys.argv else [])
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode: print(r.stderr or r.stdout, file=sys.stderr); sys.exit(r.returncode)
     print(r.stdout.strip(), flush=True)

@@ -3,10 +3,12 @@
   python3 -I fleet-tools/value6_cache.py [-j 1] [--max N] [--board FILE]     fill master/leases/value6_k.tsv from the saved board
   python3 -I fleet-tools/value6_cache.py --demo
 The table is in the title ("with table N"), so the answer is known before leasing (Orchestrator 2026-11-29). Per table, on
-one `slots` core under capmem: circsat at s = 8 on all 64 rows for QUICK_S (20) s; a circuit = k <= 8, then value6_gen.py
---table writes the whole file (VALUE_BUDGET_S 150) and the line records k and its size; no circuit in time = gt8.
-Lines `<table> <status> <k> <bytes> <utc>`: ok (file fits, board_watch offers it), nofit (k <= 8 but no chain fits 512 KiB),
-gt8 (no circuit of <= 8 gates found in QUICK_S, or UNSAT), err. Offerable units first, best points first; tables already
+one `slots` core under capmem: the exact AND/OR/NOT size k by `live` mode 2 (exhaustive, NOT counted; 1-5 s, up to ~90 s
+at 12; LIVE2_S 150); k <= 8: value6_gen.py --table writes the whole file (VALUE_BUDGET_S 150); k >= 9: the table is a Sol
+value unit when it is monotone and its AND/OR size (`live` mode 0) is k (<= 12): sol_gen --value proves k = M in Lean.
+Lines `<table> <status> <k> <bytes> <utc>`: ok (k <= 8, file fits) and sol (monotone, k = M in 9..12): board_watch offers
+both; nofit (k <= 8, no chain fits 512 KiB), big (k >= 9 and not a Sol unit, or k > 12), err (measured again next run).
+Lines of the first version (gt8, circsat s = 8 in 20 s) are measured again once. Offerable units first, best points first; tables already
 in the file are skipped. Ran by hand or cron; one job per core (-j), at most --max tables a run.
 """
 import json, os, re, subprocess, sys, tempfile, time
@@ -36,11 +38,18 @@ def run(cmd, t, env=None):
     try: return subprocess.run(pre + ["timeout", str(t)] + cmd, capture_output=True, text=True, env=env)
     except Exception as e: return None
 
+def live(T, mode, hi):   # exact size by fleet-tools/live (mode 0 AND/OR, mode 2 AND/OR/NOT), None when not found in LIVE2_S
+    r = run([os.path.join(HERE, "live"), "%016x" % T, "0x3f", str(mode), "0", "1", str(hi), "26"], int(os.environ.get("LIVE2_S", "150")))
+    m = r and re.search(r"^N=(\d+) FOUND", r.stdout, re.M)
+    return int(m.group(1)) if m else None
+
+def monotone(T): return all(not T >> r & 1 or all(r >> i & 1 or T >> (r | 1 << i) & 1 for i in range(6)) for r in range(64))
+
 def measure(T):
-    r = run([PY, "-I", os.path.join(HERE, "circsat.py"), "solve", "6", "8", str(T)], int(os.environ.get("QUICK_S", "20")))
-    if r is None: return ["err", "-", "-"]
-    if r.stdout.startswith("UNSAT") or r.returncode == 124: return ["gt8", "-", "-"]   # proved > 8, or no circuit of <= 8 in QUICK_S
-    if r.returncode or not r.stdout.startswith("SAT"): return ["err", "-", "-"]          # capmem refused (75), crash: measured again next run
+    k = live(T, 2, 12)
+    if k is None: return ["big", "-", "-"]   # no circuit of <= 12 gates found (or LIVE2_S passed)
+    if k >= 9:
+        return ["sol", str(k), "-"] if monotone(T) and live(T, 0, k) == k else ["big", str(k), "-"]
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, VALUE_BUDGET_S=os.environ.get("VALUE_BUDGET_S", "150"))
         r = run([PY, "-I", os.path.join(HERE, "value6_gen.py"), "--table", str(T), "--id", "L-meta-0", os.path.join(tmp, "x.lean")], 240, env)
@@ -69,11 +78,12 @@ def main(a):
                           {"title": "Something else", "offerable": True}]}
             ts = tables(b); assert ts == [16909515401401501832], ts
             res = measure(ts[0]); assert res[:2] == ["ok", "6"], res
+            res = measure(16908976460885655552); assert res[:2] == ["sol", "10"], res   # L-meta-77959: monotone, k = M = 10
         print("value6_cache demo ok"); return
     j = int(a[a.index("-j") + 1]) if "-j" in a else 1
     mx = int(a[a.index("--max") + 1]) if "--max" in a else 10 ** 9
     board = json.load(open(a[a.index("--board") + 1] if "--board" in a else os.path.join(L, "board.json")))
-    have = {t: v for t, v in load().items() if v[0] != "err"}
+    have = {t: v for t, v in load().items() if v[0] in ("ok", "nofit", "sol", "big")}   # err and v1's gt8: measured again
     todo = [T for T in tables(board) if str(T) not in have][:mx]
     print("%d tables to measure (%d cached)" % (len(todo), len(have)), file=sys.stderr, flush=True)
     def one(T):

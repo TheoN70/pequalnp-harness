@@ -53,8 +53,13 @@ def epoch(x):   # frees_at: ISO "2026-11-28T19:50:38.102Z" (or a number)
 
 def value6_ok():   # tables whose file value6_gen.py writes (value6_cache.py, lease-free; Orchestrator 2026-11-29: 64 value units
     # leased in 17 min with no route, all released): any other value6 unit is never offered
-    try: return {l.split()[0] for l in open(os.path.join(LEASES, "value6_k.tsv")) if l.split()[1:2] == ["ok"]}
+    last = {}   # the last line of a table wins (value6_cache measures v1 lines again)
+    try:
+        for l in open(os.path.join(LEASES, "value6_k.tsv")):
+            t = l.split()
+            if len(t) >= 2: last[t[0]] = t[1]
     except OSError: return set()
+    return {t for t, v in last.items() if v in ("ok", "sol")}   # ok: value6_gen (k <= 8); sol: sol_gen --value (monotone, k = M <= 12)
 
 def pick(board, skip, soon=False, now=None, vok=None):
     now = now or time.time(); out = []; vok = value6_ok() if vok is None else vok

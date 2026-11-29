@@ -3,7 +3,12 @@
 from the "Sol" engine of the merged L_meta_46290 (David Li, dli7319, open-goat/pequalnp-proofs#51796), the engine other
 handles use for Table 2 at m = 11-12 and one-NOT at M >= 14.
 
-usage: python3 -I sol_gen.py <lease.json> <out.lean> [--clone DIR] [--rt "Z:L,Z:L,..."] [--witness FILE] [--diag]
+usage: python3 -I sol_gen.py <lease.json> <out.lean> [--clone DIR] [--rt "Z:L,Z:L,..."] [--witness FILE] [--diag] [--value]
+--value (Orchestrator 2026-11-29): a six-input value unit ("... has an AND/OR/NOT circuit of fan-in two with at most VALUE
+gates, and none smaller") whose table is monotone: k = M (the AND/OR size), any M from 2 to 12 on the same engine
+(43480's; the two templates differ only in the root theorems): roots `chk [] rt 0 (M-1) t FF 1` for t < M give
+`Imp [] 0 M`, and `ex_sol` (any AND/OR/NOT circuit) turns it into "every circuit has >= M gates" (lowerV); the M-gate
+AND/OR witness gives upperV. Prints "k=M module=..." last. Exit 3: not monotone, M > 12, or no lease template.
 
 Only the data lines of the template change; the engine and its proofs are kept verbatim. The instance is a function of
 the truth table alone (checked bit for bit against 46290 and 46236): coordinates = the 64 rows, then the separating pairs
@@ -76,20 +81,69 @@ def big(x):
 def mono(m, var):
     return "(" + " && ".join(var(i) for i in range(6) if m >> i & 1) + ")"
 
+def value_tail(src, sid, T, M, ng, stmt):
+    """turn the Table 2 file (template 43480, M = 11 roots) into the value file for size M (see the usage)"""
+    pre = "set_option maxRecDepth 100000 in\nset_option maxHeartbeats 0 in\n"
+    a = src.index(pre + "theorem root_1 :")
+    end = "lemma iroot_m1 : Imp [] 0 10 := imp_okE (Or.inl rfl) root_m1_ok ir\n"
+    b = src.index(end) + len(end)
+    roots = "".join(pre + "theorem root_%d : chk [] rt 0 %d %d FF 1 = false := by decide +kernel\n" % (t, M - 1, t) for t in range(M))
+    roots += ("lemma iroot : Imp [] 0 %d := imp_ts (Or.inl rfl) root_p (by norm_num) ir (fun t ht => by\n  interval_cases t\n" % M
+              + "".join("  · exact one root_%d\n" % t for t in range(M)) + "  )\n")
+    src = src[:a] + roots + src[b:]
+    bn = src[src.index("theorem bridge_not"):src.index("def onWit")]
+    bv = bn.replace("theorem bridge_not", "theorem bridgeV").replace(" (hnot : ∃ g ∈ gates, g.op = GateOp.not)", "")
+    bv, n1 = re.subn(r"    Sol Z0 \(mz 0\) \(tz 0\) \(gates\.length - 1\) \(C \(mz 0\) \(WZ \[\] 0\)\) ∨\n    ∃ t, 1 ≤ t ∧ [^\n]*:= by\n",
+                     "    Sol Z0 (mz 0) (tz 0) gates.length (C (mz 0) (WZ [] 0)) := by\n", bv)
+    bv, n2 = re.subn(r"exact ex_sol_not \(mz 0\) gates init (.*) hD hnot ⟨o, hout⟩", r"exact ex_sol (mz 0) gates init \1 hD ⟨o, hout⟩", bv)
+    assert n1 == 1 and n2 == 1 and "hnot" not in bv, (n1, n2)
+    src, n3 = re.subn(r"^  rcases hg with rfl(?: \| rfl)* <;> simp$", "  rcases hg with " + " | ".join(["rfl"] * ng) + " <;> simp", src, flags=re.M)
+    src = src.replace("⟨onWit, 16⟩", "⟨onWit, %d⟩" % (6 + ng - 1))
+    assert n3 == 1
+    fn = "(fun x : Fin 6 → Bool => (%d : ℕ).testBit (PEqualNP.MetaComplexity.tableIndex x))" % T
+    tail = (bv + pre + "theorem onTableCorrectV : ∀ x : Fin 6 → Bool, f x = (%d : ℕ).testBit (PEqualNP.MetaComplexity.tableIndex x) := by decide +kernel\n" % T
+            + "theorem lowerV (t : ℕ) (h : PEqualNP.MetaComplexity.HasCircuitSize 6 %s t) : %d ≤ t := by\n" % (fn, M)
+            + "  obtain ⟨⟨gs, o⟩, hC, hsize, hcorrect⟩ := h\n"
+            + "  have hf : ∀ x : Fin 6 → Bool, Circuit.eval ⟨gs, o⟩ (List.ofFn x) = f x := fun x => (hcorrect x).trans (onTableCorrectV x).symm\n"
+            + "  have hge : %d ≤ gs.length := by\n    by_contra hlt\n    exact iroot gs.length (by omega) (bridgeV gs o hC hf)\n" % M
+            + "  change gs.length ≤ t at hsize\n  omega\n"
+            + "theorem upperV : PEqualNP.MetaComplexity.HasCircuitSize 6 %s %d := by\n" % (fn, M)
+            + "  refine ⟨⟨onWit, %d⟩, ?_, by decide, fun x => (onWitCorrect x).trans (onTableCorrectV x)⟩\n" % (6 + ng - 1)
+            + "  intro g hg\n  obtain ⟨ho, hl⟩ := onWitBasis g hg\n"
+            + "  exact ⟨by rcases ho with h | h <;> simp [h], hl⟩\n")   # FanInTwo: {and, or, not}
+    i = src.index("end inst_data")
+    src = src[:i] + tail + src[i:]
+    j = src.index("open PEqualNP.Outside.%s_aux PEqualNP.CircuitLowerBounds PEqualNP.MetaComplexity in\ntheorem PEqualNP.Outside.%s :" % (sid, sid))
+    return src[:j] + ("open PEqualNP.Outside.%s_aux PEqualNP.CircuitLowerBounds PEqualNP.MetaComplexity in\n"
+                      "theorem PEqualNP.Outside.%s :\n  %s :=\n  ⟨upperV, lowerV⟩\n" % (sid, sid, stmt))
+
 def main():
     leasep, outp = sys.argv[1:3]
     clone = sys.argv[sys.argv.index("--clone") + 1] if "--clone" in sys.argv else os.path.join(HERE, "..", "..", "pequalnp-proofs")
     gap = json.load(open(leasep))["gap"]
     sid = gap["id"].replace("-", "_")
-    tstr = re.search(r"Nat\.testBit \((\d+ \* 2 \^ 32 \+ \d+)\)", gap["statement"]).group(1)
-    T = int(tstr.split("*")[0]) * 2 ** 32 + int(tstr.split("+")[1])
-    M, gates = live(T, hi=13)   # templates cover M = 11-13: none <= 13 -> exit 3 at once (was up to 16, ~7.5 min per M >= 14 unit)
+    value = "--value" in sys.argv
+    if value:
+        m = re.search(r"\((\d+) : ℕ\)\.testBit \(PEqualNP\.MetaComplexity\.tableIndex x\)", gap.get("template") or "")
+        if gap.get("kind") != "value" or not m: print("not a six-input value lease", file=sys.stderr); sys.exit(3)
+        T = int(m.group(1)); tstr = "%d * 2 ^ 32 + %d" % (T >> 32, T & 0xffffffff)
+        if not all(not T >> r & 1 or all(r >> i & 1 or T >> (r | 1 << i) & 1 for i in range(6)) for r in range(64)):
+            print("table %d is not monotone: no Sol route" % T, file=sys.stderr); sys.exit(3)
+        M, gates = live(T, hi=12)
+        if M is None or gates is None: print("AND/OR size > 12 or unknown: no Sol value route", file=sys.stderr); sys.exit(3)
+        if M < int(os.environ.get("VALUE_SOL_MIN", "9")): print("M = %d: value6_gen's route (k <= 8)" % M, file=sys.stderr); sys.exit(3)
+        sid = "V_%s__k%d" % (gap["id"][2:].replace("-", "_"), M)
+    else:
+        tstr = re.search(r"Nat\.testBit \((\d+ \* 2 \^ 32 \+ \d+)\)", gap["statement"]).group(1)
+        T = int(tstr.split("*")[0]) * 2 ** 32 + int(tstr.split("+")[1])
+        M, gates = live(T, hi=13)   # templates cover M = 11-13: none <= 13 -> exit 3 at once (was up to 16, ~7.5 min per M >= 14 unit)
     if "--witness" in sys.argv:
         gates = [tuple(g) for g in json.load(open(sys.argv[sys.argv.index("--witness") + 1]))]; M = len(gates)
-    if M == 13: os.execv(sys.executable, [sys.executable, "-I", os.path.join(HERE, "sol13_gen.py")] + sys.argv[1:])   # willakone's 49521 engine
+    if value: M_tpl = 11   # value: one engine for every M, roots regenerated below
+    elif M == 13: os.execv(sys.executable, [sys.executable, "-I", os.path.join(HERE, "sol13_gen.py")] + sys.argv[1:])   # willakone's 49521 engine
     if M == 14 and gates is None: print("live hi=13 none: AND/OR size M >= 14; templates exist for M = 11-13 only", file=sys.stderr); sys.exit(3)
-    if M not in TEMPLATES: print("AND/OR size M = %s; templates exist for M = %s only" % (M, sorted(TEMPLATES)), file=sys.stderr); sys.exit(3)
-    tid, pr = TEMPLATES[M]
+    if not value and M not in TEMPLATES: print("AND/OR size M = %s; templates exist for M = %s only" % (M, sorted(TEMPLATES)), file=sys.stderr); sys.exit(3)
+    tid, pr = TEMPLATES[M_tpl if value else M]
     I = instance(T)
     Zs = [Z for Z in range(1, 64) if bin(Z).count("1") <= 3 and restr(T, Z) not in (0, 2 ** 64 - 1)]
     rt = {Z: live(restr(T, Z))[0] - bin(Z).count("1") - 1 - (bin(Z).count("1") >= 2) for Z in Zs}   # one less from |Z| = 2: one compile instead of 3-4
@@ -115,6 +169,7 @@ def main():
     sub(r"^def f \(x : Fin 6 → Bool\) : Bool := .*$", "def f (x : Fin 6 → Bool) : Bool := " + " || ".join(mono(m, lambda i: "x %d" % i) for m in I["mins"]))
     sub(r"^def EF : ℕ := .*$", "def EF : ℕ := " + " ||| ".join(mono(m, lambda i: "rawP0.getD %d 0" % i).replace("&&", "&&&") for m in I["mins"]))
     sub(r"^def onWit : List Gate := .*$", "def onWit : List Gate := [%s]" % ", ".join("⟨.%s, [%d, %d]⟩" % g for g in gates))
+    if value: src = value_tail(src, sid, T, M, len(gates), str(M).join(gap["template"].split("@@VALUE@@")))
     if "--diag" in sys.argv:   # one kernel check per rt entry, so a failing one is named by its line (sol_fit.py)
         prev = {3: "[]", 2: "rt3", 1: "rt3 ++ rt2"}
         for k in (3, 2, 1):
@@ -127,6 +182,7 @@ def main():
     src = src.replace("import PEqualNP.Defs\n", "import PEqualNP.Defs\n" + hdr, 1)
     open(outp, "w", encoding="utf-8").write(src)
     print("wrote %s: NN=%d, M=%d, %d rt entries, %d bytes" % (outp, I["NN"], M, len(rt), len(src.encode())))
+    if value: print("k=%d module=PEqualNP.Outside.%s" % (M, sid))
 
 if __name__ == "__main__":
     main()
