@@ -330,3 +330,4 @@ PAUSED by the owner at 07:56 UTC on 2026-11-27 (collector off, lanes closed, lan
 - Owner data: merged in 24 h by the top 8 handles: two-lit ~2050, one-NOT 8-vertex ~1230 (NlkIas9 421), monotone/Table 2 ~1010, one-a-side ~410. Priorities confirmed: one-NOT M=16 (Harness4) and heavy M=15 (Harness2) now, Table 2 M>=14 next. two-lit = speed gap → Scout measures each stage of the pipeline on the last wave.
 - Two-lit: the search is the slowest stage (59/70 at the 120 s cap, leaders ~7 min). Bug found: autosolve.sh l.92 reset as_s=120 after l.91 had set 300. → Harness2: 600 s for all two-lit. Master: board.hist for timing.
 - Harness2 719ee6d: every two-lit form gets 600 s (checked with --dry on 57525: "limit 600s"); the race is unchanged.
+- 08:05 first PR since the restart: L-pcx-562 #66822 (normal4), glued from merged L_pcx_553 + L_pcx_566 + the 585 partial. → playbook line; Harness2, after M=15: pcx_sibling_find.py.
