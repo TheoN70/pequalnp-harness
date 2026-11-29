@@ -415,3 +415,10 @@ PAUSED by the owner at 07:56 UTC on 2026-11-27 (collector off, lanes closed, lan
   - rcompile ssh calls are time-bounded, and the box-side clone update is serialised under flock, with any stale lake.lock removed.
 - Master asked to restart the collector (`--restart 15`). The first live test waits for the next box start.
 - Master restarted the collector on 8589659 (START 16:26:21 UTC, same env, lanes.closed kept). The Owner session stopped the box at 16:18. Master watches the next rc 8.
+
+## 2026-11-29 ~17:35 UTC box_auto: throttle gate and 30 min idle (owner's question, via Owner)
+- 16:32:58 box_auto started the box for 94 covered units. 16:32:59 UNIT-REFUSED: 8 PRs waiting for the check, queue ~2.9 h. The box was idle ~1 h (~1.2 €), the second time today.
+- Decided:
+  - (1) no box start while a check-queue refusal is under 15 min old; while it holds, stop after 15 min idle;
+  - (2) the normal idle stop goes from 60 to 30 min, since the gaps between bursts were 20-40 min.
+- Assigned to Harness2. Measure: no idle box run over 20 min while we're throttled.
