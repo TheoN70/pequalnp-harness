@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""onenot16_gen.py: one-NOT positive "saves nothing" on 8 vertices at M = 16, on NlkIas9's merged L_meta_53126 engine
+"""onenot16_gen.py: one-NOT positive "saves nothing" on 8 vertices at M = 16 (ONENOT_M=15: M = 15, Harness2 2026-11-29), on NlkIas9's merged L_meta_53126 engine
 (open-goat/pequalnp-proofs#?, 54 merged files at M = 16 share it; 92 at M = 15, 9 at M = 14).
 
 usage: onenot16_gen.py <lease.json | merged.lean> <out.lean> [--gates JSON] [--rt-from merged.lean] [--tpl merged.lean]
@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, HERE)
 import onenot_sol_gen as osg
 
 TPL = "L_meta_53126"
+M = int(os.environ.get("ONENOT_M", "16"))   # Harness2 2026-11-29: M = 15 on the same engine (floor M-1); 16 = unchanged output
 OPT = "set_option maxRecDepth 100000 in\nset_option maxHeartbeats 0 in\n"
 
 def graph(src):
@@ -117,8 +118,8 @@ def tail(E, rt, gw, blocks, cube=frozenset()):   # cube: single vertices written
     out.append("def baseGAct : List (ℕ × ℕ) := %s" % lst([(top, gl(top))]))
     out.append(OPT + "lemma baseGActok : ∀ e ∈ baseGAct, HasGrade 1 e := consGrade g_%d (G5ok)" % top)
     out.append("def rootGAct : List (ℕ × ℕ) := G1\nlemma rootGActok : ∀ e ∈ rootGAct, HasGrade 1 e := G1ok\n")
-    out.append(OPT + "lemma baseFloor : Imp [] 0 15 :=\n  imp_okEG1 (e := (0,15)) (Q := basePAct) (Q1 := baseGAct) (by decide +kernel)\n    basePActok baseGActok\n")
-    out.append("noncomputable def rootCheck (p : ℕ × ℕ) : Bool := !BinarySearch.chk [] (rootGAct) 0 15 1 p.1 p.2\n")
+    out.append(OPT + "lemma baseFloor : Imp [] 0 %d :=\n  imp_okEG1 (e := (0,%d)) (Q := basePAct) (Q1 := baseGAct) (by decide +kernel)\n    basePActok baseGActok\n" % (M - 1, M - 1))
+    out.append("noncomputable def rootCheck (p : ℕ × ℕ) : Bool := !BinarySearch.chk [] (rootGAct) 0 %d 1 p.1 p.2\n" % (M - 1))
     for i, (m, f) in enumerate(blocks): out.append(OPT + "lemma case_%d : rootCheck (0x%x, %d) = true := by decide +kernel" % (i, m, f))
     out.append("def firstCases : List (ℕ × ℕ) := [%s]" % ", ".join("(0x%x, %d)" % b for b in blocks))
     out.append(OPT + "lemma casesCover : mFull firstCases = true := by decide +kernel")
@@ -134,12 +135,22 @@ def blocks6(MM=214, w=6):   # 53126's cover: w keys per case, the last one carri
 def render(tpl, E, lit, sid, gates, rt, gw, blocks, cube=frozenset()):
     eng, rest = tpl.split("\ndef P5 : List (ℕ × ℕ) := []\n", 1)
     end = rest[rest.index("lemma signedImpossible"):]
+    if M != 16:   # 53126's end at another M: the floor size, the minimum, the circuit's size and output wire
+        for o, n in (("(L := 16)", "(L := %d)" % M), ("16 ≤ gates.length", "%d ≤ gates.length" % M), ("⟨CC, 23,", "⟨CC, %d," % (7 + M))):
+            assert end.count(o) == 1, o; end = end.replace(o, n)
     OL = re.search(r"decide \(∃ i < \((\[[\d, ]+\]) : List ℕ\)", tpl).group(1)
     OE = graph("([%s] : List ℕ)" % OL[1:-1])[1]
     src = eng + "\n" + tail(E, rt, set(gw), blocks, cube) + "\n\n" + end
     for a, op in (("(x %d && x %d)", "||"), ("(rawP.getD %d 0 &&& rawP.getD %d 0)", "|||")):
         o = osg.flat(OE, a, op); assert o in src, a; src = src.replace(o, osg.flat(E, a, op))
     src = src.replace(OL, lit).replace(TPL, sid)
+    if M != 16:   # the engine's M = 16 constants (the M = 15 merged L_meta_56859 differs from 53126 exactly there)
+        for o, n, c in (("(hL : L ≤ 16)", "(hL : L ≤ %d)" % M, 4), ("Nat.ble e.2 16", "Nat.ble e.2 %d" % M, 2), ("Nat.ble L 16", "Nat.ble L %d" % M, 1),
+                        ("(e.2+1 ≤ 16)", "(e.2+1 ≤ %d)" % M, 1), ("decide (h+1 ≤ 16)", "decide (h+1 ≤ %d)" % M, 1), ("budget < 16", "budget < %d" % M, 1),
+                        ("(floor : Imp [] 0 15)", "(floor : Imp [] 0 %d)" % (M - 1), 1), ("(tz 0) 15 1 S", "(tz 0) %d 1 S" % (M - 1), 2),
+                        ("hlow : 15 ≤ k", "hlow : %d ≤ k" % (M - 1), 1), ("k = 15 :=", "k = %d :=" % (M - 1), 1), ("(tz 0) 15 t S", "(tz 0) %d t S" % (M - 1), 1)):
+            assert src.count(o) == c, o; src = src.replace(o, n)
+    if M != 16: assert src.count("⟨CC, 23⟩") == 1; src = src.replace("⟨CC, 23⟩", "⟨CC, %d⟩" % (7 + M))   # CC_f: output wire
     I = osg.instance(E, rows="all", drop1x=True); h = lambda x: "0x%x" % x
     def sub(pat, new):
         nonlocal src
@@ -249,8 +260,8 @@ def main():
         gates = [tuple(x) for x in json.loads(a[a.index("--gates") + 1])] if "--gates" in a else None
     lit, E = graph(s)
     if gates is None:
-        w = osg.lsg_witness(E, 16, 60)
-        if not w: print("no 16-gate AND/OR witness from lsg", file=sys.stderr); sys.exit(2)
+        w = osg.lsg_witness(E, M, 60)
+        if not w: print("no %d-gate AND/OR witness from lsg" % M, file=sys.stderr); sys.exit(2)
         gates = w
     if "--rt-from" in a:
         r = open(a[a.index("--rt-from") + 1]).read()
