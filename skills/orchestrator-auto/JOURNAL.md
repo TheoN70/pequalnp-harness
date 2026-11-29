@@ -340,3 +340,4 @@ PAUSED by the owner at 07:56 UTC on 2026-11-27 (collector off, lanes closed, lan
 - Owner approved a box resize: first to 32C-64G, then, after my memory caveat, to POP2-32C-128G (1.18 €/h). The Owner session resizes; box_auto is paused (box.scw.resize-hold); waiting for Harness4 r4/r7/r8 before "box idle".
 - Family "optimal fan-in-two AND/OR equality" (33605, 32582, 32575): 3/3 research-sized, 0 merged → SKIP_FAMILIES at the next restart.
 - ~10:20 box resized to POP2-32C-128G (32 cores, 125 GB, 1.18 €/h), type accepted. Master restores box.scw; Harness4 resumes 51890 (12 × 9 GB); Harness2 raises the 16-core limits (rrun 20 jobs, race orders, ONENOT_PAR).
+- 10:11 collector restart (+ AND/OR equality skip); box.up live again. Bug: since 89ebc01 nothing probed the box, so box.up was stale from 06:03 to 10:12 and auto8..20 sat unused for 4 h. Master probes in the board loop for now; Harness2 moves the probe into grab.sh and adds a stall-alert case.
