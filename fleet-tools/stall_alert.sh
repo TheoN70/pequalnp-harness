@@ -7,14 +7,18 @@ set -u
 T=$(dirname "$(readlink -f "$0")"); L=${ALERT_LEASES:-$(dirname "$T")/master/leases}
 if [ "${1:-}" = --demo ]; then
   d=$(mktemp -d); mkdir -p "$d/bin"; printf '#!/bin/sh\necho "$*" >> %s/notes\n' "$d" > "$d/bin/notify-send"; chmod +x "$d/bin/notify-send"
-  run() { PATH="$d/bin:$PATH" ALERT_LEASES="$d" COLLECTOR_PAT="[n]o-such-collector" DISK_MIN_G=${1:-0} "$0"; }
+  : > "$d/none"; run() { STATS_FILE="${STATS_FILE:-$d/none}" PATH="$d/bin:$PATH" ALERT_LEASES="$d" COLLECTOR_PAT="[n]o-such-collector" DISK_MIN_G=${1:-0} "$0"; }
   ok=1; echo 42 > "$d/busy-auto1"; echo "$(date -u -d '-2 hours' +%T) AUTO-SUBMITTED auto1 x" > "$d/events.log"
   run; grep -q collector "$d/alerts.log" && grep -q stall "$d/alerts.log" || ok=0       # dead + stalled
   run; [ "$(wc -l < "$d/alerts.log")" = 2 ] || ok=0                                       # same causes: not again within the hour
   run 999999; grep -q disk "$d/alerts.log" || ok=0                                        # low disk
   echo 5 > "$d/box.free"; run 10; grep -q box-disk "$d/alerts.log" || ok=0                          # box disk low
   echo running > "$d/box-auto.state"; touch -d '-20 min' "$d/box.up"; run 10; grep -q box-stale "$d/alerts.log" || ok=0   # box up per scw, probe stale
-  [ "$(wc -l < "$d/notes")" = 5 ] || ok=0
+  mkdir -p "$d/board"; : > "$d/board/board.all"; touch -d '-30 min' "$d/board/board.hist"
+  echo '{"offerable_now": 700}' > "$d/st.json"; STATS_FILE="$d/st.json" run 10; grep -q board-blind "$d/alerts.log" || ok=0   # blind board, no wave yet
+  grep -q ' wave ' "$d/alerts.log" && ok=0; touch -d '-15 min' "$d/offerable.prev"
+  echo '{"offerable_now": 1200}' > "$d/st.json"; STATS_FILE="$d/st.json" run 10; grep -q ' wave ' "$d/alerts.log" || ok=0  # 700 -> 1200 (x1.7)
+  [ "$(wc -l < "$d/notes")" = 7 ] || ok=0
   rm -rf "$d"; [ $ok = 1 ] && { echo "stall_alert demo ok"; exit 0; }; echo "stall_alert demo FAILED"; exit 1
 fi
 now=$(date +%s)
@@ -31,5 +35,19 @@ if cat "$L"/busy-* 2>/dev/null | grep -q .; then   # units held: something shoul
   last=$(grep SUBMITTED "$L/events.log" 2>/dev/null | tail -1 | cut -d' ' -f1)
   ago=99999; if [ -n "$last" ]; then ago=$(( now - $(date -u -d "$last" +%s) )); [ $ago -lt 0 ] && ago=$((ago + 86400)); fi   # HH:MM:SS UTC: last seen yesterday
   [ $ago -ge 3600 ] && alert stall "units held, no submit for $((ago / 60)) min (last: ${last:-none})"
+fi
+# Wave detection on desk/stats, family-blind (owner 2026-11-29: a 3,000-unit one-a-side wave under new titles went unseen for hours).
+# wave: offerable_now >= WAVE_MIN (1500) or >= 1.5x the value 10+ min ago; board-blind: desk offers > 500 but board.all empty for 15+ min.
+off=$( { [ -n "${STATS_FILE:-}" ] && cat "$STATS_FILE" || curl -sf --retry 2 --retry-delay 5 --max-time 30 https://pequalnp.com/desk/stats; } 2>/dev/null \
+  | python3 -I -c 'import json,sys; print(int(json.load(sys.stdin).get("offerable_now", 0)))' 2>/dev/null)
+if [ -n "$off" ]; then
+  prev=$(cat "$L/offerable.prev" 2>/dev/null || echo "")
+  if [ -n "$prev" ] && [ -n "$(find "$L/offerable.prev" -mmin +9 2>/dev/null)" ]; then
+    [ "$off" -ge "${WAVE_MIN:-1500}" ] || [ $((off * 2)) -ge $((prev * 3)) -a "$off" -ge 300 ] && alert wave "desk offers $off units (was $prev): check board titles, new family?"
+    echo "$off" > "$L/offerable.prev"
+  elif [ -z "$prev" ]; then echo "$off" > "$L/offerable.prev"; [ "$off" -ge "${WAVE_MIN:-1500}" ] && alert wave "desk offers $off units"; fi
+  ba="$L/board/board.all"
+  [ "$off" -gt 500 ] && [ -e "$ba" ] && [ ! -s "$ba" ] && [ -n "$(find "$L/board/board.hist" -mmin +15 2>/dev/null)" ] \
+    && alert board-blind "desk offers $off units but board.all is empty and board.hist is 15+ min old: board_watch.py misses the family?"
 fi
 exit 0
