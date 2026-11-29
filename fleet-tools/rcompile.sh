@@ -12,7 +12,8 @@ while getopts m:p:t: o; do case $o in m) mem=$OPTARG;; p) par=$OPTARG;; t) tmo=$
 [ $# -gt 0 ] || { echo "usage: rcompile.sh [-m 12G] [-p 10] [-t 40m] <file.lean>..." >&2; exit 2; }
 SO="-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=6"; down=$(dirname "$(readlink -f "$0")")/../master/leases/box.down
 [ -n "$(find "$down" -mmin -5 2>/dev/null)" ] && exit 76   # box seen down < 5 min ago
-ssh $SO "$box" true 2>/dev/null || { touch "$down"; exit 76; }
+fr=$(ssh $SO "$box" "df -BG --output=avail / | tail -1 | tr -dc 0-9" 2>/dev/null) || { touch "$down"; exit 76; }
+[ "${fr:-0}" -ge "${BOX_DISK_MIN_G:-10}" ] || { echo "$(date -u +%FT%TZ) rcompile refused: box has ${fr}G free" >> "$(dirname "$down")/box-disk-low.log"; exit 76; }   # caller compiles locally
 t0=$(date +%s); job=j$$-$t0; ssh $SO "$box" "mkdir -p /root/jobs/$job" || exit 76
 scp -q $SO "$@" "$box:/root/jobs/$job/" || exit 76
 ssh $SO "$box" "cd /root/pequalnp-proofs && git fetch -q origin && git checkout -q -f --detach origin/main

@@ -12,7 +12,8 @@ if [ "${1:-}" = --demo ]; then
   run; grep -q collector "$d/alerts.log" && grep -q stall "$d/alerts.log" || ok=0       # dead + stalled
   run; [ "$(wc -l < "$d/alerts.log")" = 2 ] || ok=0                                       # same causes: not again within the hour
   run 999999; grep -q disk "$d/alerts.log" || ok=0                                        # low disk
-  [ "$(wc -l < "$d/notes")" = 3 ] || ok=0
+  echo 5 > "$d/box.free"; run 10; grep -q box-disk "$d/alerts.log" || ok=0                          # box disk low
+  [ "$(wc -l < "$d/notes")" = 4 ] || ok=0
   rm -rf "$d"; [ $ok = 1 ] && { echo "stall_alert demo ok"; exit 0; }; echo "stall_alert demo FAILED"; exit 1
 fi
 now=$(date +%s)
@@ -21,6 +22,8 @@ alert() {   # cause, text
   echo "$(date -u +%FT%TZ) $1 $2" >> "$L/alerts.log"; notify-send -u critical "pequalnp fleet: $1" "$2" 2>/dev/null; }
 pgrep -f "${COLLECTOR_PAT:-[b]ash master/grab.sh}" >/dev/null || alert collector "grab.sh is not running"
 fr=$(df -BG --output=avail "$L" | tail -1 | tr -dc 0-9); [ "$fr" -ge "${DISK_MIN_G:-10}" ] || alert disk "only ${fr} GB free"
+bf=$(find "$L/box.free" -mmin -70 2>/dev/null | head -1)   # box disk, as rrun.sh last saw it (fresh only)
+[ -n "$bf" ] && [ "$(cat "$bf")" -lt "${DISK_MIN_G:-10}" ] 2>/dev/null && alert box-disk "remote box has only $(cat "$bf") GB free"
 if cat "$L"/busy-* 2>/dev/null | grep -q .; then   # units held: something should be submitted within the hour
   last=$(grep SUBMITTED "$L/events.log" 2>/dev/null | tail -1 | cut -d' ' -f1)
   ago=99999; if [ -n "$last" ]; then ago=$(( now - $(date -u -d "$last" +%s) )); [ $ago -lt 0 ] && ago=$((ago + 86400)); fi   # HH:MM:SS UTC: last seen yesterday

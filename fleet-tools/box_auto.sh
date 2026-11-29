@@ -61,6 +61,8 @@ if [ "$st" = stopped ] || [ "$st" = stopped_in_place ]; then
   [ $starts -ge 2 ] && exit 0   # no flapping: at most 2 starts an hour
   scw instance server start "$id" zone="$zone" -w >/dev/null 2>&1 && { rm -f "$L/box-auto.since" "$L/box.down"; note START "$([ "$n" = queue ] && echo "local heavy queue for 3 min" || echo "$n covered offerable units on the board")"; rm -f "$L/box-auto.qsince"; }
 elif [ "$st" = running ]; then
+  # hourly sweep of box scratch older than 24 h (Orchestrator 2026-11-29); rrun.sh --sweep never touches the clone, tools or venvs
+  [ -z "${BOX_DEMO:-}" ] && [ -z "$(find "$L/box-sweep.stamp" -mmin -60 2>/dev/null)" ] && { touch "$L/box-sweep.stamp"; { date -u +%FT%TZ; "$T/rrun.sh" --sweep; } >> "$L/box-sweep.log" 2>&1; }
   [ -z "${BOX_DEMO:-}" ] && pgrep -f "[r]run.sh|[r]compile.sh" >/dev/null && exit 0
   held && exit 0; research && exit 0   # owner 2026-11-29: never stop while a lane holds a unit or a Research session works
   last=$(grep -E " (rrun|rcompile) " "$L/remote-hours.log" 2>/dev/null | grep -v " true$" | tail -1 | cut -d' ' -f1)

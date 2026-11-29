@@ -13,6 +13,12 @@ if [ "${1:-}" = --demo ]; then   # --here selection: small files yes, big file /
   head -c 60M /dev/zero > big.bin; got=$(PNP_BOX=demo "$me" --here -- --here-list | sort | tr '\n' ' ')
   cd /; rm -rf "$d"; [ "$got" = "g.json run.py sub/a.txt " ] && { echo "rrun demo ok"; exit 0; }; echo "rrun demo FAILED: $got"; exit 1; fi
 down=$L/box.down
+if [ "${1:-}" = --sweep ]; then   # box_auto, hourly: --here copies and rcompile scratch older than 24 h; never the clone, tools or venvs
+  $S 'for d in $(cat /root/rrun-here.list 2>/dev/null | sort -u); do
+      case "$d/" in /|/root/|/home/|"'"$T"'"/*|"'"$PENP"'"/|"'"$PENP"'"/harness/*|"'"$PENP"'"/fleet-tools/*|"'"$PENP"'"/master/*|*/pequalnp-proofs/*|/root/pequalnp-proofs/*|/root/.elan/*|*sat-venv*|*cirbo*) continue;; esac
+      case "'"$T"'/" in "$d"/*) continue;; esac   # an ancestor of the tools: never
+      [ -d "$d" ] && [ -z "$(find "$d" -newermt "-24 hours" -print -quit)" ] && rm -rf "$d" && echo "swept $d"; done
+    [ -d /root/jobs ] && find /root/jobs -mindepth 1 -maxdepth 1 -mmin +1440 -exec rm -rf {} + ; df -BG --output=avail / | tail -1'; exit; fi
 if [ "${1:-}" = --sync ]; then   # tools only: never master/ (leases)
   rsync -a --delete --exclude sat-venv --exclude __pycache__ -e "ssh -o BatchMode=yes" "$T/" "$box:$T/" && $S "ln -sfn harness/fleet-tools $PENP/fleet-tools; ln -sfn harness/master $PENP/master; cd $T && make -s >/dev/null && { [ -x sat-venv/bin/python ] || { python3 -m venv sat-venv && sat-venv/bin/pip -q install -r requirements.txt; }; }"; exit; fi
 mem=6G tmo=30m ins= outs=
@@ -25,7 +31,10 @@ herelist() { case $PWD/ in "$PENP"/master/*|"$(readlink -f "$PENP/master")"/*) e
 [ "${1:-}" = --here-list ] && { herelist; exit; }   # what --here would send (self-check)
 [ -n "$(find "$down" -mmin -5 2>/dev/null)" ] && exit 76   # box seen down < 5 min ago: local at once
 # down = 2 failed probes in a row within 2 min (Orchestrator 2026-11-28: one slow probe on a busy box sent everything local)
-if $S true 2>/dev/null; then rm -f "$L/box.fail1"; else
+if fr=$($S "df -BG --output=avail / | tail -1 | tr -dc 0-9" 2>/dev/null); then rm -f "$L/box.fail1"; echo "$fr" > "$L/box.free"
+  # box disk (Orchestrator 2026-11-29, after the local disk-full night): under 10 GB free the caller runs locally
+  [ "${fr:-0}" -ge "${BOX_DISK_MIN_G:-10}" ] || { echo "$(date -u +%FT%TZ) rrun refused: box has ${fr}G free" >> "$L/box-disk-low.log"; exit 76; }
+else
   [ -n "$(find "$L/box.fail1" -mmin -2 2>/dev/null)" ] && touch "$down" || touch "$L/box.fail1"; exit 76; fi
 # at most RRUN_MAX (20) jobs on the box at once; a job waits up to 2 min for a slot, then the caller runs it locally
 slot=; for w in $(seq 0 24); do for i in $(seq 1 "${RRUN_MAX:-20}"); do exec 6>"$L/boxjob.$i"; flock -n 6 && { slot=$i; break 2; }; done; sleep 5; done
@@ -33,7 +42,7 @@ slot=; for w in $(seq 0 24); do for i in $(seq 1 "${RRUN_MAX:-20}"); do exec 6>"
 [ -n "${RRUN_NOSYNC:-}" ] || flock "$L/box-sync.lock" "$0" --sync >/dev/null 2>&1   # incremental: other sessions edit fleet-tools, the box must never run a stale copy
 t0=$(date +%s); tmp=$(mktemp -d)
 if [ -n "$here" ]; then lst=$tmp/here.lst; herelist > "$lst" || exit 1
-  $S "mkdir -p '$PWD'" && rsync -a --files-from="$lst" -e "ssh -o BatchMode=yes" ./ "$box:$PWD/" || exit 76; fi
+  $S "mkdir -p '$PWD' && echo '$PWD' >> /root/rrun-here.list" && rsync -a --files-from="$lst" -e "ssh -o BatchMode=yes" ./ "$box:$PWD/" || exit 76; fi
 for f in ${ins//,/ }; do
   src=$f; if python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if "lease" in d else 1)' "$f" 2>/dev/null; then
     src=$tmp/$(basename "$f"); python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); d.pop("lease"); json.dump(d, open(sys.argv[2], "w"))' "$f" "$src"; fi
