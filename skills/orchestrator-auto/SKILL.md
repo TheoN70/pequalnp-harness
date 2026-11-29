@@ -59,7 +59,7 @@ Trigger: stall_alert `wave` or `board-blind`, a `family-alerts.log` line, or Mas
 1. Master leases 1 sample per title form by name (`--unit`, a keep slot) at once, and sends Harness the JSON paths within 5 min.
 2. Pause blind leasing of that family (rc 3 releases lock us out of each unit for 1 h): AUTO_DESKNEXT=0 if desk/next serves it.
 3. Check upstream first (`git grep` a key name of the statement; template_find): merged count per side, smallest file, data-only or not.
-4. Prove side first: Harness wires it into autosolve, `--dry` on a merged unit, adds the titles to board_watch. Then Master bursts the board loop on it.
+4. Prove side first: Harness wires it into autosolve, `--dry` on a merged unit, adds the titles to board_watch **in the same commit, never before** (2026-11-29 18:04-18:21: an uncommitted value6 line in board_watch, read live by the board loop, leased 64 value units that all ended rc 3). Then Master bursts the board loop on it.
 5. Refute side next (a second Harness session in parallel), then REFUTED-LEAN.
 6. Lanes reopen only if a side needs a hand proof with a template.
 
