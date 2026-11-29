@@ -110,6 +110,10 @@ elif [ "${ONENOT_SOL:-1}" = 1 ] && grep -qE '"title": "(At fan-in two, one NOT g
   [ $rc = 124 ] && exit 2; [ $rc = 3 ] && cs8; [ $rc = 0 ] || [ $rc = 3 ] || exit 2   # 3 with a liveg witness <= 14: try CoreSearch; none: cs8 exits 3
   fi
   fi   # m16
+elif grep -qE '"title": "Side-five table [0-9]+: no program of at most [0-9]+ union and intersection gates over free one-sided sets' "$lease"; then
+  # Harness4 2026-11-29: merged L_meta_61339 (k = 6 only, data-only: mask + 4-row / 4-column antichain); 3 = k != 6, 2 = no antichain (no claim)
+  timeout 120 python3 -I "$T/side_prog_gen.py" "$lease" "$wt/$file"; rc=$?
+  [ $rc = 0 ] || exit $rc
 elif grep -qE '"title": "(On five input bits, three|Three) ordered outputs' "$lease"; then   # Normal5's template (L-meta-49912): exit 4 = unit false
   timeout "${THREE_S:-600}" taskset -c "$core" python3 -I "$T/three_out_gen.py" "$lease" "$wt/$file"; rc=$?
   [ $rc = 3 ] && { timeout "${THREE_S:-600}" taskset -c "$core" python3 -I "$T/three_out_fit_gen.py" "$lease" "$wt/$file"; rc=$?; }   # true "fit" unit (foudres L-meta-50062)
