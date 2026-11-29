@@ -7,7 +7,10 @@ Sections done so far (each replaces the matching block of a Dekelsb file, so it 
          by t - 1, then t - 1 rounds, each over |Z| = 3, 2, 1: every entry (Z, b) whose grade t - 1 value is >= b + 1 and whose
          gradeUpTest (BinarySearch.chk [] (pr cur Z) Z (b + t) t FF 1 = false, in dek_engine) passes is raised by one.
          48533: 8 of 9 groups equal Dekelsb's, the last raises 5 more (all 5 checked by the kernel on the box, 9.6 GB).
+  covers: the grade 2 / 3 root checks gm<t> as key blocks (key_blocks): the fewest of 1, 2, 4, 8 blocks with every block's
+         chk <= COVER_S (2.5) s in dek_engine (48533: grade 2 whole 6.5 s -> 4 blocks <= 2.0 s; grade 3 whole 0.0 s -> 1).
 usage: python3 -I dek_gen.py floor <in.lean> <out.lean> [t:blocks,...]
+       python3 -I dek_gen.py covers <in.lean> <out.lean>   (after grades: reads the file's own raise lists through raise_lists)
        python3 -I dek_gen.py grades <in.lean> <out.lean>   (in.lean: a Dekelsb file, its faces / cut3 in place)   (48533: 0:4,1:4 -> whole file 10:28 / 9.98 GB on the box,
        the same as with Dekelsb's floor; the file's elaboration alone, every decide sorry, is 9.6 GB)
 """
@@ -107,6 +110,48 @@ def grade_block(t, ups, chunk=12):
             P, G = tb, gd
     return "\n".join(o)
 
+def grade_table(D, ups, t):   # table<t> = pr tab<t>s<t-1>d1 0, as the Lean builds it
+    cur = [(z, max(0, h + 1 - t)) for z, h in D["cut3"]]
+    for s in range(1, t):
+        for d in (3, 2, 1):
+            g = ups.get((t, s, d), []); zs = {z for z, _ in g}
+            cur = [(z, b + 1) for z, b in g] + [x for x in cur if x[0] not in zs]
+    return [e for e in cur if e[0] != 0]
+
+COVER_S = float(os.environ.get("DEK_COVER_S", "2.5"))
+def pick_blocks(D, T, t, K=13, log=None):
+    import dek_engine as de
+    R = de.Root(D, D["MM"])
+    for nb in (1, 2, 4, 8):
+        bl = key_blocks(D["MM"], nb); ok = True
+        for H, ph in bl:
+            t0 = time.time(); r = R.chk(T, 0, K, t, H, ph); dt = time.time() - t0
+            if log: log("grade %d blocks %d: 0x%x,%d -> %s %.1fs" % (t, nb, H, ph, r, dt))
+            assert r is False, "grade %d block not false in dek_engine" % t
+            if dt > COVER_S: ok = False; break
+        if ok: return bl
+    return bl
+
+def cover_block(t, bl, K=13):
+    o = []
+    for i, (H, ph) in enumerate(bl):
+        o.append(OPT + "lemma gcheck%dp%d : BinarySearch.chk [] table%d 0 %d %d 0x%x %d = false := by decide +kernel" % (t, i, t, K, t, H, ph))
+    o.append("def gm%d : List (ℕ × ℕ) := [%s]" % (t, ", ".join("(0x%x,%d)" % b for b in bl)))
+    o.append(OPT + "lemma gm%dcovers : mFull gm%d = true := by decide +kernel" % (t, t))
+    o.append("lemma checked%d : ∀ p ∈ gm%d, BinarySearch.chk [] table%d 0 %d %d p.1 p.2 = false := by\n  intro p hp\n"
+             "  simp only [gm%d, List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hp\n" % (t, t, t, K, t, t)
+             + ("  subst hp; exact gcheck%dp0" % t if len(bl) == 1 else
+                "  rcases hp with %s\n%s" % (" | ".join(["h"] * len(bl)), "\n".join("  · subst h; exact gcheck%dp%d" % (t, i) for i in range(len(bl))))))
+    return "\n".join(o)
+
+def replace_covers(src, blocks):
+    for t, bl in blocks.items():
+        a = src.index("lemma gcheck%dp0 " % t); a = src.rfind("\n", 0, a) + 1
+        while src[src.rfind("\n", 0, a - 1) + 1:a].startswith("set_option"): a = src.rfind("\n", 0, a - 1) + 1
+        b = src.index("lemma invalid%d " % t)
+        src = src[:a] + cover_block(t, bl) + "\n" + src[b:]
+    return src
+
 def replace_grades(src, ups, tmax=3):
     for t in range(2, tmax + 1):
         a = src.index("def up%ds1d3p0 " % t); a = src.rfind("\n", 0, a) + 1
@@ -121,6 +166,13 @@ if __name__ == "__main__":
         sp = {int(x.split(":")[0]): int(x.split(":")[1]) for x in sys.argv[4].split(",")} if len(sys.argv) > 4 else None   # e.g. 1:4
         src = replace_floor(open(inp, encoding="utf-8").read(), sp)
         open(outp, "w", encoding="utf-8").write(src); print("%s: %d bytes" % (outp, len(src.encode())))
+    elif cmd == "covers":
+        import dek_engine as de
+        D = de.load(inp); ups = raise_lists(D); lg = lambda m: print(m, file=sys.stderr, flush=True)
+        blocks = {t: pick_blocks(D, grade_table(D, ups, t), t, log=lg) for t in (2, 3)}
+        src = replace_covers(D["src"], blocks)
+        open(outp, "w", encoding="utf-8").write(src)
+        print("%s: %d bytes; blocks %s" % (outp, len(src.encode()), {t: len(b) for t, b in blocks.items()}))
     elif cmd == "grades":
         import dek_engine as de
         D = de.load(inp); ups = raise_lists(D, log=lambda m: print(m, file=sys.stderr, flush=True))
