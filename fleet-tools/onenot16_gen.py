@@ -30,7 +30,39 @@ def zs(E):
 def lst(es): return "[%s]" % ", ".join("(%d, %d)" % e for e in es)
 def chain(f, names, base): return "".join("%s %s (" % (f, n) for n in names) + base + ")" * len(names)
 
-def tail(E, rt, gw, blocks):
+def cases(name, chk, blocks):   # one decide per block + the mFull cover + the ∀ lemma, as 52298's p0Cases16 / gCases16
+    o = [OPT + "lemma %s_%d : %s (0x%x,%d) = true := by decide +kernel" % (name, i, chk, m, f) for i, (m, f) in enumerate(blocks)]
+    o.append("def %sCases : List (ℕ × ℕ) := [%s]" % (name, ", ".join("(0x%x,%d)" % b for b in blocks)))
+    o.append(OPT + "lemma %sCover : mFull %sCases = true := by decide +kernel" % (name, name))
+    o.append("lemma %sAll : ∀ p ∈ %sCases, %s p = true := by\n  intro p hp\n  simp only [%sCases, List.mem_cons, List.not_mem_nil, or_false] at hp\n"
+             "  rcases hp with %s\n%s" % (name, name, chk, name, " | ".join(["rfl"] * len(blocks)), "\n".join("  · exact %s_%d" % (name, i) for i in range(len(blocks)))))
+    return "\n".join(o)
+
+def cube_p(z, L, w=8):
+    o = ["noncomputable def p0Chk%d (p : ℕ × ℕ) : Bool := !chk [] (qP_%d) %d %d 0 p.1 p.2" % (z, z, z, L - 1), cases("p0P%d" % z, "p0Chk%d" % z, blocks6(w=w))]
+    for t in range(1, L):
+        o.append(OPT + "lemma pT%d_%d : %s [] (%s) %d %d %d FF 1 = false := by decide +kernel"
+                 % (z, t, "BinarySearch.chk" if t == 1 else "chk", "qPG_%d" % z if t == 1 else "qP_%d" % z, z, L - 1, t))
+    o.append(OPT + "lemma p_%d : Imp [] %d %d := by\n  refine imp_of_g1 (Q := qP_%d) (Q1 := qPG_%d) (Z := %d) (L := %d) (by decide +kernel) (by decide +kernel) (by decide)\n"
+             "    qP_%dok qPG_%dok (Or.inr fun t ht => ?_)\n  interval_cases t" % (z, z, L, z, z, z, L, z, z))
+    o.append("  · simp only [show (0 : ℕ) ≠ 1 by decide, ↓reduceIte]; exact ⟨p0P%dCases, p0P%dCover, fun p hp => by simpa only [p0Chk%d, Bool.not_eq_true'] using p0P%dAll p hp⟩" % (z, z, z, z))
+    for t in range(1, L):
+        o.append("  · simp only [%s↓reduceIte]; exact ⟨[(FF, 1)], ffull, fun p hp => by simp only [List.mem_singleton] at hp; subst hp; exact pT%d_%d⟩"
+                 % ("" if t == 1 else "show (%d : ℕ) ≠ 1 by decide, " % t, z, t))
+    return "\n".join(o) + "\n"
+
+def cube_g(z, L, w=8):
+    return "\n".join([
+        "noncomputable def testGrade%d (p : ℕ × ℕ) : Bool := !BinarySearch.chk [] (qG_%d) %d %d 1 p.1 p.2" % (z, z, z, L),
+        cases("gP%d" % z, "testGrade%d" % z, blocks6(w=w)),
+        OPT + "lemma strong%d (floor : Imp [] %d %d) (prior : ∀ e ∈ qG_%d, HasGrade 1 e) : HasGrade 1 (%d,%d) := by\n"
+        "  apply gradeFromFloor (t := 1) floor (by decide +kernel) (by decide +kernel)\n  intro S sw hl\n"
+        "  refine BinarySearch.rejectMinimum (Q := qG_%d) (L := %d) (by decide +kernel) (by decide) (by decide) ?_ sw hl floor gP%dCases gP%dCover ?_\n"
+        "  · intro e he\n    exact prior e he\n  · intro e he\n    have h := gP%dAll e he\n    simpa only [testGrade%d, Bool.not_eq_true'] using h"
+        % (z, z, L, z, z, L, z, L + 1, z, z, z, z),
+        "lemma g_%d : HasGrade 1 (%d,%d) := strong%d p_%d qG_%dok\n" % (z, z, L, z, z, z)])
+
+def tail(E, rt, gw, blocks, cube=frozenset()):   # cube: single vertices written in the cube form
     """rt: {Z: L} (Z absent = dropped); gw: set of Z whose g_Z is gradeWeak (bound L-1); blocks: [(mask, flag)] root cover"""
     Z = {k: [z for z in v if z in rt] for k, v in zs(E).items()}
     gl = lambda z: rt[z] - (z in gw)
@@ -61,9 +93,17 @@ def tail(E, rt, gw, blocks):
         out.append("def qPG_%d : List (ℕ × ℕ) := %s" % (z, lst(qg)))
         out.append(("lemma qPG_%dok : ∀ e ∈ qPG_%d, HasGrade 1 e := by simp [qPG_%d]" % (z, z, z)) if not qg else
                    OPT + "lemma qPG_%dok : ∀ e ∈ qPG_%d, HasGrade 1 e := %s" % (z, z, chain("consGrade", ["g_%d" % w for w, _ in qg], "G5ok")))
-        out.append(OPT + "lemma p_%d : Imp [] %d %d :=\n  imp_okEG1 (e := (%d,%d)) (Q := qP_%d) (Q1 := qPG_%d) (by decide +kernel)\n    qP_%dok qPG_%dok\n"
-                   % (z, z, rt[z], z, rt[z], z, z, z, z))
-        if z in gw or best >= rt[z]:
+        if best < rt[z] and z in cube:   # heavy single: NlkIas9's 52298 cube form (t = 0 cut into key blocks, other t whole)
+            out.append(cube_p(z, rt[z]))
+        else:
+            out.append(OPT + "lemma p_%d : Imp [] %d %d :=\n  imp_okEG1 (e := (%d,%d)) (Q := qP_%d) (Q1 := qPG_%d) (by decide +kernel)\n    qP_%dok qPG_%dok\n"
+                       % (z, z, rt[z], z, rt[z], z, z, z, z))
+        if best < rt[z] and z in cube and z not in gw:
+            gq = [(w, gl(w)) for w, _ in q]
+            out.append("def qG_%d : List (ℕ × ℕ) := %s" % (z, lst(gq)))
+            out.append(OPT + "lemma qG_%dok : ∀ e ∈ qG_%d, HasGrade 1 e := %s" % (z, z, chain("consGrade", ["g_%d" % w for w, _ in gq], "G5ok")))
+            out.append(cube_g(z, rt[z]))
+        elif z in gw or best >= rt[z]:
             gw.add(z); out.append("lemma g_%d : HasGrade 1 (%d,%d) := gradeWeak (t := 1) p_%d\n" % (z, z, gl(z), z))
         else:
             gq = [(w, gl(w)) for w, _ in q]
@@ -91,12 +131,12 @@ def blocks6(MM=214, w=6):   # 53126's cover: w keys per case, the last one carri
     b = [((((1 << w) - 1) << s) & ((1 << MM) - 1), 0) for s in range(0, MM, w)]
     b[-1] = (b[-1][0], 1); return b
 
-def render(tpl, E, lit, sid, gates, rt, gw, blocks):
+def render(tpl, E, lit, sid, gates, rt, gw, blocks, cube=frozenset()):
     eng, rest = tpl.split("\ndef P5 : List (ℕ × ℕ) := []\n", 1)
     end = rest[rest.index("lemma signedImpossible"):]
     OL = re.search(r"decide \(∃ i < \((\[[\d, ]+\]) : List ℕ\)", tpl).group(1)
     OE = graph("([%s] : List ℕ)" % OL[1:-1])[1]
-    src = eng + "\n" + tail(E, rt, set(gw), blocks) + "\n\n" + end
+    src = eng + "\n" + tail(E, rt, set(gw), blocks, cube) + "\n\n" + end
     for a, op in (("(x %d && x %d)", "||"), ("(rawP.getD %d 0 &&& rawP.getD %d 0)", "|||")):
         o = osg.flat(OE, a, op); assert o in src, a; src = src.replace(o, osg.flat(E, a, op))
     src = src.replace(OL, lit).replace(TPL, sid)
@@ -137,7 +177,8 @@ def main():
         gw = {int(z) for z in re.findall(r"^lemma g_(\d+) : HasGrade 1 \(\d+,\d+\) := gradeWeak", r, re.M)}
     else:
         rt = json.loads(a[a.index("--rt") + 1]); rt = {int(k): v for k, v in rt.items()}; gw = set()
-    src = render(tpl, E, lit, sid, gates, rt, gw, blocks6())
+    cube = {int(x) for x in a[a.index("--cube") + 1].split(",")} if "--cube" in a else set()
+    src = render(tpl, E, lit, sid, gates, rt, gw, blocks6(), cube)
     open(outp, "w", encoding="utf-8").write(src)
     print("wrote %s: %d bytes, %d restrictions" % (outp, len(src.encode()), len(rt)))
 
