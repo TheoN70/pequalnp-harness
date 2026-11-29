@@ -407,3 +407,10 @@ PAUSED by the owner at 07:56 UTC on 2026-11-27 (collector off, lanes closed, lan
 - 72535 and 72539 failed rc 8 at 15:34. lean_refute wrote the negation, then `timeout 1500 rcompile.sh` held the slot with the box down. 12 auto slots sat 27 min until AUTO-ORPHAN at 16:02.
 - Assigned to Harness2: lean_refute returns 1 at once when box_up is false; rcompile fails fast when the box can't be reached; the demo covers the box-down case. Measure: AUTO-RELEASED out_of_time within 60 s of AUTO-FAIL rc=8 with the box down.
 - Scout also counted 193 side-table "an" units offerable since 15:23, with only 20 leased (the board loop was down during the reboot) and 5 submitted. Check this on the next Scout loop now the loop is back.
+- 16:40 UTC Harness2 fixed it in 8589659 and corrected the evidence: the box was UP. rcompile reached it and stalled, probably two concurrent clone updates or a stale lake.lock. Cause not proven because the box is stopped.
+- The fix:
+  - box down → lean_refute returns at once;
+  - compile capped at 840 s;
+  - the orphan sweep spares a live refute compile;
+  - rcompile ssh calls are time-bounded, and the box-side clone update is serialised under flock, with any stale lake.lock removed.
+- Master asked to restart the collector (`--restart 15`). The first live test waits for the next box start.
