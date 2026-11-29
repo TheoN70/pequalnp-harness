@@ -2,7 +2,9 @@
 # Start / stop the remote compile box by the Orchestrator's rule (owner's OK, 2026-11-28). Master's board loop calls it each minute.
 #   box_auto.sh            one decision now        box_auto.sh --demo   self-check with a fake scw on PATH
 # Start: box stopped and board.cand (covered offerable units) > 12, or >= 5 for over 5 min; at most 2 starts per hour.
-# Stop: box running, no rrun / rcompile job for 60 min and none running, started > 60 min ago.
+# Stop: box running, no rrun / rcompile job for BOX_IDLE_MIN (30) min and none running, started > BOX_IDLE_MIN min ago.
+# Throttled (the last UNIT-REFUSED / NEXT-EMPTY in events.log is < 15 min old and gives the desk's check-queue reason): no start,
+# and a running box stops after 15 idle min (Orchestrator 2026-11-29: started 16:32:58 for 94 units, our lease refused 1 s later, idle 1 h).
 # Instance "<server-id> <zone>" read from gitignored master/leases/box.scw (never from this repo). Never creates,
 # resizes or deletes. Each start / stop: a line in master/leases/box-auto.log and one in master/leases/box-journal.txt.
 set -u
@@ -10,10 +12,14 @@ T=$(dirname "$(readlink -f "$0")"); L=${BOX_LEASES:-$(dirname "$T")/master/lease
 W=${BOX_WORK:-$(dirname "$(dirname "$T")")/work}
 held() { cat "$L"/busy-* 2>/dev/null | grep -q . && ls "$L"/busy-* 2>/dev/null | grep -vE "busy-(auto|park|hold)" | xargs -r cat | grep -q .; }   # a lane / Research unit
 research() { [ -n "$(find "$W"/*/STATUS.md -mmin -30 2>/dev/null | head -1)" ]; }
+throttled() { # the desk refuses our leases while our PRs wait in the check queue; events.log times are HH:MM:SS UTC, age taken mod 24 h
+  local l a; l=$(tail -n 20000 "${BOX_EVENTS:-$L/events.log}" 2>/dev/null | grep -E "^[0-9:]{8} (UNIT-REFUSED|NEXT-EMPTY) " | tail -1)
+  echo "$l" | grep -qiE "pull request waiting for its check|steps you took have a pull request waiting" || return 1
+  a=$(( ( $(date -u +%s) - $(date -u -d "${l%% *}" +%s) + 86400 ) % 86400 )); [ "$a" -lt $(( ${THROTTLE_MIN:-15} * 60 )) ]; }
 if [ "${1:-}" = --demo ]; then
   d=$(mktemp -d); mkdir -p "$d/bin" "$d/board"; echo "srv-1 nl-ams-1" > "$d/box.scw"
   printf '#!/bin/sh\necho "$*" >> %s/scw.calls\ncase "$*" in *"server get"*) echo "{\\"state\\": \\"$(cat %s/state)\\"}";; *start*) echo running > %s/state;; *stop*) echo stopped > %s/state;; esac\n' "$d" "$d" "$d" "$d" > "$d/bin/scw"; chmod +x "$d/bin/scw"
-  run() { BOX_LOAD=${BOX_LOAD:-0} BOX_WORK=${BOX_WORK:-$d/nowork} BOX_DEMO=1 PATH="$d/bin:$PATH" BOX_LEASES="$d" BOX_BOARD="$d/board/board.cand" "$0"; }
+  run() { BOX_EVENTS=$d/events.log BOX_LOAD=${BOX_LOAD:-0} BOX_WORK=${BOX_WORK:-$d/nowork} BOX_DEMO=1 PATH="$d/bin:$PATH" BOX_LEASES="$d" BOX_BOARD="$d/board/board.cand" "$0"; }
   ok=1; echo stopped > "$d/state"
   seq 3 > "$d/board/board.cand"; run; grep -q start "$d/scw.calls" 2>/dev/null && ok=0             # 3: no start
   seq 13 > "$d/board/board.cand"; run; [ "$(cat "$d/state")" = running ] || ok=0                     # 13: start
@@ -32,6 +38,22 @@ if [ "${1:-}" = --demo ]; then
   : > "$d/busy-normal2"; mkdir -p "$d/work/x"; touch "$d/work/x/STATUS.md"; BOX_WORK="$d/work" run; [ "$(cat "$d/state")" = running ] || ok=0   # Research active: no stop
   echo stopped > "$d/state"; : > "$d/box-auto.log"; rm -f "$d/box-auto.qsince"; echo 7 > "$d/busy-normal"
   BOX_LOAD=12 run; echo $(( $(date +%s) - 200 )) > "$d/box-auto.qsince"; BOX_LOAD=12 run; [ "$(cat "$d/state")" = running ] || ok=0   # lane unit + load 12 > 3 min: start
+  # throttle: a check-queue refusal < 15 min old blocks a start; older, or a newer refusal of another kind, does not
+  rm -f "$d/busy-normal" "$d/box-auto.qsince"; echo stopped > "$d/state"; : > "$d/box-auto.log"; seq 13 > "$d/board/board.cand"
+  Q="(unit): 8 steps you took have a pull request waiting for its check, and the check queue is about 2.9 hours long"
+  echo "$(date -u -d '-5 min' +%T) UNIT-REFUSED auto1 L-meta-1 $Q" > "$d/events.log"; run
+  [ "$(cat "$d/state")" = stopped ] && grep -q THROTTLED "$d/box-auto.log" || ok=0
+  run; [ "$(grep -c THROTTLED "$d/box-auto.log")" = 1 ] || ok=0                                       # logged once, not every minute
+  echo "$(date -u -d '-2 min' +%T) NEXT-EMPTY normal retry_after=60 note=nothing offered" >> "$d/events.log"; run
+  [ "$(cat "$d/state")" = running ] || ok=0                                                          # newer refusal of another kind: start
+  echo stopped > "$d/state"; : > "$d/box-auto.log"; echo "$(date -u -d '-20 min' +%T) UNIT-REFUSED auto1 L-meta-1 $Q" > "$d/events.log"; run
+  [ "$(cat "$d/state")" = running ] || ok=0                                                          # refusal 20 min old: start
+  # stops: 20 min after START, idle: kept (30 min rule), stopped when throttled (15); 40 min after START: stopped
+  echo "$(date -u -d '-20 min' +%FT%TZ) START x" > "$d/box-auto.log"; run; [ "$(cat "$d/state")" = running ] || ok=0
+  echo "$(date -u -d '-1 min' +%T) UNIT-REFUSED auto1 L-meta-1 $Q" > "$d/events.log"; run
+  [ "$(cat "$d/state")" = stopped ] && tail -1 "$d/box-auto.log" | grep -q "STOP.*throttled" || ok=0
+  : > "$d/events.log"; echo running > "$d/state"; echo running > "$d/box-auto.state"; echo "$(date -u -d '-40 min' +%FT%TZ) START x" > "$d/box-auto.log"; run
+  [ "$(cat "$d/state")" = stopped ] || ok=0
   rm -rf "$d"; [ $ok = 1 ] && { echo "box_auto demo ok"; exit 0; }; echo "box_auto demo FAILED"; exit 1
 fi
 [ -s "$L/box.scw" ] || exit 0
@@ -43,7 +65,8 @@ except Exception: pass')
 [ -n "$st" ] || { echo "$(date -u +%FT%TZ) box_auto: no state from scw (unreachable or not JSON): nothing done" >&2; exit 0; }
 prev=$(cat "$L/box-auto.state" 2>/dev/null); echo "$st" > "$L/box-auto.state"
 if [ "$st" = running ] && [ "$prev" != running ]; then   # Orchestrator 2026-11-29: a hand start at 05:47 was stopped at 05:48 (last SEEN was yesterday's)
-  grep -qE " START " <(tail -1 "$L/box-auto.log" 2>/dev/null) || { echo "$(date -u +%FT%TZ) SEEN running (started by hand): stop not before 60 min idle" >> "$L/box-auto.log"; exit 0; }; fi
+  grep -qE " START " <(tail -1 "$L/box-auto.log" 2>/dev/null) || { echo "$(date -u +%FT%TZ) SEEN running (started by hand): stop not before ${BOX_IDLE_MIN:-30} min idle" >> "$L/box-auto.log"; exit 0; }; fi
+idle=${BOX_IDLE_MIN:-30}; thr=0; throttled && { thr=1; idle=$(( idle < 15 ? idle : 15 )); }
 now=$(date +%s); ago() { echo $(( now - $(date -d "$1" +%s 2>/dev/null || echo 0) )); }
 note() { echo "$(date -u +%FT%TZ) $1 $2" >> "$L/box-auto.log"; echo "- $(date -u +%H:%M) UTC: BOX $1 (auto): $2" >> "$L/box-journal.txt"; }
 n=$(grep -c . "${BOX_BOARD:-$L/board/board.cand}" 2>/dev/null); n=${n:-0}
@@ -59,6 +82,7 @@ if [ "$st" = stopped ] || [ "$st" = stopped_in_place ]; then
   [ "$n" = queue ] || [ "$n" -gt 12 ] || [ $long = 1 ] || exit 0
   starts=0; while read -r ts what _; do [ "$what" = START ] && [ "$(ago "$ts")" -lt 3600 ] && starts=$((starts + 1)); done < <(cat "$L/box-auto.log" 2>/dev/null)
   [ $starts -ge 2 ] && exit 0   # no flapping: at most 2 starts an hour
+  [ $thr = 1 ] && { tail -1 "$L/box-auto.log" 2>/dev/null | grep -q " THROTTLED " || echo "$(date -u +%FT%TZ) THROTTLED no start ($n): the desk refuses leases while our PRs wait for the check" >> "$L/box-auto.log"; exit 0; }
   scw instance server start "$id" zone="$zone" -w >/dev/null 2>&1 && { rm -f "$L/box-auto.since" "$L/box.down"; note START "$([ "$n" = queue ] && echo "local heavy queue for 3 min" || echo "$n covered offerable units on the board")"; rm -f "$L/box-auto.qsince"; }
 elif [ "$st" = running ]; then
   # hourly sweep of box scratch older than 24 h (Orchestrator 2026-11-29); rrun.sh --sweep never touches the clone, tools or venvs
@@ -66,10 +90,11 @@ elif [ "$st" = running ]; then
   [ -z "${BOX_DEMO:-}" ] && pgrep -f "[r]run.sh|[r]compile.sh" >/dev/null && exit 0
   held && exit 0; research && exit 0   # owner 2026-11-29: never stop while a lane holds a unit or a Research session works
   last=$(grep -E " (rrun|rcompile) " "$L/remote-hours.log" 2>/dev/null | grep -v " true$" | tail -1 | cut -d' ' -f1)
-  grep -E " (START|SEEN|STOP) " "$L/box-auto.log" 2>/dev/null | tail -1 | grep -q " STOP " && { echo "$(date -u +%FT%TZ) SEEN running after our STOP (started by hand): stop not before 60 min idle" >> "$L/box-auto.log"; exit 0; }   # Master 2026-11-29
+  grep -E " (START|SEEN|STOP) " "$L/box-auto.log" 2>/dev/null | tail -1 | grep -q " STOP " && { echo "$(date -u +%FT%TZ) SEEN running after our STOP (started by hand): stop not before $idle min idle" >> "$L/box-auto.log"; exit 0; }   # Master 2026-11-29
   started=$(grep -E " (START|SEEN) " "$L/box-auto.log" 2>/dev/null | tail -1 | cut -d' ' -f1)
-  [ -z "$started" ] && { echo "$(date -u +%FT%TZ) SEEN running (started by hand): stop not before 60 min idle" >> "$L/box-auto.log"; exit 0; }
-  [ -n "$last" ] && [ "$(ago "$last")" -lt 3600 ] && exit 0
-  [ -n "$started" ] && [ "$(ago "$started")" -lt 3600 ] && exit 0
-  scw instance server stop "$id" zone="$zone" -w >/dev/null 2>&1 && note STOP "no remote job for 60 min"
+  [ -z "$started" ] && { echo "$(date -u +%FT%TZ) SEEN running (started by hand): stop not before $idle min idle" >> "$L/box-auto.log"; exit 0; }
+  [ -n "$last" ] && [ "$(ago "$last")" -lt $((idle * 60)) ] && exit 0
+  [ -n "$started" ] && [ "$(ago "$started")" -lt $((idle * 60)) ] && exit 0
+  [ $thr = 1 ] && echo "$(date -u +%FT%TZ) THROTTLED stop after $idle idle min" >> "$L/box-auto.log"
+  scw instance server stop "$id" zone="$zone" -w >/dev/null 2>&1 && note STOP "no remote job for $idle min$([ $thr = 1 ] && echo ", throttled by the check queue")"
 fi
