@@ -41,19 +41,23 @@ def git(clone, *a):
 def theorems(clone):
     return git(clone, "-c", "grep.threads=1", "grep", "-h", "-A12", "-P", r"^theorem PEqualNP\.Outside\.\w+ :", "upstream/main", "--", D)
 
+def statement(g):   # a value step (kind value) has no statement, only a template with @@VALUE@@ (numbers fold to N anyway)
+    return g.get("statement") or (g.get("template") or "").replace("@@VALUE@@", "0")
+
 def lease_for_title(title):
     k = title_key(title)
     for p in sorted(glob.glob(os.path.join(PENP, "master", "leases", "*.json")), key=os.path.getmtime, reverse=True):
         try: g = json.load(open(p))["gap"]
         except Exception: continue
-        if title_key(g.get("title", "")) == k and g.get("statement"): return g
+        if title_key(g.get("title", "")) == k and statement(g): return g
     return None
 
 def find(gap, clone=None, n=3, others=True):
     clone = clone or os.path.join(PENP, "pequalnp-proofs")
-    sk = stmt_key(re.sub(r"(let \w+) :=", r"\1 ≔", gap["statement"]))
+    st = statement(gap)
+    sk = stmt_key(re.sub(r"(let \w+) :=", r"\1 ≔", st))
     neg = lambda t: bool(re.match(r"[\s(]*¬", t))   # the key folds "¬ P" onto P: count the two sides apart
-    side = neg(gap["statement"]); twin = []
+    side = neg(st); twin = []
     # one-line theorem statements: "theorem PEqualNP.Outside.<mod> : <statement> := by"
     # the statement may span lines: take 12 lines of context and cut at ":= by"
     out = theorems(clone)
