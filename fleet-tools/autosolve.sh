@@ -80,7 +80,8 @@ elif grep -qE '"title": "Side-(five|six) table [0-9]+: no AND/OR circuit' "$leas
   [ $rc = 8 ] || [ $rc = 2 ] || { echo "no circuit in the time (rc=$rc): no claim" >&2; exit 2; }
   python3 -I "$T/side_refute.py" "$lease" -o "$wt/$file" || { echo "no circuit by lsr, and no proof generator (6x6, or k > |R| + 1)" >&2; exit 2; }
 elif grep -q '"title": "Table 2: for the monotone six-input' "$lease"; then   # Sol engine, M = 11 or 12 (sol_fit.py)
-  timeout "${SOL_S:-900}" python3 -I "$T/sol_fit.py" "$lease" "$wt/$file"; rc=$?
+  mkdir -p "$wt/.pnp"; timeout "${SOL_S:-900}" python3 -I "$T/sol_fit.py" "$lease" "$wt/$file" | tee "$wt/.pnp/$id.solfit.log"; rc=${PIPESTATUS[0]}
+  t2m=$(grep -oP "^wrote .* M=\K\d+" "$wt/.pnp/$id.solfit.log" | tail -1)   # M >= 12: big local check (below)
   [ $rc = 124 ] && exit 2; [ $rc = 3 ] && exit 3; [ $rc = 0 ] || exit 2
   [ -n "$dry" ] && { git -C "$wt" checkout -q -f --detach upstream/main; git -C "$wt" clean -fdq lean/PEqualNP/Outside
     echo "$id: compiles (sol_fit, dry run, not submitted)"; exit 0; }   # sol_fit already compiled this exact file
@@ -164,22 +165,20 @@ chk_m=6G; [ "$(stat -c %s "$wt/$file" 2>/dev/null || echo 0)" -gt 307200 ] && ch
 bp=$(grep -oP "Maximum resident set size \(kbytes\): \K\d+" "$wt/$file.fit/full.lean.rlog" 2>/dev/null)
 if [ -n "$bp" ]; then g=$(( bp / 1048576 + 3 )); [ $g -lt 8 ] && g=8; [ $g -gt 12 ] && g=12; chk_m=${g}G; export CAPMEM_WAIT_S=${CHECK_WAIT_S:-1800}
   echo "local check: capmem $chk_m (box peak $(( bp / 1024 )) MB), waits up to ${CAPMEM_WAIT_S}s for memory" >&2; fi
-# 100-300 KB (Table 2 Sol, ~4.3 GB): two checks at once, heavy.c1 / heavy.c2 (6G each in the 20G slice; Orchestrator 2026-11-28:
-# ~12 Table 2 units queued on heavy.lock); > 300 KB (one-NOT M = 15, 8G): heavy.lock alone, as before
-sz=$(stat -c %s "$wt/$file" 2>/dev/null || echo 0); hl=$PENP/master/heavy.lock
-case $file in *V_*__k1[2-9].lean) sz=400000; chk_m=12G;; esac   # value Sol M = 12 (~274 KB) peaks at ~11 GB: 12G, heavy.lock alone
-if [ "$sz" -gt 102400 ] && [ "$sz" -le 307200 ]; then
-  hl=; for c in c1 c2; do exec 4>"$PENP/master/heavy.$c.lock"; flock -n 4 && { hl=held; break; }; done
-  [ -n "$hl" ] || { exec 4>"$PENP/master/heavy.c1.lock"; flock 4; }; hl=   # slot held on fd 4 until autosolve exits
-  pin() { if [ -n "$core" ]; then taskset -c "$core" "$@"; else "$@"; fi; }
-fi
-[ "$sz" -gt 307200 ] && pin() { if [ -n "$core" ]; then flock "$PENP/master/heavy.lock" taskset -c "$core" "$@"; else flock "$PENP/master/heavy.lock" "$@"; fi; }
+# local check locks (heavy_lock.sh; Orchestrator 2026-11-29, wave #3): 100-300 KB (Table 2 / value M <= 11, 3.6-4.5 GB) take one
+# of heavy.c1..c3 (c2, c3 only with memory and pnpfleet.slice room for 6 GB more) and heavy.lock shared; > 300 KB, value M = 12
+# and Table 2 M >= 12 (~10 GB, Harness4: 84713's diag file 10.2 GB on the box) take heavy.gate + heavy.lock exclusive: alone
+sz=$(stat -c %s "$wt/$file" 2>/dev/null || echo 0)
+case $file in *V_*__k1[2-9].lean) sz=400000; chk_m=12G;; esac   # value Sol M = 12 (~274 KB) peaks at ~11 GB: 12G, alone
+[ "${t2m:-0}" -ge 12 ] 2>/dev/null && { sz=400000; chk_m=12G; }
+. "$T/heavy_lock.sh"; hk=; [ "$sz" -gt 102400 ] && hk=mid; [ "$sz" -gt 307200 ] && hk=big
+[ -n "$hk" ] && "heavy_${hk}_acquire"
 if [ -n "$dry" ]; then
-  (cd "$wt/lean" && pin "$T/capmem" -m "$chk_m" lake build "$mod"); rc=$?
+  (cd "$wt/lean" && pin "$T/capmem" -m "$chk_m" lake build "$mod"); rc=$?; heavy_release
   git -C "$wt" checkout -q -f --detach upstream/main; git -C "$wt" clean -fdq lean/PEqualNP/Outside
   [ $rc = 0 ] && echo "$id: compiles (dry run, not submitted)"; exit $(( rc ? 1 : 0 ))
 fi
-(cd "$wt" && pin "$T/capmem" -m "$chk_m" tools/pnp.sh check "$id") || exit 1
+(cd "$wt" && pin "$T/capmem" -m "$chk_m" tools/pnp.sh check "$id") || { heavy_release; exit 1; }; heavy_release
 sleep $(( RANDOM % 8 ))   # spread the submits of parallel slots (Orchestrator 2026-11-29: 8 desk calls got 429 at once)
 # a push GitHub rejects transiently ("! [remote rejected] ... (failed)", 70944 / 70948 at 14:14, no branch left on the fork) gets
 # up to 2 more tries, 20 and 60 s apart; pnp.sh submit reruns cleanly (checkout -b || checkout, commit only if needed); its

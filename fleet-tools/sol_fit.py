@@ -45,7 +45,9 @@ def gen(extra):
     if r.returncode: print(r.stderr or r.stdout, file=sys.stderr); sys.exit(r.returncode)
     m = re.search(r"^k=(\d+) ", r.stdout, re.M)
     if m: KMAX[0] = int(m.group(1))
-    if KMAX[0] >= 12 and "VALUE_ROOT_PARTS" not in os.environ:   # M = 12 value file: regenerate with finer root parts
+    m = re.search(r"^wrote .* M=(\d+),", r.stdout, re.M)   # Table 2: M >= 12 needs ~10 GB (Harness4 2026-11-29: 84713's diag
+    if m and "--value" not in sys.argv: KMAX[0] = max(KMAX[0], int(m.group(1)))   # file 10.2 GB on the box; 3 fits OOM at 6G)
+    if KMAX[0] >= 12 and "--value" in sys.argv and "VALUE_ROOT_PARTS" not in os.environ:   # M = 12 value file: regenerate with finer root parts
         os.environ["VALUE_ROOT_PARTS"] = os.environ.get("VALUE_M12_PARTS", "24")
         return gen(extra)
     print(r.stdout.strip(), flush=True)

@@ -54,8 +54,12 @@ LIVE_S = int(os.environ.get("SOL_LIVE_S", 300))   # Orchestrator 2026-11-28: a M
 def live(tab, lo=0, hi=16):
     """exact AND/OR size and a least circuit of a 6-input monotone table (fleet-tools/live mode 0)"""
     cmd = [os.path.join(HERE, "live"), "%016x" % tab, "0x3f", "0", "0", str(lo), str(hi), "26"]
-    o = None   # on the box while it is up (Table 2 M = 14 units took ~6 min of local live); exit 76 = box down, local as before
-    if os.path.exists(os.path.join(HERE, "..", "master", "leases", "box")) and not os.environ.get("SSH_CONNECTION"):
+    o = None   # locally first, cut at SOL_LIVE_LOCAL_S (5 s): ~29 calls per sol_gen run took ~1.7 s each as rrun round trips, 51 s
+    try:       # per fit round, while all 28 restrictions + M take ~1 s here (Orchestrator 2026-11-29: ~55 s overhead per round)
+        o = subprocess.run(cmd, capture_output=True, text=True, timeout=float(os.environ.get("SOL_LIVE_LOCAL_S", "5"))).stdout
+    except subprocess.TimeoutExpired: pass
+    # then on the box while it is up (Table 2 M = 14 units took ~6 min of local live); exit 76 = box down, local as before
+    if o is None and os.path.exists(os.path.join(HERE, "..", "master", "leases", "box")) and not os.environ.get("SSH_CONNECTION"):
         r = subprocess.run([os.path.join(HERE, "rrun.sh"), "-m", "2G", "-t", "%ss" % LIVE_S, "--"] + cmd, capture_output=True, text=True,
                            env={**os.environ, "RRUN_NOSYNC": "1"})
         if r.returncode != 76: o = r.stdout
