@@ -402,3 +402,8 @@ PAUSED by the owner at 07:56 UTC on 2026-11-27 (collector off, lanes closed, lan
 - Wave 3 (14:47, 177 offerable): 7 leased, 78 refused by the desk queue cap (>= 5 waiting PRs while the check queue is > 1 h; it is 2.5 h now), plus a desk restart ~15:0x. → Master backs off (CAPPED-BY-QUEUE) and takes the best points first. Rule added to SKILL.md.
 - 16:02 the machine rebooted ~16:59 UTC; the owner said "Redémarre" (relayed). Master woken: strip NULs from events.log, restart the collector (--restart, usual env), board loop + box_auto; the lanes stay closed. The box was still running during the outage (billing).
 - 16:02 UTC (the reboot was ~16:00 UTC, not 16:59: that was local time) fleet back: collector START 16:02:07, board loop + box_auto + back-off, lanes_closed.sh restarted, the stale busy files cleared by beats, the pnpfleet.slice 20G cap restored, events.log NULs stripped (copy kept as events.log.crash). No wave (179 offerable).
+
+## 2026-11-29 16:30 UTC rc 8 slot leak with the box down (Scout 16:23)
+- 72535 and 72539 failed rc 8 at 15:34. lean_refute wrote the negation, then `timeout 1500 rcompile.sh` held the slot with the box down. 12 auto slots sat 27 min until AUTO-ORPHAN at 16:02.
+- Assigned to Harness2: lean_refute returns 1 at once when box_up is false; rcompile fails fast when the box can't be reached; the demo covers the box-down case. Measure: AUTO-RELEASED out_of_time within 60 s of AUTO-FAIL rc=8 with the box down.
+- Scout also counted 193 side-table "an" units offerable since 15:23, with only 20 leased (the board loop was down during the reboot) and 5 submitted. Check this on the next Scout loop now the loop is back.
