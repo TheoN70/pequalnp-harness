@@ -204,7 +204,8 @@ pr_open() { [ "$(gh pr list -R open-goat/pequalnp-proofs --state open --search "
 taken() { pr_open "$1" && return 0
   python3 -I -c 'import json,sys; t=json.load(open(sys.argv[1]))["gap"]["title"]; sys.exit(0 if t.startswith(("False:","It is false that")) else 1)' "$2" 2>/dev/null && pr_open "${1%-*}-$(( ${1##*-} - 1 ))"; }
 # title matches SKIP_FAMILIES (default One-a-side promise; empty = none): every lease path hands it back (Orchestrator 2026-11-29)
-fam() { [ -n "${SKIP_FAMILIES-One-a-side promise}" ] && python3 -I -c 'import json,re,sys; sys.exit(0 if re.search(sys.argv[2], str(json.load(open(sys.argv[1]))["gap"].get("title",""))) else 1)' "$1" "${SKIP_FAMILIES-One-a-side promise}" 2>/dev/null; }
+# title regex, or the statement shape of a listed family (fleet-tools/skip_shape.py; Orchestrator 2026-11-29: renamed titles escaped)
+fam() { [ -n "${SKIP_FAMILIES-One-a-side promise}" ] && python3 -I "$(dirname "$OUT")/../fleet-tools/skip_shape.py" "$1" "${SKIP_FAMILIES-One-a-side promise}" 2>/dev/null; }
 if [ "${1:-}" = --fam-demo ]; then
   d=$(mktemp -d); echo '{"gap":{"title":"Can one NOT gate shorten edge detection on G"}}' > "$d/e.json"; echo '{"gap":{"title":"One-a-side promise x"}}' > "$d/o.json"; echo '{"gap":{"title":"x"}}' > "$d/x.json"; ok=1
   SKIP_FAMILIES='One-a-side promise|Can one NOT gate shorten edge detection' fam "$d/e.json" || ok=0; fam "$d/o.json" || ok=0; fam "$d/x.json" && ok=0; SKIP_FAMILIES= fam "$d/o.json" && ok=0
@@ -236,7 +237,7 @@ if [ "${1:-}" = --unit ]; then
       curl -sS --max-time 20 -X POST "$DESK/release?lease=$lease&reason=other" >/dev/null 2>&1; log "RELEASED $lane $got other (asked $id)"
     fi
     why=$(python3 -I -c 'import json,re,sys; d=json.load(open(sys.argv[1])); print(re.sub(r"[^ -~]"," ",str(d.get("note") or d.get("error") or "no reason given"))[:300])' "$f" 2>/dev/null)
-    log "UNIT-REFUSED $lane $id ($how)"; echo "not leased: $id: $why" >&2; exit 4
+    log "UNIT-REFUSED $lane $id ($how): $why"; echo "not leased: $id: $why" >&2; exit 4
   fi
   if taken "$id" "$f"; then
     lease=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["lease"]["id"])' "$f" 2>/dev/null)
@@ -310,8 +311,21 @@ if [ "${1:-}" = --desknext-demo ]; then   # desk/next skips AUTO_LANES unless AU
   [ "$(next_free)" = n2 ] || ok=0; : > "$OUT/busy-n2"; [ -z "$(next_free)" ] || ok=0; [ "$(AUTO_DESKNEXT=1 next_free)" = auto1 ] || ok=0
   rm -rf "$OUT"; [ $ok = 1 ] && { echo "desknext demo ok"; exit 0; }; echo "desknext demo FAILED"; exit 1
 fi
+lock_holders() { # pids with <lock file> open (the old collector and any child that inherited fd 9, e.g. its `sleep`)
+  local f d p; f=$(readlink -f "$1"); for d in /proc/[0-9]*/fd; do p=${d#/proc/}; p=${p%/fd}
+    [ "$p" = $$ ] && continue; for l in "$d"/*; do [ "$(readlink "$l" 2>/dev/null)" = "$f" ] && { echo "$p"; break; }; done; done; }
+if [ "${1:-}" = --restart-demo ]; then   # a leftover child holding the lock is found and killed, then the lock is free
+  d=$(mktemp -d); ( exec 9>"$d/collector.lock"; flock 9; exec sleep 60 ) & sleep 0.3; ok=1
+  [ -n "$(lock_holders "$d/collector.lock")" ] || ok=0; kill $(lock_holders "$d/collector.lock") 2>/dev/null; sleep 0.3
+  exec 7>"$d/collector.lock"; flock -n 7 || ok=0; exec 7>&-; rm -rf "$d"
+  [ $ok = 1 ] && { echo "restart demo ok"; exit 0; }; echo "restart demo FAILED"; exit 1
+fi
+if [ "${1:-}" = --restart ]; then   # Master's restart (Orchestrator 2026-11-29: a leftover `sleep 60` kept collector.lock 5 min):
+  shift; h=$(lock_holders "$OUT/collector.lock")   # kill every holder of the lock, not just the main pid (never the process group:
+  [ -n "$h" ] && { kill $h 2>/dev/null; sleep 2; h=$(lock_holders "$OUT/collector.lock"); [ -n "$h" ] && kill -9 $h 2>/dev/null; sleep 1; }   # it may be the caller's)
+fi
 exec 9>"$OUT/collector.lock"
-flock -n 9 || { echo "collector already running" >&2; exit 0; }
+flock -n 9 || { echo "collector already running (bash master/grab.sh --restart N kills every holder of collector.lock)" >&2; exit 0; }
 exec 8>"$OUT/manager.lock"
 N=${1:-30}; LANES="$NORMAL_LANES $AUTO_LANES"   # round robin over both; capacity (leases/capacity) caps the held units
 next_normal=0; next_hard=0; hourly=$(( $(date +%s) + 3600 ))
@@ -459,7 +473,7 @@ while true; do
   now=$(date +%s)
   # box probe once a minute, in the background (Orchestrator 2026-11-29: with auto slots board-only nothing called box_up,
   # box.up went stale 06:03-10:12 and auto8..20 sat idle); rrun.sh writes box.down after 2 failed probes
-  [ -n "$(find "$OUT/box.probe" -mmin -1 2>/dev/null)" ] || { touch "$OUT/box.probe"; box_up >/dev/null 2>&1 & }
+  [ -n "$(find "$OUT/box.probe" -mmin -1 2>/dev/null)" ] || { touch "$OUT/box.probe"; box_up >/dev/null 2>&1 9>&- 8>&- & }
   r=$(curl -sS --max-time 15 -w '\n%{http_code}' "$DESK/stats" 2>/dev/null); code=${r##*$'\n'}; r=$(printf '%s' "${r%$'\n'*}" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["offerable_now_ordinary"], d["offerable_now"]-d["offerable_now_ordinary"])' 2>/dev/null)
   set -- $r; n=${1:-0}; h=${2:-0}
   # normal lanes: one per session working on normal steps (normal = session Normal, normal2 = the next one)
@@ -473,6 +487,6 @@ while true; do
   if [ "$now" -ge "$next_beat" ]; then beat; next_beat=$(( now + 300 )); fi   # lease lasts 20 min, renew every 10
   # Fast poll during a wave (Orchestrator 2026-11-27): 5 s while ordinary units are offered and a lane is free, the
   # usual N otherwise; a 429 from the desk (rate limit) waits 60 s. ponytail: FAST_S=5, raise it if 429s show up.
-  if [ "$code" = 429 ]; then log "RATE-LIMITED stats http=429"; sleep 60
-  elif [ -n "$(next_free)" ] && [ "$n" -gt 0 ]; then sleep "${FAST_S:-5}"; else sleep "$N"; fi
+  if [ "$code" = 429 ]; then log "RATE-LIMITED stats http=429"; sleep 60 9>&- 8>&-   # no child keeps the locks past a restart
+  elif [ -n "$(next_free)" ] && [ "$n" -gt 0 ]; then sleep "${FAST_S:-5}" 9>&- 8>&-; else sleep "$N" 9>&- 8>&-; fi
 done
