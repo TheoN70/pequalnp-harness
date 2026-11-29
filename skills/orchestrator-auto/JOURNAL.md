@@ -424,3 +424,10 @@ PAUSED by the owner at 07:56 UTC on 2026-11-27 (collector off, lanes closed, lan
 - Assigned to Harness2. Measure: no idle box run over 20 min while we're throttled.
 - Harness2 landed both in 3263a8e, live at once and demo ok. The board loop's 10-min back-off retries before the 15-min gate expires, so each fresh refusal keeps the gate armed while the queue is long. Watch for a start in that window.
 - 17:25 UTC Scout: 0 leases in the last hour, capped by the desk's check queue (8 PRs waiting, queue 2.9 h). Points now depend on the queue merging. The board loop has made no lease attempt since 16:32, so the 15-min gate lapsed at 16:48. Asked Harness2: throttled until a LEASED follows the refusal (cap 4 h).
+
+## 2026-11-29 17:35 UTC The six-input value family is the biggest lever on the board
+- On the board: "The six-input function with table N has an AND/OR/NOT circuit … at most VALUE gates, and none smaller", kind value, hard, ~118 points. 2,108 units: 1,379 pr_open by others, 508 offerable (~52k points), 0 merged. family_watch flagged it at 16:30 (336 units); I had not acted on it until now. Lesson: read family-alerts.log at every check.
+- Template: flixen5's PR 73824 (V_meta_70576__k6.lean), an LRAT on a 12-row subset (enc2 6 5) via upstream LinkN2, plus the k-circuit. It maps onto circsat --rows, the lrat tools and circuit2lean.
+- The board loop is fine: board.cand is empty because none of the 569 offerable units are covered. The throttle (8 PRs waiting) holds anyway.
+- Harness2 was given value6_gen + autosolve + board_watch, ahead of six_cert_gen. A new Harness5 session was refused: it can't start from a Remote Control turn. Master leases 1 sample by name, before any side-table unit, once the desk lets us.
+- Measure: the first value PR within 1 h of the sample lease; then points per lease ≥ 100 while throttled.
