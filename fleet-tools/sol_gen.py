@@ -57,6 +57,7 @@ def live(tab, lo=0, hi=16):
         try: o = subprocess.run(cmd, capture_output=True, text=True, timeout=LIVE_S).stdout
         except subprocess.TimeoutExpired: o = ""   # no answer in SOL_LIVE_S: M unknown, exit 3 (released other, re-offered)
     m = re.search(r"N=(\d+) FOUND", o)
+    if not m and re.search(r"N=%d none" % hi, o): return hi + 1, None   # exact: none <= hi, so M >= hi + 1 (main prints ">= 14")
     if not m: return None, None
     wires = {sum(1 << a for a in range(64) if a >> i & 1): i for i in range(6)}
     gates = []
@@ -86,6 +87,7 @@ def main():
     if "--witness" in sys.argv:
         gates = [tuple(g) for g in json.load(open(sys.argv[sys.argv.index("--witness") + 1]))]; M = len(gates)
     if M == 13: os.execv(sys.executable, [sys.executable, "-I", os.path.join(HERE, "sol13_gen.py")] + sys.argv[1:])   # willakone's 49521 engine
+    if M == 14 and gates is None: print("live hi=13 none: AND/OR size M >= 14; templates exist for M = 11-13 only", file=sys.stderr); sys.exit(3)
     if M not in TEMPLATES: print("AND/OR size M = %s; templates exist for M = %s only" % (M, sorted(TEMPLATES)), file=sys.stderr); sys.exit(3)
     tid, pr = TEMPLATES[M]
     I = instance(T)
