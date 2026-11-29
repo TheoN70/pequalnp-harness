@@ -87,7 +87,7 @@ def tail(E, rt, gw, blocks, cube=frozenset()):   # cube: single vertices written
         best = max((l for _, l in sup), default=-1)
         q = [next(e for e in sup if e[1] == best)] if best >= rt[z] else sup
         par = [e for e in sup if bin(e[0]).count("1") == 2]
-        qg = [] if best >= rt[z] else [next(e for e in par if e[1] == max(l for _, l in par))]
+        qg = [] if best >= rt[z] else [next((w, gl(w)) for w, l in par if l == max(l for _, l in par))]
         out.append("def qP_%d : List (ℕ × ℕ) := %s" % (z, lst(q)))
         out.append(OPT + "lemma qP_%dok : ∀ e ∈ qP_%d, Imp [] e.1 e.2 := %s" % (z, z, chain("consFloor", ["p_%d" % w for w, _ in q], "P5ok")))
         out.append("def qPG_%d : List (ℕ × ℕ) := %s" % (z, lst(qg)))
@@ -155,6 +155,87 @@ def render(tpl, E, lit, sid, gates, rt, gw, blocks, cube=frozenset()):
         "def CC : List PEqualNP.CircuitLowerBounds.Gate := [%s]" % ", ".join("⟨.%s, [%d, %d]⟩" % g for g in gates))
     return src
 
+def bounds(E, secs=120):
+    """rt = exact liveg size of G - Z for every Z of level <= 4 with an edge left (53126's bounds are these, 7/7 checked);
+    on the box when PNP_BOX is set (8 at once). A Z whose liveg does not end in `secs` (single vertices: > 35 s) gets the
+    best superset bound, which costs nothing (okEG1's Q.any shortcut); a level-4 Z without an answer is dropped."""
+    from concurrent.futures import ThreadPoolExecutor
+    allz = [z for k in (4, 3, 2, 1) for z in zs(E)[k]]
+    def one(z):
+        sub = [e for e in E if not (z >> e[0] & 1 or z >> e[1] & 1)]
+        o = osg.run([os.path.join(HERE, "liveg"), "8", ",".join("%d-%d" % e for e in sub), "0", "0", "0", "16", "26"], secs, "13")
+        m = re.findall(r"N=(\d+) FOUND", o); return int(m[0]) if m else None
+    with ThreadPoolExecutor(8 if os.environ.get("PNP_BOX") else 1) as ex: got = dict(zip(allz, ex.map(one, allz)))
+    rt = {}
+    for z in allz:   # levels 4 -> 1, so supersets are known first
+        if got[z] is not None: rt[z] = got[z]
+        elif bin(z).count("1") < 4:
+            sup = [rt[w] for w in rt if w & z == z and w != z]
+            if sup: rt[z] = max(sup)
+    print("bounds: %d Zs, %d by liveg, %d from supersets" % (len(rt), sum(v is not None for v in got.values()), len(rt) - sum(v is not None for v in got.values())), file=sys.stderr)
+    return rt
+
+def lemma_at(lines, n):   # name of the lemma holding 1-based line n
+    for l in reversed(lines[:n]):
+        m = re.match(r"(?:lemma|theorem) (\w+)", l)
+        if m: return m.group(1)
+
+def isolate(src, keep):   # every kernel check of the tail outside `keep` (a regex on lemma names) becomes sorry
+    fl = src.split("\n"); t0 = next(i for i, l in enumerate(fl) if l.startswith("def P5 ")); cur = None
+    for i in range(t0, len(fl)):
+        m = re.match(r"(?:lemma|theorem) (\w+)", fl[i]); cur = m.group(1) if m else cur
+        if "decide +kernel" in fl[i] and cur and not re.match(keep, cur): fl[i] = fl[i].replace("by decide +kernel", "by sorry")
+    return "\n".join(fl)
+
+def box_compile(files, mem="16G", par=7, tmo="25m"):
+    """{path: (rc, peak_kb, error lines)} through rcompile.sh (the box); None when the box is down"""
+    r = subprocess.run([os.path.join(HERE, "rcompile.sh"), "-m", mem, "-p", str(par), "-t", tmo] + files, capture_output=True, text=True)
+    if r.returncode == 76: return None
+    out = {}
+    for f in files:
+        log = open(f + ".rlog").read() if os.path.exists(f + ".rlog") else ""
+        m = re.search(r"^%s rc=(\d+) peak_kb=(\d*)" % re.escape(os.path.basename(f)), r.stdout, re.M)
+        out[f] = (int(m.group(1)) if m else -1, int(m.group(2) or 0) if m else 0, [int(x) for x in re.findall(r"^\S+?:(\d+):\d+: error", log, re.M)])
+    return out
+
+HEAVY_KB = 7_500_000   # a check over this alone is cut into cubes (52298: Z=16 14.3 GB uncubed, 6.0 GB cubed)
+
+def fit(outp, mk, E, rt, gw, cube, rounds=6):
+    """box loop: one isolated file per costly single vertex + one for the rest; a failing single is lowered by one, a heavy
+    one (> HEAVY_KB or killed) is cubed; errors in the rest lower their Z. Ends with the full file compiled on the box."""
+    d = outp + ".fit"; os.makedirs(d, exist_ok=True)
+    for k in range(rounds):
+        hard = [z for z in zs(E)[1] if z in rt and rt[z] > max([rt[w] for w in rt if w & z == z and w != z] or [-1])]
+        src = mk(rt, gw, cube); files = {}
+        for z in hard:
+            files[os.path.join(d, "s%d.lean" % z)] = ("single", z)
+            open(os.path.join(d, "s%d.lean" % z), "w").write(isolate(src, r"(p_|g_|p0P|gP|pT|strong)%d(_\d+|Cover|All)?$" % z))
+        sing = "|".join(str(z) for z in hard) or "x"
+        open(os.path.join(d, "rest.lean"), "w").write(isolate(src, r"(?!(p_|g_|p0P|gP|pT|strong)(%s)(_\d+|Cover|All)?$)" % sing))
+        files[os.path.join(d, "rest.lean")] = ("rest", None)
+        res = box_compile(list(files))
+        if res is None: print("box unreachable", file=sys.stderr); return None, None, None
+        change = False
+        for f, (kind, z) in files.items():
+            rc, kb, errs = res[f]; lines = open(f).read().split("\n")
+            print("fit %d %s rc=%d %.1f GB errors=%d" % (k, os.path.basename(f), rc, kb / 1e6, len(errs)), file=sys.stderr, flush=True)
+            if kind == "single":
+                if errs: rt[z] -= 1; change = True
+                elif (rc != 0 or kb > HEAVY_KB) and z not in cube: cube.add(z); change = True
+                elif rc != 0: print("single %d fails even as cubes" % z, file=sys.stderr); return None, None, None
+            else:
+                bad = {int(m.group(2)) for n in errs for m in [re.match(r"(p|g)_(\d+)$", lemma_at(lines, n) or "")] if m}
+                if errs and not bad: print("rest: errors outside p_Z / g_Z: %s" % [lemma_at(lines, n) for n in errs[:5]], file=sys.stderr); return None, None, None
+                for z in bad: rt[z] -= 1; change = True
+                if rc != 0 and not errs: print("rest killed (rc=%d, %.1f GB)" % (rc, kb / 1e6), file=sys.stderr); return None, None, None
+        if not change: break
+    full = os.path.join(d, "full.lean"); src = mk(rt, gw, cube); open(full, "w").write(src)
+    if len(src.encode()) > 512 * 1024: print("over 512 KiB: %d bytes" % len(src.encode()), file=sys.stderr); return None, None, None
+    rc, kb, errs = box_compile([full], par=1)[full]
+    log = open(full + ".rlog").read(); t = re.search(r"Elapsed \(wall clock\) time \(h:mm:ss or m:ss\): (\S+)", log)
+    print("full: rc=%d %.1f GB %s errors=%d cube=%s" % (rc, kb / 1e6, t.group(1) if t else "?", len(errs), sorted(cube)), file=sys.stderr)
+    return (rt, gw, cube) if rc == 0 and not errs else (None, None, None)
+
 def main():
     a = sys.argv[1:]; inp, outp = a[0], a[1]
     clone = os.path.join(HERE, "..", "..", "pequalnp-proofs")
@@ -175,9 +256,14 @@ def main():
         r = open(a[a.index("--rt-from") + 1]).read()
         rt = {int(z): int(l) for z, l in re.findall(r"^lemma p_(\d+) : Imp \[\] \d+ (\d+) :=", r, re.M)}
         gw = {int(z) for z in re.findall(r"^lemma g_(\d+) : HasGrade 1 \(\d+,\d+\) := gradeWeak", r, re.M)}
-    else:
+    elif "--rt" in a:
         rt = json.loads(a[a.index("--rt") + 1]); rt = {int(k): v for k, v in rt.items()}; gw = set()
+    else:
+        rt, gw = bounds(E), set()
     cube = {int(x) for x in a[a.index("--cube") + 1].split(",")} if "--cube" in a else set()
+    if "--fit" in a:
+        rt, gw, cube = fit(outp, lambda rt, gw, cube: render(tpl, E, lit, sid, gates, rt, gw, blocks6(), cube), E, rt, gw, cube)
+        if rt is None: sys.exit(2)
     src = render(tpl, E, lit, sid, gates, rt, gw, blocks6(), cube)
     open(outp, "w", encoding="utf-8").write(src)
     print("wrote %s: %d bytes, %d restrictions" % (outp, len(src.encode()), len(rt)))
