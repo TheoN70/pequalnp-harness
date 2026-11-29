@@ -47,6 +47,10 @@ around; the harness repo is public (no secrets); `capmem` on every heavy command
 
 "On va préparer la prochaine vague avant de relancer les recherches." After a stall (disk full, dead collector, OOM), Master stays in beats-only mode and **nothing restarts without the owner's go**. Ready first: sparse auto worktrees; the disk ≥ 10 GB / RAM ≥ 4 GB guard; the stall alert (desktop notification, mobile push is off); box_auto on; calibrated two-lit race; no single-method "no circuit" verdict; after a disk-full event, a zero-byte scan and `git status` (a full disk empties files being written). The last checklist with owners and fixes is in `$PENP/work/waves/WAVES.md` (2026-11-28 20-22 entry).
 
+## Lanes off-wave (the owner, 2026-11-29)
+
+Lanes earn little off-wave (results.tsv: 27 Nov 216 released / 15 submitted, 28 Nov ~4280 / 35, 29 Nov morning 41 / 1). Off-wave they are closed: no desk/next for NORMAL_LANES (empty busy files held), no Sonnet or Fable spent. They reopen for a wave of a lane family seen on `board.hist`, or for one high-points unit the Orchestrator picks from the board with a plan (Master leases it by name). The board loop (covered families, no LLM), generator work and the box on demand go on. The 2026-11-26 rule "always a unit to prove" is lifted by the owner.
+
 ## After every wave (the owner, 2026-11-28)
 
 "A chaque vague on veut diagnostiquer ce qui s'est passé et comment faire mieux la prochaine fois et améliorer en conséquence."
