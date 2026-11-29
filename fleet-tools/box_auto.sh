@@ -30,7 +30,10 @@ fi
 [ -s "$L/box.scw" ] || exit 0
 read -r id zone < "$L/box.scw"; zone=${zone:-nl-ams-1}
 exec 9>"$L/box-auto.lock"; flock -n 9 || exit 0
-st=$(scw instance server get "$id" zone="$zone" -o json 2>/dev/null | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("state",""))')
+st=$(scw instance server get "$id" zone="$zone" -o json 2>/dev/null | python3 -I -c 'import json,sys
+try: print(json.load(sys.stdin).get("state",""))
+except Exception: pass')
+[ -n "$st" ] || { echo "$(date -u +%FT%TZ) box_auto: no state from scw (unreachable or not JSON): nothing done" >&2; exit 0; }
 prev=$(cat "$L/box-auto.state" 2>/dev/null); echo "$st" > "$L/box-auto.state"
 if [ "$st" = running ] && [ "$prev" != running ]; then   # Orchestrator 2026-11-29: a hand start at 05:47 was stopped at 05:48 (last SEEN was yesterday's)
   grep -qE " START " <(tail -1 "$L/box-auto.log" 2>/dev/null) || { echo "$(date -u +%FT%TZ) SEEN running (started by hand): stop not before 60 min idle" >> "$L/box-auto.log"; exit 0; }; fi
@@ -52,6 +55,7 @@ if [ "$st" = stopped ] || [ "$st" = stopped_in_place ]; then
 elif [ "$st" = running ]; then
   [ -z "${BOX_DEMO:-}" ] && pgrep -f "[r]run.sh|[r]compile.sh" >/dev/null && exit 0
   last=$(grep -E " (rrun|rcompile) " "$L/remote-hours.log" 2>/dev/null | grep -v " true$" | tail -1 | cut -d' ' -f1)
+  grep -E " (START|SEEN|STOP) " "$L/box-auto.log" 2>/dev/null | tail -1 | grep -q " STOP " && { echo "$(date -u +%FT%TZ) SEEN running after our STOP (started by hand): stop not before 60 min idle" >> "$L/box-auto.log"; exit 0; }   # Master 2026-11-29
   started=$(grep -E " (START|SEEN) " "$L/box-auto.log" 2>/dev/null | tail -1 | cut -d' ' -f1)
   [ -z "$started" ] && { echo "$(date -u +%FT%TZ) SEEN running (started by hand): stop not before 60 min idle" >> "$L/box-auto.log"; exit 0; }
   [ -n "$last" ] && [ "$(ago "$last")" -lt 3600 ] && exit 0
