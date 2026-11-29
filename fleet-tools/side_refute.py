@@ -10,6 +10,12 @@ import json, os, re, subprocess, sys
 HERE = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, HERE)
 import circuit2lean as c2l
 
+def drop_zeros(n, T, keep=16):   # rep_lower_gen holds <= 16 zero-points; any subset is sound, Lean judges whether the search
+    # still succeeds (Orchestrator 2026-11-29: 5 units had 17-18). Drop the least constraining: fewest one-points in row + column
+    Z = [p for p in range(n * n) if not T >> p & 1]
+    ones = lambda p: sum(T >> (n * (p // n) + v) & 1 for v in range(n)) + sum(T >> (n * u + p % n) & 1 for u in range(n))
+    return sorted(sorted(Z, key=lambda p: (ones(p), -p))[:max(0, len(Z) - keep)])
+
 def side_text(st, ident):
     pos = st.strip()
     if pos.startswith("¬"): pos = pos[1:].strip()
@@ -17,8 +23,10 @@ def side_text(st, ident):
     if not sd or int(sd[4]) != int(sd[5]) or int(sd[7]) != int(sd[5]) or int(sd[2]) != 2 * int(sd[4]): return None
     n, T, k = int(sd[4]), int(sd[6]), int(sd[3])
     if n != 5: return None   # rep_lower_gen: 5x5 / 4x5 / 3x5 masks only; the side shape is square
-    r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "rep_lower_gen.py"), "--raw", "5", "5", str(T), str(k), ident],
-                       capture_output=True, text=True)
+    if sd[1] != "Monotone2": return None   # FanInTwo allows NOT gates: a monotone lower bound says nothing (61922: Lean refused)
+    drop = drop_zeros(n, T)
+    r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "rep_lower_gen.py"), "--raw", "5", "5", str(T), str(k), ident]
+                       + (["--drop-zero", ",".join(map(str, drop))] if drop else []), capture_output=True, text=True)
     if r.returncode or not r.stdout: return None
     head, end = "theorem PEqualNP.Outside.%s :" % ident, "end PEqualNP.Outside.%s\n" % ident
     assert r.stdout.count(head) == 1 and r.stdout.count(end) == 1
