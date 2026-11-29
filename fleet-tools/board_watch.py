@@ -27,7 +27,7 @@ FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from
     ("three-out", r"^(On five input bits, three|Three) ordered outputs"),
     ("side-prog", r"^Side-five table \d+: no program of at most 6 union and intersection gates"),   # side_prog_gen: k = 6 only
     ("side-table", r"^Side-(five|six) table \d+: an AND/OR circuit of at most \d+ gates"),   # 2026-11-29 wave: prove side
-    ("side-table-no", r"^Side-(five|six) table \d+: no AND/OR circuit of at most \d+ gates"),   # refute_side: a circuit = false, twin proof (exit 4)
+    ("side-table-no", r"^Side-(five|six) table \d+: no AND/OR circuit of at most \d+ gates"),   # a circuit = false (exit 4, the "an" twin is leased); none at k on 5x5 = proved by side_refute
 ]
 
 def family(title):

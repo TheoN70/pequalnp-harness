@@ -145,7 +145,7 @@ auto() { # $1 = lane, $2 = id
     if [ $rc = 0 ]; then [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ] && rm -f "$o/busy-$l"; lg "AUTO-SUBMITTED $l $i"; exit; fi
     lg "AUTO-FAIL $l $i rc=$rc (log leases/auto-$i.log)"
     # rc 4 (false at the bound): its Lean negation when a generator covers it, beside the release (not delaying it)
-    # rc 4 with a compiled twin already written by autosolve (Side "no" units: refute_side.py): REFUTED-LEAN, no refutable.sh over it
+    # rc 4 with "REFUTED-LEAN" in the auto log (a compiled refutation already written): log it, no refutable.sh over it
     [ $rc = 4 ] && grep -q "^REFUTED-LEAN" "$o/auto-$i.log" && lg "REFUTED-LEAN $l $i (twin proof compiled: backup-proofs/refutes/$i.lean)"
     [ $rc = 4 ] && ! grep -qE "^REFUTED-LEAN|its .an. twin" "$o/auto-$i.log" && {   # a false Side "no" unit: no file (its proof would be of a false statement) r=$o/../backup-proofs/refutes; mkdir -p "$r" && "$o/../../fleet-tools/refutable.sh" "$o/$i.json" "$r/$i.lean" &&
       lg "REFUTABLE $l $i (negation in backup-proofs/refutes/$i.lean, not compiled)"; } &
