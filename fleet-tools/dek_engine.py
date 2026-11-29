@@ -313,10 +313,11 @@ class Root:
                       lambda h, xs: self.pairsC(H, h, E.fs(xs))): return True
             return ph == 1 and E.mv(look, l, m, g, k, t, z, v, y)
         return E.tst(t > 0, l, sub(k + 1, t), v, inner)
-    def chk(self, Q, Z, K, t, H, ph, runner_wrap=None):
+    def chk(self, Q, Z, K, t, H, ph, runner_wrap=None, glob=False):
+        """BinarySearch.chk (budget 16 + (K - t - L)); glob=True: the global chk of okS / the floor (budget 16 + (K - L))"""
         D, E = self.D, self.E
         l, m = D["lz"](Z), D["mz"](Z); P = [D["mz"](e[0]) for e in Q]
-        g = pL([16] * len(Q)); B = pL([16 + sub(sub(K, t), e[1]) for e in Q]); p = 0   # E = []: pwr = 0
+        g = pL([16] * len(Q)); B = pL([16 + (sub(K, e[1]) if glob else sub(sub(K, t), e[1])) for e in Q]); p = 0   # E = []: pwr = 0
         v = avl(P, m, D["raw"])
         def startv(r):
             if not (p == 0 or any(w.s == p for w in r)): return False
