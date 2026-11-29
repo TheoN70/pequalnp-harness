@@ -16,6 +16,7 @@ the truth table alone (checked bit for bit against 46290 and 46236): coordinates
 (X part, spacer after each t) then by f (Y part). rt = lower bounds for f with the inputs of Z fixed to 0 (|Z| <= 3,
 restriction not constant), checked in the kernel by okE; default L = AND/OR size of the restriction - |Z| - 1 (the rule
 of the two merged files, which sometimes use one less on |Z| = 3: lower an entry with --rt when its okE check fails).
+M = 9-10 (Table 2, table2_tail): 43480's engine with its roots and size constants regenerated for M.
 M (the AND/OR size, from `live` mode 0) picks the template: L_meta_46290 (M = 12, #51796) or L_meta_43480 (M = 11,
 #51005), both by David Li, read from upstream/main of the clone (default $PENP/pequalnp-proofs).
 """
@@ -136,6 +137,33 @@ def value_tail(src, sid, T, M, ng, stmt):
     return src[:j] + ("open PEqualNP.Outside.%s_aux PEqualNP.CircuitLowerBounds PEqualNP.MetaComplexity in\n"
                       "theorem PEqualNP.Outside.%s :\n  %s :=\n  ⟨upperV, lowerV⟩\n" % (sid, sid, stmt))
 
+def table2_tail(src, M, ng):
+    """Table 2 at AND/OR size M != 11 on template 43480 (M = 11): the roots chk [] rt 0 (M-1) t FF 1 for 1 <= t < M,
+    okE (0, M-1), and the theorem's size constants follow M (Orchestrator 2026-11-29: the 20:50 wave had 114 units at M = 9-10)"""
+    pre = "set_option maxRecDepth 100000 in\nset_option maxHeartbeats 0 in\n"
+    a = src.index(pre + "theorem root_1 :")
+    end = "lemma iroot_m1 : Imp [] 0 10 := imp_okE (Or.inl rfl) root_m1_ok ir\n"
+    b = src.index(end) + len(end)
+    roots = "".join(pre + "theorem root_%d : chk [] rt 0 %d %d FF 1 = false := by decide +kernel\n" % (t, M - 1, t) for t in range(1, M))
+    roots += pre + "theorem root_m1_ok : okE [] rt (0, %d) = true := by decide +kernel\n" % (M - 1)
+    roots += "lemma iroot_m1 : Imp [] 0 %d := imp_okE (Or.inl rfl) root_m1_ok ir\n" % (M - 1)
+    src = src[:a] + roots + src[b:]
+    src, n3 = re.subn(r"^  rcases hg with rfl(?: \| rfl)* <;> simp$", "  rcases hg with " + " | ".join(["rfl"] * ng) + " <;> simp", src, flags=re.M)
+    assert n3 == 1
+    j = src.index("open PEqualNP.Outside.")
+    head, th = src[:j], src[j:]
+    head = head.replace("⟨onWit, 16⟩", "⟨onWit, %d⟩" % (6 + ng - 1))
+    reps = [("have hge : 11 ≤ gs.length", "have hge : %d ≤ gs.length" % M), ("gs.length < 10", "gs.length < %d" % (M - 1)),
+            ("gs.length = 10", "gs.length = %d" % (M - 1)), ("(L := 11)", "(L := %d)" % M), ("t < 11", "t < %d" % M),
+            ("⟨onWit, 16⟩", "⟨onWit, %d⟩" % (6 + ng - 1)), ("size = 11", "size = %d" % ng)]
+    for o, n in reps:
+        assert o in th, o
+        th = th.replace(o, n)
+    k = th.index("          interval_cases t\n") + len("          interval_cases t\n")
+    e = th.index("    refine ⟨⟨onWit")
+    th = th[:k] + "".join("          · exact one root_%d\n" % t for t in range(1, M)) + th[e:]
+    return head + th
+
 def main():
     leasep, outp = sys.argv[1:3]
     clone = sys.argv[sys.argv.index("--clone") + 1] if "--clone" in sys.argv else os.path.join(HERE, "..", "..", "pequalnp-proofs")
@@ -159,14 +187,17 @@ def main():
         M, gates = live(T, hi=13)   # templates cover M = 11-13: none <= 13 -> exit 3 at once (was up to 16, ~7.5 min per M >= 14 unit)
     if "--witness" in sys.argv:
         gates = [tuple(g) for g in json.load(open(sys.argv[sys.argv.index("--witness") + 1]))]; M = len(gates)
-    if value: M_tpl = 11   # value: one engine for every M, roots regenerated below
-    elif M == 13: os.execv(sys.executable, [sys.executable, "-I", os.path.join(HERE, "sol13_gen.py")] + sys.argv[1:])   # willakone's 49521 engine
+    M_tpl = 11   # value: one engine for every M, roots regenerated below
+    if not value and M == 13: os.execv(sys.executable, [sys.executable, "-I", os.path.join(HERE, "sol13_gen.py")] + sys.argv[1:])   # willakone's 49521 engine
     if M == 14 and gates is None: print("live hi=13 none: AND/OR size M >= 14; templates exist for M = 11-13 only", file=sys.stderr); sys.exit(3)
-    if not value and M not in TEMPLATES: print("AND/OR size M = %s; templates exist for M = %s only" % (M, sorted(TEMPLATES)), file=sys.stderr); sys.exit(3)
-    tid, pr = TEMPLATES[M_tpl if value else M]
+    T2MIN = int(os.environ.get("TABLE2_SOL_MIN", "9"))   # Table 2 below M = 11: 43480's engine, roots and constants regenerated (table2_tail)
+    if not value and M is not None and T2MIN <= M <= 10: M_tpl = 11
+    elif not value and M not in TEMPLATES: print("AND/OR size M = %s; templates exist for M = %d-13 only" % (M, T2MIN), file=sys.stderr); sys.exit(3)
+    else: M_tpl = M_tpl if value else M
+    tid, pr = TEMPLATES[M_tpl]
     I = instance(T)
     Zs = [Z for Z in range(1, 64) if bin(Z).count("1") <= 3 and restr(T, Z) not in (0, 2 ** 64 - 1)]
-    rt = {Z: live(restr(T, Z))[0] - bin(Z).count("1") - 1 - (bin(Z).count("1") >= 2) for Z in Zs}   # one less from |Z| = 2: one compile instead of 3-4
+    rt = {Z: max(0, live(restr(T, Z))[0] - bin(Z).count("1") - 1 - (bin(Z).count("1") >= 2)) for Z in Zs}   # one less from |Z| = 2: one compile instead of 3-4
     if "--rt" in sys.argv:
         for e in sys.argv[sys.argv.index("--rt") + 1].split(","):
             if e: z, l = e.split(":"); rt[int(z)] = int(l)
@@ -190,6 +221,7 @@ def main():
     sub(r"^def EF : ℕ := .*$", "def EF : ℕ := " + " ||| ".join(mono(m, lambda i: "rawP0.getD %d 0" % i).replace("&&", "&&&") for m in I["mins"]))
     sub(r"^def onWit : List Gate := .*$", "def onWit : List Gate := [%s]" % ", ".join("⟨.%s, [%d, %d]⟩" % g for g in gates))
     if value: src = value_tail(src, sid, T, M, len(gates), str(M).join(gap["template"].split("@@VALUE@@")))
+    elif M != M_tpl: src = table2_tail(src, M, len(gates))
     if "--diag" in sys.argv:   # one kernel check per rt entry, so a failing one is named by its line (sol_fit.py)
         prev = {3: "[]", 2: "rt3", 1: "rt3 ++ rt2"}
         for k in (3, 2, 1):

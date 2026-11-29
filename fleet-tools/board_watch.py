@@ -8,9 +8,11 @@ busy-* file. --soon also lists not-offerable ones whose frees_at is within 10 mi
 Master (owner OK 2026-11-28: desk/board at most once a minute): every 60 s curl | board_watch, then
 `grab.sh --unit <id> auto<k>` onto free auto slots, at most 10 a minute.
 Titles are the desk's (statements are not on the board); autosolve still checks the statement and exits 3 when its
-shape is not covered. Table 2 is listed although its title does not show M: autosolve covers M = 11-13 and exits 3 at once otherwise.
+shape is not covered. Table 2 (title carries the table): offered only when its AND/OR size M is in 9..13 (sol_gen: 9-10 on 43480's
+engine with regenerated roots, 11-12 David Li's templates, 13 sol13_gen), M measured once per table by `live` mode 0 (hi 13, 4 s
+cap: no answer = big) into master/leases/table2_m.tsv (`<table> <M|big> <utc>`), at most TABLE2_MEASURE_S (30) s of new tables per run.
 """
-import datetime, glob, json, os, re, sys, time
+import datetime, glob, json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 LEASES = os.path.join(HERE, "..", "master", "leases")
@@ -23,7 +25,7 @@ FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from
     ("rep-table", r"^Table \d+a, \d+ by \d+, mask \d+: represented by an AND/OR circuit"),
     ("onenot-pos", r"^At fan-in two, one NOT gate saves nothing on edges"),
     ("edge-upper", r"^An AND/OR(/NOT)? circuit of fan-in at most two with at most \d+ gates computes the edge function"),
-    ("table2", r"^Table 2: for the monotone six-input f"),   # sol_gen / sol13_gen: M = 11-13 only, else autosolve exits 3 at once
+    ("table2", r"^Table 2: for the monotone six-input f"),   # sol_gen / sol13_gen: M = 9-13 (table2_m.tsv), else never offered
     ("three-out", r"^(On five input bits, three|Three) ordered outputs"),
     ("side-prog", r"^Side-five table \d+: no program of at most 6 union and intersection gates"),   # side_prog_gen: k = 6 only
     ("side-table", r"^Side-(five|six) table \d+: an AND/OR circuit of at most \d+ gates"),   # 2026-11-29 wave: prove side
@@ -61,12 +63,42 @@ def value6_ok():   # tables whose file value6_gen.py writes (value6_cache.py, le
     except OSError: return set()
     return {t for t, (v, k) in last.items() if v == "ok" or (v == "sol" and k.isdigit() and int(k) <= 12)}   # sol M = 12: roots in 8 parts, ~11 GB   # ok: value6_gen (k <= 8); sol: sol_gen --value (monotone, k = M <= 12)
 
-def pick(board, skip, soon=False, now=None, vok=None):
+T2_TSV = os.path.join(LEASES, "table2_m.tsv")
+def t2_table(title):
+    m = re.search(r"table (\d+) \* 2\^32 \+ (\d+)", title or "")
+    return str(int(m.group(1)) * 2 ** 32 + int(m.group(2))) if m else None
+
+def table2_ok(board, lo=None, hi=13):
+    """tables of offerable Table 2 titles whose AND/OR size M is in lo..hi; new tables measured by live (cached)"""
+    lo = lo or int(os.environ.get("TABLE2_SOL_MIN", "9")); last = {}
+    try:
+        for l in open(T2_TSV):
+            t = l.split()
+            if len(t) >= 2: last[t[0]] = t[1]
+    except OSError: pass
+    gs = sorted((g for g in board.get("gaps") or [] if family(g.get("title")) == "table2"), key=lambda g: g.get("offerable") is not True)   # offerable first
+    todo = [t for g in gs for t in [t2_table(g["title"])] if t and t not in last]
+    t0 = time.time(); budget = float(os.environ.get("TABLE2_MEASURE_S", "30"))
+    for t in dict.fromkeys(todo):
+        if time.time() - t0 > budget: break
+        try:
+            o = subprocess.run(["nice", os.path.join(HERE, "live"), "%016x" % int(t), "0x3f", "0", "0", "0", "13", "26"],
+                               capture_output=True, text=True, timeout=4).stdout
+        except (subprocess.TimeoutExpired, OSError): o = ""
+        m = re.search(r"N=(\d+) FOUND", o); last[t] = m.group(1) if m else "big"
+        try:
+            with open(T2_TSV, "a") as f: f.write("%s %s %s\n" % (t, last[t], time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
+        except OSError: pass
+    return {t for t, v in last.items() if v.isdigit() and lo <= int(v) <= hi}
+
+def pick(board, skip, soon=False, now=None, vok=None, t2ok=None):
     now = now or time.time(); out = []; vok = value6_ok() if vok is None else vok
+    t2ok = table2_ok(board) if t2ok is None else t2ok
     for g in board.get("gaps") or []:
         f = family(g.get("title")); gid = g.get("id", "")
         if not f or gid in skip or not re.fullmatch(r"L-[a-z]+-\d+", gid): continue
         if f == "value6" and re.search(r"table (\d+)", g["title"])[1] not in vok: continue
+        if f == "table2" and t2_table(g["title"]) not in t2ok: continue
         if g.get("offerable") is True: tag = f
         elif soon and epoch(g.get("frees_at")) is not None and 0 <= epoch(g.get("frees_at")) - now <= 600: tag = f + " soon"
         else: continue
@@ -84,10 +116,11 @@ def demo():
         {"id": "L-meta-8", "title": "The six-input function with table 12885295103 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 105, "offerable": True},
         {"id": "L-meta-9", "title": "The six-input function with table 16755827685242472576 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 134, "offerable": True},
         {"id": "L-meta-7", "title": "Table 2: for the monotone six-input f with table 1 * 2^32 + 3: each AND/OR/NOT circuit ...", "points": 80, "offerable": True}]}
-    r = pick(b, {"L-meta-5"}, soon=True, now=1000, vok={"12885295103"})   # 77161's table (k >= 9) not in the cache: never offered
+    r = pick(b, {"L-meta-5"}, soon=True, now=1000, vok={"12885295103"}, t2ok={str(2 ** 32 + 3)})   # 77161's table (k >= 9) not in the cache: never offered
     assert [x[1] for x in r] == ["L-meta-8", "L-meta-7", "L-meta-2", "L-meta-1", "L-meta-4"], r
     assert r[4][2] == "onenot-pos soon" and r[1][2] == "table2" and r[0][2] == "value6"
-    assert "L-meta-9" not in [x[1] for x in pick(b, set(), vok=set())] and "L-meta-8" not in [x[1] for x in pick(b, set(), vok=set())]
+    assert "L-meta-9" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set())] and "L-meta-8" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set())]
+    assert "L-meta-7" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set())]   # Table 2 with M unmeasured or out of 9..13: never offered
     print("board_watch demo ok")
 
 if __name__ == "__main__":
