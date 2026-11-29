@@ -399,6 +399,9 @@ beat
 next_beat=$(( $(date +%s) + 300 ))
 while true; do
   now=$(date +%s)
+  # box probe once a minute, in the background (Orchestrator 2026-11-29: with auto slots board-only nothing called box_up,
+  # box.up went stale 06:03-10:12 and auto8..20 sat idle); rrun.sh writes box.down after 2 failed probes
+  [ -n "$(find "$OUT/box.probe" -mmin -1 2>/dev/null)" ] || { touch "$OUT/box.probe"; box_up >/dev/null 2>&1 & }
   r=$(curl -sS --max-time 15 -w '\n%{http_code}' "$DESK/stats" 2>/dev/null); code=${r##*$'\n'}; r=$(printf '%s' "${r%$'\n'*}" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["offerable_now_ordinary"], d["offerable_now"]-d["offerable_now_ordinary"])' 2>/dev/null)
   set -- $r; n=${1:-0}; h=${2:-0}
   # normal lanes: one per session working on normal steps (normal = session Normal, normal2 = the next one)
