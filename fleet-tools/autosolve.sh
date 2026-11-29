@@ -22,6 +22,8 @@ lease=${1:?usage: autosolve.sh <lease.json> [worktree] [--dry]}; wt=${2:-}; dry=
 [ "$wt" = --dry ] && { wt=; dry=--dry; }
 lease=$(readlink -f "$lease")   # absolute: rrun.sh runs it from the same path on the box
 export PNP_MODEL=${PNP_MODEL:-claude-sonnet-5-5}
+fr=$(df -BG --output=avail / | tail -1 | tr -dc 0-9); [ "$fr" -ge "${DISK_MIN_G:-10}" ] || { echo "$(date -u +%FT%TZ) DISK-LOW ${fr}G free: autosolve refused" >> "$PENP/master/leases/disk-low.log"; echo "only ${fr} GB free on /: refused (DISK_MIN_G)" >&2; exit 75; }
+ma=$(awk '/^MemAvailable/{print int($2/1048576)}' /proc/meminfo); [ "$ma" -ge "${RAM_MIN_G:-4}" ] || { echo "$(date -u +%FT%TZ) RAM-LOW ${ma}G available: autosolve refused" >> "$PENP/master/leases/disk-low.log"; echo "only ${ma} GB RAM available: refused (RAM_MIN_G)" >&2; exit 75; }
 export SLOTS_RANGE=${SLOTS_RANGE:-0-13}   # Orchestrator 2026-11-27: all 14 cores while no Research runs (0-7 when one holds 8-13)
 if [ -n "$wt" ]; then exec 7>"$wt.lock"; flock -w 1800 7 || { echo "worktree busy for 30 min" >&2; exit 2; }
 else
@@ -30,12 +32,13 @@ else
   [ -n "$wt" ] || { echo "all autosolve worktrees busy" >&2; exit 2; }
 fi
 if [ ! -d "$wt" ]; then
-  git -C "$PENP/pequalnp-proofs" worktree add -q --detach "$wt" upstream/main || { echo "worktree add $wt failed" >&2; exit 1; }
+  git -C "$PENP/pequalnp-proofs" worktree add -q --no-checkout --detach "$wt" upstream/main || { echo "worktree add $wt failed" >&2; exit 1; }
   mkdir -p "$wt/lean/.lake"; ln -s "$PENP/pequalnp-proofs/lean/.lake/packages" "$wt/lean/.lake/packages"
 fi
 flock "$PENP/pequalnp-fetch.lock" git -C "$wt" fetch -q upstream   # parallel runs share the refs: one fetch at a time
 git -C "$wt" checkout -q -f --detach upstream/main || { echo "checkout in $wt failed" >&2; exit 1; }
 git -C "$wt" clean -fdq lean/PEqualNP/Outside   # skeletons left by an earlier failed unit
+python3 -I "$T/sparse_wt.py" "$wt" "$lease" || { echo "sparse checkout of $wt failed" >&2; exit 1; }   # owner 2026-11-29: no Outside/ (3.8 GB) but the unit and its imports
 read -r id file mod < <(python3 -I -c 'import json,sys; g=json.load(open(sys.argv[1]))["gap"]; print(g["id"], g["file"], g["module"])' "$lease") || { echo "lease JSON unreadable: $lease" >&2; exit 3; }
 out=$(python3 -I "$T/take_lease.py" "$lease" "$wt" 2>&1) || { echo "take_lease failed in $wt: $out" >&2; exit 1; }
 case $out in *"ALREADY EXISTED"*) [ -z "$dry" ] && { echo "$id is already on main" >&2; exit 5; } ;; esac
@@ -81,7 +84,9 @@ elif grep -qE '"title": "(On five input bits, three|Three) ordered outputs' "$le
   [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc
 else
 # signed two-lit at k >= 14: circsat needs ~4 min (L-meta-58881, 59070 found by lanes at 15), 600 s by default
+as_s=120; grep -qE 'FanInTwo C ∧ C\.size ≤ 1[23] ∧ ∀ i j' "$lease" && as_s=300   # signed two-lit k 12-13 (Harness4, 2026-11-29)
 as_s=120; grep -qE 'FanInTwo C ∧ C\.size ≤ (1[4-9]|[2-9][0-9]) ∧ ∀ i j' "$lease" && as_s=600
+grep -q "FanInTwo C ∧ C\.size ≤ [0-9]* ∧ ∀ i j" "$lease" && c2=$("$T/slots" 2 2>/dev/null) && core=$c2   # box off: the race runs natural + reversed, one core each (box: 4 orders there)
 CAPMEM_WAIT_S=${CAPMEM_WAIT_S:-20} heavy ${AUTOSOLVE_MEM:-2G} "${AUTOSOLVE_S:-$as_s}s" "$lease" "$wt/.pnp/$id.circuit.json" "$T/sat-venv/bin/python" -I "$T/autosolve.py" "$lease" "$wt/.pnp/$id.circuit.json"
 rc=$?; [ $rc = 3 ] && exit 3; [ $rc = 2 ] && exit 4; [ $rc = 8 ] && exit 8; [ $rc = 0 ] || exit 2   # 8: none by one method (liverep / livetl)
 python3 -I "$T/circuit2lean.py" "$lease" "$wt/.pnp/$id.circuit.json" -o "$wt/$file" || exit 1
