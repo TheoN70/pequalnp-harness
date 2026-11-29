@@ -80,6 +80,11 @@ elif [ "${ONENOT_SOL:-1}" = 1 ] && grep -qE '"title": "(At fan-in two, one NOT g
   timeout "${ONENOT_S:-$ot}" env SOL_NO_LOCAL15=1 CAPMEM_RESERVE_G=${SOL_RESERVE_G:-2} "$T/capmem" -m $om -t $ct python3 -I "$T/onenot_sol_gen.py" "$lease" "$wt/$file"; rc=$?
   echo "onenot_sol_gen rc=$rc (75 onenot.lock wait or capmem no room, 124 timeout, 3 other M / floor over 8G, 2 not proved or killed)" >&2
   [ $rc = 75 ] && { echo "another one-NOT run holds onenot.lock" >&2; exit 6; }   # busy: grab.sh releases an auto slot at once (no handoff)
+  # M = 15 that the 36030 shape cannot fit (baseFloor over 8G): 53126's engine at ONENOT_M=15 with the box fit (Harness2 2026-11-29:
+  # 33565 compiled 478 KB, 10.7 GB, 7 min on the box, vertex 4 cubed); box only, ONENOT15_FIT=0 to stop
+  if [ $rc = 3 ] && [ -n "${PNP_BOX:-}" ] && [ "${ONENOT15_FIT:-1}" = 1 ] && case $tri in *"lsg 15 True, 14 False"*) true;; *) false;; esac; then
+    timeout "${ONENOT15_FIT_S:-6000}" env ONENOT_M=15 python3 -I "$T/onenot16_gen.py" "$lease" "$wt/$file" --fit; rc=$?
+    echo "onenot16_gen M=15 fit rc=$rc" >&2; [ $rc = 0 ] || exit 2; fi
   [ $rc = 124 ] && exit 2; [ $rc = 3 ] && cs8; [ $rc = 0 ] || [ $rc = 3 ] || exit 2   # 3 with a liveg witness <= 14: try CoreSearch; none: cs8 exits 3
   fi
 elif grep -qE '"title": "(On five input bits, three|Three) ordered outputs' "$lease"; then   # Normal5's template (L-meta-49912): exit 4 = unit false
@@ -100,6 +105,7 @@ pin() { if [ -n "$core" ]; then taskset -c "$core" "$@"; else "$@"; fi; }
 # a Sol-sized file (> 100 KB, ~4-6 GB to check) takes master/heavy.lock like the generators' compiles, so two never overlap
 # (Claude Desktop OOM-killed at 11:37 on 2026-11-28 with several unlocked 6G checks running)
 chk_m=6G; [ "$(stat -c %s "$wt/$file" 2>/dev/null || echo 0)" -gt 307200 ] && chk_m=8G   # M = 15 one-NOT files (~350 KB) peak at 6.74 GB
+[ "$(stat -c %s "$wt/$file" 2>/dev/null || echo 0)" -gt 430080 ] && chk_m=12G   # 53126-engine M = 15 files (33565: 478 KB, 10.7 GB on the box), under heavy.lock alone
 # 100-300 KB (Table 2 Sol, ~4.3 GB): two checks at once, heavy.c1 / heavy.c2 (6G each in the 20G slice; Orchestrator 2026-11-28:
 # ~12 Table 2 units queued on heavy.lock); > 300 KB (one-NOT M = 15, 8G): heavy.lock alone, as before
 sz=$(stat -c %s "$wt/$file" 2>/dev/null || echo 0); hl=$PENP/master/heavy.lock
