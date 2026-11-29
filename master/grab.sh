@@ -58,7 +58,19 @@ recent_oot() { # <verdicts.txt> <id>: 0 when its verdict is out_of_time, stamped
   # Master hand-released 5 re-offers a lane had released out_of_time that day); unstamped (older) verdicts: 1, today's behaviour
   local t; t=$(awk -v i="$2" '$1==i && $2=="out_of_time" {for (k=3;k<=NF;k++) if ($k ~ /^@[0-9]+$/) print substr($k,2)}' "$1" 2>/dev/null | tail -1)
   [ -n "$t" ] && [ $(( $(date +%s) - t )) -lt 86400 ]; }
-export -f keep_unit two_lit hold_move recent_oot
+lean_refute() { # <leases dir> <id>: 0 when refutable.sh writes its negation and it compiles on the box (no error, <= 10 min, 14G)
+  local t=${REFUTE_TOOLS:-$1/../../fleet-tools} r=$1/../backup-proofs/refutes/$2.lean; mkdir -p "$(dirname "$r")"
+  "$t/refutable.sh" "$1/$2.json" "$r" >/dev/null 2>&1 || return 1
+  timeout 900 "$t/rcompile.sh" -m 14G -p 1 -t 10m "$r" 2>/dev/null | grep -qE " rc=0 .*errors=0$"; }
+export -f keep_unit two_lit hold_move recent_oot lean_refute
+if [ "${1:-}" = --refute-demo ]; then   # self-check of lean_refute with fake tools
+  d=$(mktemp -d); mkdir -p "$d/leases" "$d/tools"; echo "{}" > "$d/leases/U-1.json"; echo "{}" > "$d/leases/U-2.json"
+  printf '#!/bin/sh\ncase $1 in *U-2*) exit 1;; esac; echo x > "$2"\n' > "$d/tools/refutable.sh"
+  printf '#!/bin/sh\nfor f; do :; done; echo "$(basename $f) rc=${FAKE_RC:-0} peak_kb=1 errors=0"\n' > "$d/tools/rcompile.sh"; chmod +x "$d"/tools/*
+  ok=1; REFUTE_TOOLS=$d/tools lean_refute "$d/leases" U-1 || ok=0; REFUTE_TOOLS=$d/tools lean_refute "$d/leases" U-2 && ok=0
+  FAKE_RC=137 REFUTE_TOOLS=$d/tools lean_refute "$d/leases" U-1 && ok=0
+  rm -rf "$d"; [ $ok = 1 ] && { echo "refute demo ok"; exit 0; }; echo "refute demo FAILED"; exit 1
+fi
 if [ "${1:-}" = --oot-demo ]; then   # self-check of recent_oot
   v=$(mktemp); now=$(date +%s); printf 'L-a out_of_time @%s\nL-b out_of_time @%s\nL-c out_of_time\nL-d other @%s\nL-e missing_lemma L-x\n' $((now-3600)) $((now-90000)) $now > "$v"
   recent_oot "$v" L-a && ! recent_oot "$v" L-b && ! recent_oot "$v" L-c && ! recent_oot "$v" L-d && ! recent_oot "$v" L-e && ! recent_oot "$v" L-z \
@@ -120,15 +132,19 @@ auto() { # $1 = lane, $2 = id
       AUTOSOLVE_S=600 "$o/../../fleet-tools/autosolve.sh" "$o/$i.json" >> "$o/auto-$i.log" 2>&1; rc=$?; fi
     if [ $rc = 0 ]; then [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ] && rm -f "$o/busy-$l"; lg "AUTO-SUBMITTED $l $i"; exit; fi
     lg "AUTO-FAIL $l $i rc=$rc (log leases/auto-$i.log)"
-    # rc 4 (false at the bound) or 8 (none by one method): its Lean negation when a generator covers it, beside the release
-    # (not delaying it); rc 8 too since rep46_lower_gen (4x6, Orchestrator 2026-11-29): the compiled negation is the second method
-    { [ $rc = 4 ] || [ $rc = 8 ]; } && { r=$o/../backup-proofs/refutes; mkdir -p "$r" && "$o/../../fleet-tools/refutable.sh" "$o/$i.json" "$r/$i.lean" &&
+    # rc 4 (false at the bound): its Lean negation when a generator covers it, beside the release (not delaying it)
+    [ $rc = 4 ] && { r=$o/../backup-proofs/refutes; mkdir -p "$r" && "$o/../../fleet-tools/refutable.sh" "$o/$i.json" "$r/$i.lean" &&
       lg "REFUTABLE $l $i (negation in backup-proofs/refutes/$i.lean, not compiled)"; } &
     read -r lease lvl < <(python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); print(d[\"lease\"][\"id\"], ((d[\"lease\"].get(\"terms\") or {}).get(\"level\") or d[\"gap\"].get(\"level\") or \"-\"))" "$o/$i.json")
     # rc 8 (liverep / livetl none, one method): released out_of_time on any lane or auto slot, no lane time, no verdict (Master 2026-11-28:
     # 53452, 54124, 53496 released by hand); a second method is needed only before a false verdict / refutation
     if [ $rc = 8 ] && [ "$mode" != keep ] && [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ]; then   # rc 8: liverep / livetl none, one method
       tool=$(grep -oE "UNSAT .live[a-z]*" "$o/auto-$i.log" | head -1 | cut -c8-)
+      # second method (Orchestrator 2026-11-29): the Lean negation compiled on the box (refutable.sh + rcompile, ~2 min) = statement_seems_false
+      if lean_refute "$o" "$i"; then
+        [[ "$lease" =~ ^[0-9a-f-]{36}$ ]] && curl -sS --max-time 20 -X POST "$desk/release?lease=$lease&reason=statement_seems_false" >/dev/null 2>&1
+        rm -f "$o/busy-$l"; lg "REFUTED-LEAN $l $i (${tool:-?} none at k + backup-proofs/refutes/$i.lean compiled on the box)"
+        lg "AUTO-RELEASED $l $i statement_seems_false (${tool:-?} none at k + Lean negation compiled; level $lvl, rc=8)"; exit; fi
       [[ "$lease" =~ ^[0-9a-f-]{36}$ ]] && curl -sS --max-time 20 -X POST "$desk/release?lease=$lease&reason=out_of_time" >/dev/null 2>&1
       rm -f "$o/busy-$l"; lg "AUTO-RELEASED $l $i out_of_time (${tool:-?} none at k, one method; level $lvl, rc=8)"
       lg "REFUTABLE-1 $l $i (${tool:-?} none at k, one method: a second method is due before any refutation)"; exit; fi
