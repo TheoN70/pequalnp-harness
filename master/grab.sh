@@ -276,6 +276,9 @@ try_unlocked() { # $1 = lane, $2 = extra query; returns 1 when the desk had noth
   # PM 3x3 lower-bound cases (Orchestrator 2026-11-27): true or not, no Lean route fits (LRAT at n=9 >> 512 KiB), and
   # they filled all 6 lanes. OFF by default since merged templates exist (L_meta_27743, L_meta_27763): SKIP_PM3=1 to skip.
   [ -z "$why" ] && [ "${SKIP_PM3:-0}" = 1 ] && python3 -c 'import json,sys; t=json.load(open(sys.argv[1]))["gap"]["title"]; sys.exit(0 if t.startswith("Perfect matching on a 3 by 3 graph: no normal-form circuit") else 1)' "$OUT/$id.json" && why=other
+  # SKIP_FAMILIES on the plain path too (Master 2026-11-29: L-meta-59452 "Can one NOT gate shorten edge detection" is category other)
+  if [ -z "$why" ] && [ -n "${SKIP_FAMILIES-One-a-side promise}" ] && python3 -I -c 'import json,re,sys; sys.exit(0 if re.search(sys.argv[2], str(json.load(open(sys.argv[1]))["gap"].get("title",""))) else 1)' \
+      "$OUT/$id.json" "${SKIP_FAMILIES-One-a-side promise}" 2>/dev/null; then why=other; log "SKIPPED-FAMILY $1 $id other (title matches SKIP_FAMILIES)"; fi
   # FoldExtra/SyntacticFold defs absent from main (2026-11-26, 17774/17746): drop this line once they merge
   [ -z "$why" ] && python3 -c 'import json,sys; s=str(json.load(open(sys.argv[1]))["gap"].get("statement","")); sys.exit(0 if ("FoldExtra." in s or "SyntacticFold." in s) else 1)' "$OUT/$id.json" && why=does_not_elaborate
   # a negated step whose twin is merged upstream with exactly the negated statement is false (the owner's go, 2026-11-25)
