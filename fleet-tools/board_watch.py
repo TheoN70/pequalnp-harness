@@ -25,7 +25,8 @@ FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from
     ("edge-upper", r"^An AND/OR(/NOT)? circuit of fan-in at most two with at most \d+ gates computes the edge function"),
     ("table2", r"^Table 2: for the monotone six-input f"),   # sol_gen / sol13_gen: M = 11-13 only, else autosolve exits 3 at once
     ("three-out", r"^(On five input bits, three|Three) ordered outputs"),
-    ("side-table", r"^Side-(five|six) table \d+: an AND/OR circuit of at most \d+ gates"),   # 2026-11-29 wave: prove side only (not "no ...")
+    ("side-table", r"^Side-(five|six) table \d+: an AND/OR circuit of at most \d+ gates"),   # 2026-11-29 wave: prove side
+    ("side-table-no", r"^Side-(five|six) table \d+: no AND/OR circuit of at most \d+ gates"),   # refute_side: a circuit = false, twin proof (exit 4)
 ]
 
 def family(title):

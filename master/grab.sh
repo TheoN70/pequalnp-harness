@@ -145,7 +145,9 @@ auto() { # $1 = lane, $2 = id
     if [ $rc = 0 ]; then [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ] && rm -f "$o/busy-$l"; lg "AUTO-SUBMITTED $l $i"; exit; fi
     lg "AUTO-FAIL $l $i rc=$rc (log leases/auto-$i.log)"
     # rc 4 (false at the bound): its Lean negation when a generator covers it, beside the release (not delaying it)
-    [ $rc = 4 ] && { r=$o/../backup-proofs/refutes; mkdir -p "$r" && "$o/../../fleet-tools/refutable.sh" "$o/$i.json" "$r/$i.lean" &&
+    # rc 4 with a compiled twin already written by autosolve (Side "no" units: refute_side.py): REFUTED-LEAN, no refutable.sh over it
+    [ $rc = 4 ] && grep -q "^REFUTED-LEAN" "$o/auto-$i.log" && lg "REFUTED-LEAN $l $i (twin proof compiled: backup-proofs/refutes/$i.lean)"
+    [ $rc = 4 ] && ! grep -q "^REFUTED-LEAN" "$o/auto-$i.log" && { r=$o/../backup-proofs/refutes; mkdir -p "$r" && "$o/../../fleet-tools/refutable.sh" "$o/$i.json" "$r/$i.lean" &&
       lg "REFUTABLE $l $i (negation in backup-proofs/refutes/$i.lean, not compiled)"; } &
     read -r lease lvl < <(python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); print(d[\"lease\"][\"id\"], ((d[\"lease\"].get(\"terms\") or {}).get(\"level\") or d[\"gap\"].get(\"level\") or \"-\"))" "$o/$i.json")
     # rc 8 (liverep / livetl none, one method): released out_of_time on any lane or auto slot, no lane time, no verdict (Master 2026-11-28:
