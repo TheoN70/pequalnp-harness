@@ -121,6 +121,12 @@ auto() { # $1 = lane, $2 = id
       [[ "$lease" =~ ^[0-9a-f-]{36}$ ]] && curl -sS --max-time 20 -X POST "$desk/release?lease=$lease&reason=out_of_time" >/dev/null 2>&1
       rm -f "$o/busy-$l"; lg "AUTO-RELEASED $l $i out_of_time (${tool:-?} none at k, one method; level $lvl, rc=8)"
       lg "REFUTABLE-1 $l $i (${tool:-?} none at k, one method: a second method is due before any refutation)"; exit; fi
+    # one-NOT positive / its negation, rc 2 or 3: out_of_time on any slot, never a lane (Orchestrator 2026-11-29: 7 handoffs, 0 PRs)
+    if { [ $rc = 2 ] || [ $rc = 3 ]; } && [ "$mode" != keep ] && [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ] && \
+       grep -qE "\"title\": \"(At fan-in two, one NOT gate saves nothing on edges|It is false that: Can one NOT gate shorten edge detection)" "$o/$i.json"; then
+      why=$(grep -oE "onenot gate: M >= 16|triage: lsg 15 [A-Za-z]+, 14 [A-Za-z]+, 13 [A-Za-z]+|onenot liveg <= 14: [a-z0-9]+|onenot_(sol|cs8)_gen rc=[0-9]+" "$o/auto-$i.log" | tail -2 | tr "\n" " ")
+      [[ "$lease" =~ ^[0-9a-f-]{36}$ ]] && curl -sS --max-time 20 -X POST "$desk/release?lease=$lease&reason=out_of_time" >/dev/null 2>&1
+      rm -f "$o/busy-$l"; lg "AUTO-RELEASED $l $i out_of_time (one-NOT out of reach: ${why:-?}rc=$rc)"; exit; fi
     [ "$mode" = auto ] || { [ "$mode" = normal ] && { [ "$lvl" = open ] || [ "$lvl" = hard ]; }; } || exit
     [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ] || exit   # Master already moved it on
     # rc 2 or 3 (nothing found in 2 min, or a family autosolve does not know) on an auto slot: a free NORMAL_LANES lane

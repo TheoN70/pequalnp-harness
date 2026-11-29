@@ -59,6 +59,10 @@ elif [ "${ONENOT_SOL:-1}" = 1 ] && grep -qE '"title": "(At fan-in two, one NOT g
   cs8() { [ -n "$gates" ] || exit 3; tpl="$wt/.pnp/cs_tpl.lean"; git -C "$wt" show upstream/main:lean/PEqualNP/Outside/L_meta_28120.lean > "$tpl" || exit 3
     exec 6>"$PENP/master/cs8.1.lock"; flock -n 6 || { exec 6>"$PENP/master/cs8.2.lock"; flock -w 600 6 || exit 6; }
     heavy 2G "${ONENOT_CS_S:-300}s" "$tpl,$lease" "$wt/$file" python3 -I "$T/onenot_cs8_gen.py" "$tpl" "$lease" "$wt/$file" --gates "$gates" || { echo "onenot_cs8_gen rc=$?" >&2; exit 3; }; exec 6>&-; }
+  # fast gate first (Orchestrator 2026-11-29): lsg 15 (90 s). In 40 one-NOT logs of 2026-11-28/29 every PR had "lsg 15 True" and
+  # liveg <= 14 never concluded; "15 False" units (M >= 16 likely) went 0 for ~35. grab.sh releases one-NOT rc 2/3 out_of_time, no lane.
+  tri=$(heavy 1G 5m "$lease" "" python3 -I "$T/onenot_sol_gen.py" "$lease" /dev/null --triage 2>&1); trc=$?; echo "$tri" >&2
+  case $tri in *"lsg 15 False"*) echo "onenot gate: M >= 16 (no 15-gate AND/OR circuit by lsg in 90 s): out of reach" >&2; exit 2;; esac
   # exact liveg up to 14 first (~120 s, 4G): a 13 or less goes straight to CoreSearch; inconclusive / 14 / none falls through to lsg triage
   es=$(python3 -I -c 'import json,re,sys; L=re.search(r"\(\[([\d, ]+)\] : List ℕ\)", json.load(open(sys.argv[1]))["gap"]["statement"]).group(1).split(","); print(",".join("%s-%s" % (L[i].strip(), L[i+1].strip()) for i in range(0, len(L), 2)))' "$lease" 2>/dev/null)
   lgo="$wt/.pnp/liveg.out"; : > "$lgo"; [ -n "$es" ] && heavy 4G "${ONENOT_LIVEG_S:-120}s" "" "" "$T/liveg" 8 "$es" 0 0 0 14 26 > "$lgo" 2>/dev/null
@@ -66,7 +70,7 @@ elif [ "${ONENOT_SOL:-1}" = 1 ] && grep -qE '"title": "(At fan-in two, one NOT g
   gates=$([ -n "$lm" ] && python3 -I -c 'import json,re,sys; o=open(sys.argv[1]).read().split("FOUND",1)[1]; print(json.dumps([[op,[int(a),int(b)]] for op,a,b in re.findall(r"w\d+ = (and|or) \[(\d+), (\d+)\]", o)]))' "$lgo")
   echo "onenot liveg <= 14: ${lm:-inconclusive}" >&2
   if [ -n "$lm" ] && [ "$lm" -le 13 ]; then cs8
-  elif ! heavy 1G 5m "$lease" "" python3 -I "$T/onenot_sol_gen.py" "$lease" /dev/null --triage; then cs8
+  elif [ $trc != 0 ]; then cs8
   else
   [ -s "$PENP/master/leases/box" ] && [ -z "${PNP_BOX:-}" ] && [ -z "${LOCAL_ONLY:-}" ] && "$T/rrun.sh" -- true && export PNP_BOX=$(cat "$PENP/master/leases/box")   # box down: local limits (1 check, <= 5 s)   # M = 15 compiles on the remote box (gitignored address; first proof 34228, PR #59441)
   ot=3000 ct=30m om=5G; [ -n "${PNP_BOX:-}" ] && ot=6000 ct=100m om=1G   # remote fit + full compile took 52 min on 34228
