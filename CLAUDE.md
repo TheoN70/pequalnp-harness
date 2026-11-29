@@ -158,7 +158,7 @@ Any other undocumented pequalnp.com URL stays forbidden: never probe one.
 (no restart needed). `results.tsv` columns: `date lane session step leased_utc ended_utc outcome reason_or_pr note category`.
 
 Changing `grab.sh` needs a collector restart: `pkill -f "[b]ash master/grab.sh"`, then `bash master/grab.sh 15` (Master does it).
-`AUTO_NEEDS_LANE=1` restores the old gate (no lease for an `AUTO_LANES` slot while every `NORMAL_LANES` lane is busy); default 0 since 2026-11-28 (auto slots idle while other handles took ~270 autosolve units/h). `HARD_STEPS=1` brings hard leasing back; `SKIP_CATS=` lifts the category filter; `PNP_MODEL` is sent to the desk.
+`AUTO_NEEDS_LANE=1` restores the old gate (no lease for an `AUTO_LANES` slot while every `NORMAL_LANES` lane is busy); default 0 since 2026-11-28 (auto slots idle while other handles took ~270 autosolve units/h). `AUTO_DESKNEXT=0` (default since 2026-11-29: blind desk/next leases on auto slots submitted ~0.6%) feeds desk/next to `NORMAL_LANES` only; `AUTO_LANES` get units by name from the board loop (`--unit <id> auto<k>`); `AUTO_DESKNEXT=1` restores it (self-check `--desknext-demo`). `HARD_STEPS=1` brings hard leasing back; `SKIP_CATS=` lifts the category filter; `PNP_MODEL` is sent to the desk.
 
 ## Tools (`fleet-tools/`)
 

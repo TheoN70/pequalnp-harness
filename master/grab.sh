@@ -251,6 +251,11 @@ if [ "${1:-}" = --next ]; then
   exit 0
 fi
 # One collector at a time, including when Master restarts it.
+if [ "${1:-}" = --desknext-demo ]; then   # desk/next skips AUTO_LANES unless AUTO_DESKNEXT=1
+  eval "$(sed -n '/^next_free() {/,/^}/p' "$0")"; OUT=$(mktemp -d); NORMAL_LANES="n1 n2"; AUTO_LANES="auto1"; LANES="$NORMAL_LANES $AUTO_LANES"; : > "$OUT/busy-n1"; ok=1
+  [ "$(next_free)" = n2 ] || ok=0; : > "$OUT/busy-n2"; [ -z "$(next_free)" ] || ok=0; [ "$(AUTO_DESKNEXT=1 next_free)" = auto1 ] || ok=0
+  rm -rf "$OUT"; [ $ok = 1 ] && { echo "desknext demo ok"; exit 0; }; echo "desknext demo FAILED"; exit 1
+fi
 exec 9>"$OUT/collector.lock"
 flock -n 9 || { echo "collector already running" >&2; exit 0; }
 exec 8>"$OUT/manager.lock"
@@ -378,6 +383,9 @@ next_free() { # round robin: first lane without a busy file, after the last one 
     # AUTO_NEEDS_LANE=1 restores the 11-27 gate; default 0 (Orchestrator 2026-11-28 18:3x: lanes always busy, auto slots idle
     # since 18:01 while ~270 two-lit/RepSizeAtMost units/h went to other handles): an rc 2/3 with no lane free is released or parked
     [ "${AUTO_NEEDS_LANE:-0}" = 1 ] && [ -z "$lane_free" ] && case " $AUTO_LANES " in *" $l "*) [ "$l" = "$last" ] && on=1; continue;; esac
+    # AUTO_DESKNEXT=0 (default, Orchestrator 2026-11-29: 49 blind desk/next leases on auto slots, 0 submitted): desk/next feeds lanes only;
+    # auto slots get units by name from the board loop (grab.sh --unit <id> auto<k>). AUTO_DESKNEXT=1: old behaviour
+    [ "${AUTO_DESKNEXT:-0}" = 1 ] || case " $AUTO_LANES " in *" $l "*) [ "$l" = "$last" ] && on=1; continue;; esac
     case $l in auto8|auto9|auto1[0-9]|auto2[0-9]) box_up || { [ "$l" = "$last" ] && on=1; continue; };; esac   # slots 8+ only while the box answers
     [ -n "$on" ] && [ ! -e "$OUT/busy-$l" ] && { echo "$l"; return; }
     [ "$l" = "$last" ] && on=1
