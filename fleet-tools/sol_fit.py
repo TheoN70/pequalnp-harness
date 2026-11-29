@@ -3,7 +3,7 @@
 
 usage: python3 -I sol_fit.py <lease.json> <out.lean> [--clone DIR] [--tries N] [--core C] [--value] [--gen sol_gen.py]
 --value: a six-input value unit (sol_gen --value), its last stdout line "k=M module=..." passed through.
-Each compile: `lake env lean` in <clone>/lean (default $PENP/pequalnp-proofs), under capmem -m 6G and master/heavy.lock,
+Each compile: `lake env lean` in <clone>/lean (default $PENP/pequalnp-proofs), under capmem -m $SOL_FIT_M (6G; value M = 12 > 6G) and master/heavy.lock,
 pinned to one core (default: fleet-tools/slots 1 --range 8-13). Exit 0 when the final file compiles with no error.
 """
 import os, re, subprocess, sys
@@ -18,7 +18,7 @@ tries = int(arg("--tries", "6"))
 def compile_(path):
     # remote box when it answers (Orchestrator 2026-11-28: 86 Table 2 units, ~2 compiles each, ~3 h on the local heavy.lock)
     if not os.environ.get("LOCAL_ONLY"):
-        r = subprocess.run([os.path.join(HERE, "rcompile.sh"), "-m", "6G", "-p", "1", "-t", os.environ.get("SOL_FIT_T", "25m"), os.path.abspath(path)],
+        r = subprocess.run([os.path.join(HERE, "rcompile.sh"), "-m", os.environ.get("SOL_FIT_M", "6G"), "-p", "1", "-t", os.environ.get("SOL_FIT_T", "25m"), os.path.abspath(path)],
                            capture_output=True, text=True, env={**os.environ, "PNP_BOX": os.environ.get("PNP_BOX") or open(os.path.join(PENP, "master", "leases", "box")).read().strip()}) \
             if os.path.exists(os.path.join(PENP, "master", "leases", "box")) else None
         m = r and re.search(r" rc=(\d+)", r.stdout)
@@ -29,7 +29,7 @@ def compile_(path):
     core = arg("--core", None) or subprocess.run([os.path.join(HERE, "slots"), "1", "--range", "8-13"],
                                                  capture_output=True, text=True).stdout.strip() or "13"
     r = subprocess.run(["flock", os.path.join(PENP, "master", "heavy.lock"), "taskset", "-c", core,
-                        os.path.join(HERE, "capmem"), "-m", "6G", "-t", os.environ.get("SOL_FIT_T", "25m"), "lake", "env", "lean", os.path.abspath(path)],
+                        os.path.join(HERE, "capmem"), "-m", os.environ.get("SOL_FIT_M", "6G"), "-t", os.environ.get("SOL_FIT_T", "25m"), "lake", "env", "lean", os.path.abspath(path)],
                        cwd=os.path.join(clone, "lean"), capture_output=True, text=True)
     errs = [int(m) for m in re.findall(r"^\S+?:(\d+):\d+: error", r.stdout + r.stderr, re.M)]
     return r.returncode, errs, (r.stdout + r.stderr)[-2000:]
