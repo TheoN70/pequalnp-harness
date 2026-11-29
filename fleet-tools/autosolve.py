@@ -327,8 +327,11 @@ def main(lease, out):
             if os.environ.get("TWOLIT_LIVE", "1") == "1":   # on by default (36/36 agree with circsat); TWOLIT_LIVE=0 to stop   # rc 8 = "none, one method": slot freed, no verdict (Orchestrator 2026-11-28)
                 print(f"UNSAT (livetl): no AND/OR/NOT circuit of <= {k} gates on the two-lit points", file=sys.stderr); sys.exit(8)
             sk = None
+    big = rep and rep[0] + rep[1] > 10   # 6x6 side-table (Orchestrator 2026-11-29): lsr finds at the bound in < 30 s where liverep
+    if big and not sk:                    # runs past 120 s (62030, k = 16), so lsr first, then exact liverep with a longer budget
+        sk = lsr(*rep, k, int(os.environ.get("LSR_BIG_S", 120)))
     if rep and not sk:   # exact first: a circuit, or none at k (unit false), in seconds on 4x6
-        sk = liverep(*rep, k, int(os.environ.get("LIVEREP_S", 120)))
+        sk = liverep(*rep, k, int(os.environ.get("LIVEREP_S", 300 if big else 120)))
         if sk is False and os.environ.get("LIVEREP_NONE", "1") == "1":   # on again: circsat agrees 2/2 (54108, 54134); LIVEREP_NONE=0 to stop
             print(f"UNSAT (liverep): no AND/OR circuit of <= {k} gates on the one-a-side points", file=sys.stderr); sys.exit(8)   # one method
         if sk is False: sk = None   # FOUND-only: fall through to lsr / circsat

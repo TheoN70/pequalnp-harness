@@ -65,10 +65,14 @@ lean_refute() { # <leases dir> <id>: 0 when refutable.sh writes its negation and
 open_lanes() { # <leases dir> <lanes>: the lanes a unit may move to; none while <leases dir>/lanes.closed exists (Orchestrator
   # 2026-11-29: Master's lanes_closed.sh keeps empty busy-normal* files, and AUTO-HANDOFF took them for free lanes: 57754 at 11:59)
   [ -e "$1/lanes.closed" ] || echo "$2"; }
+held_expired() { # <leases dir> <busy-holdN file>: lanes closed and held > HOLD_CLOSED_MIN (60) min with no BAIL (Orchestrator 2026-11-29)
+  [ -e "$1/lanes.closed" ] && [ -n "$(find "$2" -mmin +"${HOLD_CLOSED_MIN:-60}" 2>/dev/null)" ]; }
 export -f keep_unit two_lit hold_move recent_oot lean_refute open_lanes
 if [ "${1:-}" = --closed-demo ]; then   # self-check of open_lanes
   d=$(mktemp -d); ok=1; [ "$(open_lanes "$d" "normal normal2")" = "normal normal2" ] || ok=0
+  echo L-lib-1 > "$d/busy-hold1"; touch -d "-2 hours" "$d/busy-hold1"; held_expired "$d" "$d/busy-hold1" && ok=0   # lanes open: kept
   touch "$d/lanes.closed"; [ -z "$(open_lanes "$d" "normal normal2")" ] || ok=0
+  held_expired "$d" "$d/busy-hold1" || ok=0; touch "$d/busy-hold1"; held_expired "$d" "$d/busy-hold1" && ok=0   # closed: > 60 min released, fresh kept
   rm -rf "$d"; [ $ok = 1 ] && { echo "closed demo ok"; exit 0; }; echo "closed demo FAILED"; exit 1
 fi
 if [ "${1:-}" = --refute-demo ]; then   # self-check of lean_refute with fake tools
@@ -393,6 +397,10 @@ orphans_unlocked() { # an auto slot whose autosolve died (killed at 04:50 on 202
   for s in hold1 hold2 hold3 hold4; do b=$OUT/busy-$s; [ -s "$b" ] || continue; id=$(cat "$b")   # held units first
     for n in $(open_lanes "$OUT" "$NORMAL_LANES"); do [ -s "$OUT/busy-$n" ] && continue
       echo "$id" > "$OUT/busy-$n"; rm -f "$b"; log "AUTO-HANDOFF $s $n $id (held)"; log "LEASED $n $id $OUT/$id.json"; continue 2; done
+    held_expired "$OUT" "$b" || continue   # lanes closed: Master has an hour to BAIL a held unit by hand, then it goes back to the desk
+    lease=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["lease"]["id"])' "$OUT/$id.json" 2>/dev/null)
+    [[ "$lease" =~ ^[0-9a-f-]{36}$ ]] && curl -sS --max-time 20 -X POST "$DESK/release?lease=$lease&reason=out_of_time" >/dev/null 2>&1
+    rm -f "$b"; log "AUTO-RELEASED $s $id out_of_time (held, lanes closed > ${HOLD_CLOSED_MIN:-60} min)"
   done
   for s in $AUTO_LANES; do b=$OUT/busy-$s; [ -s "$b" ] || continue; id=$(cat "$b")
     keep_unit "$id" && ! pgrep -f "autosolve.sh .*$id\.json" >/dev/null && hold_move "$OUT" "$s" "$id" && continue   # also held before this change

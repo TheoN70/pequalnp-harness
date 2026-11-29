@@ -62,7 +62,18 @@ elif [ "${ONENOT_SOL:-1}" = 1 ] && grep -qE '"title": "(At fan-in two, one NOT g
   # fast gate first (Orchestrator 2026-11-29): lsg 15 (90 s). In 40 one-NOT logs of 2026-11-28/29 every PR had "lsg 15 True" and
   # liveg <= 14 never concluded; "15 False" units (M >= 16 likely) went 0 for ~35. grab.sh releases one-NOT rc 2/3 out_of_time, no lane.
   tri=$(heavy 1G 5m "$lease" "" python3 -I "$T/onenot_sol_gen.py" "$lease" /dev/null --triage 2>&1); trc=$?; echo "$tri" >&2
-  case $tri in *"lsg 15 False"*) echo "onenot gate: M >= 16 (no 15-gate AND/OR circuit by lsg in 90 s): out of reach" >&2; exit 2;; esac
+  # M = 16 (Orchestrator 2026-11-29, box only, ONENOT16_FIT=0 to stop): "lsg 15 False" goes to 53126's engine at M = 16 (onenot16_gen:
+  # lsg 16 witness, liveg bounds on the box, up to 3 fit rounds, full file on the box capped at 15 min; 52440 ~25 min in all, full compile 7 min / 7.2 GB;
+  # a hard root like 51890 runs > 40 min: exit 2, out_of_time). No 16-gate witness: M >= 17, out of reach.
+  m16=; case $tri in *"lsg 15 False"*)
+    [ -s "$PENP/master/leases/box" ] && [ -z "${PNP_BOX:-}" ] && [ -z "${LOCAL_ONLY:-}" ] && "$T/rrun.sh" -- true && export PNP_BOX=$(cat "$PENP/master/leases/box")
+    [ -n "${PNP_BOX:-}" ] && [ "${ONENOT16_FIT:-1}" = 1 ] || { echo "onenot gate: M >= 16 (no 15-gate AND/OR circuit by lsg in 90 s), box down or ONENOT16_FIT=0: out of reach" >&2; exit 2; }
+    # one M = 16 fit at a time on the box (Harness4: 2 jobs x 6 files x 9 GB each); waits up to ONENOT_WAIT_S, then exit 6 (released at once)
+    exec 5>"$PENP/master/onenot16.lock"; flock -w "${ONENOT_WAIT_S:-1200}" 5 || { echo "another M = 16 fit holds onenot16.lock" >&2; exit 6; }
+    timeout "${ONENOT16_FIT_S:-3600}" env ONENOT_M=16 FIT_ROUNDS=${ONENOT16_ROUNDS:-3} FIT_FULL_T=${ONENOT16_FULL_T:-15m} python3 -I "$T/onenot16_gen.py" "$lease" "$wt/$file" --fit; rc=$?
+    echo "onenot16_gen M=16 fit rc=$rc (2: no 16-gate witness = M >= 17, fit not settled, or full compile over 15 min)" >&2
+    [ $rc = 0 ] || exit 2; m16=1;; esac
+  if [ -z "$m16" ]; then
   # exact liveg up to 14 first (~120 s, 4G): a 13 or less goes straight to CoreSearch; inconclusive / 14 / none falls through to lsg triage
   es=$(python3 -I -c 'import json,re,sys; L=re.search(r"\(\[([\d, ]+)\] : List ℕ\)", json.load(open(sys.argv[1]))["gap"]["statement"]).group(1).split(","); print(",".join("%s-%s" % (L[i].strip(), L[i+1].strip()) for i in range(0, len(L), 2)))' "$lease" 2>/dev/null)
   lgo="$wt/.pnp/liveg.out"; : > "$lgo"; [ -n "$es" ] && heavy 4G "${ONENOT_LIVEG_S:-120}s" "" "" "$T/liveg" 8 "$es" 0 0 0 14 26 > "$lgo" 2>/dev/null
@@ -87,13 +98,14 @@ elif [ "${ONENOT_SOL:-1}" = 1 ] && grep -qE '"title": "(At fan-in two, one NOT g
     echo "onenot16_gen M=15 fit rc=$rc" >&2; [ $rc = 0 ] || exit 2; fi
   [ $rc = 124 ] && exit 2; [ $rc = 3 ] && cs8; [ $rc = 0 ] || [ $rc = 3 ] || exit 2   # 3 with a liveg witness <= 14: try CoreSearch; none: cs8 exits 3
   fi
+  fi   # m16
 elif grep -qE '"title": "(On five input bits, three|Three) ordered outputs' "$lease"; then   # Normal5's template (L-meta-49912): exit 4 = unit false
   timeout "${THREE_S:-600}" taskset -c "$core" python3 -I "$T/three_out_gen.py" "$lease" "$wt/$file"; rc=$?
   [ $rc = 3 ] && { timeout "${THREE_S:-600}" taskset -c "$core" python3 -I "$T/three_out_fit_gen.py" "$lease" "$wt/$file"; rc=$?; }   # true "fit" unit (foudres L-meta-50062)
   [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc
 else
 # signed two-lit at k >= 14: circsat needs ~4 min (L-meta-58881, 59070 found by lanes at 15), 600 s by default
-as_s=120; grep -qE '(FanInTwo|Monotone2) C ∧ C\.size ≤ [0-9]+ ∧ ∀ i j' "$lease" && as_s=600   # every two-lit form (Orchestrator 2026-11-29: 59/70 hit the 120 s cap, leaders take ~7 min)
+as_s=120; grep -qE '(FanInTwo|Monotone2) C ∧ C\.size ≤ [0-9]+ ∧ ∀ i j' "$lease" && as_s=600; grep -q 'NestedCover.ReadsBack' "$lease" && as_s=600   # side-table: lsr 120 s + liverep 300 s on 6x6   # every two-lit form (Orchestrator 2026-11-29: 59/70 hit the 120 s cap, leaders take ~7 min)
 echo "autosolve.py limit ${AUTOSOLVE_S:-$as_s}s" >&2
 grep -q "FanInTwo C ∧ C\.size ≤ [0-9]* ∧ ∀ i j" "$lease" && c2=$("$T/slots" 2 2>/dev/null) && core=$c2   # box off: the race runs natural + reversed, one core each (box: 8 orders there, 0.2 GB peak for all 8)
 CAPMEM_WAIT_S=${CAPMEM_WAIT_S:-20} heavy ${AUTOSOLVE_MEM:-2G} "${AUTOSOLVE_S:-$as_s}s" "$lease" "$wt/.pnp/$id.circuit.json" "$T/sat-venv/bin/python" -I "$T/autosolve.py" "$lease" "$wt/.pnp/$id.circuit.json"
@@ -106,6 +118,11 @@ pin() { if [ -n "$core" ]; then taskset -c "$core" "$@"; else "$@"; fi; }
 # (Claude Desktop OOM-killed at 11:37 on 2026-11-28 with several unlocked 6G checks running)
 chk_m=6G; [ "$(stat -c %s "$wt/$file" 2>/dev/null || echo 0)" -gt 307200 ] && chk_m=8G   # M = 15 one-NOT files (~350 KB) peak at 6.74 GB
 [ "$(stat -c %s "$wt/$file" 2>/dev/null || echo 0)" -gt 430080 ] && chk_m=12G   # 53126-engine M = 15 files (33565: 478 KB, 10.7 GB on the box), under heavy.lock alone
+# a file onenot16_gen --fit compiled on the box: cap = its box peak + ~2 GB (8-12G; 52440 M = 16: 7.3 GB -> 9G), and the check waits up to
+# CHECK_WAIT_S (1800 s) for that memory: 25 min of box work is not thrown away on a busy desktop (52440 --dry: 12G + 4G never free in 600 s)
+bp=$(grep -oP "Maximum resident set size \(kbytes\): \K\d+" "$wt/$file.fit/full.lean.rlog" 2>/dev/null)
+if [ -n "$bp" ]; then g=$(( bp / 1048576 + 3 )); [ $g -lt 8 ] && g=8; [ $g -gt 12 ] && g=12; chk_m=${g}G; export CAPMEM_WAIT_S=${CHECK_WAIT_S:-1800}
+  echo "local check: capmem $chk_m (box peak $(( bp / 1024 )) MB), waits up to ${CAPMEM_WAIT_S}s for memory" >&2; fi
 # 100-300 KB (Table 2 Sol, ~4.3 GB): two checks at once, heavy.c1 / heavy.c2 (6G each in the 20G slice; Orchestrator 2026-11-28:
 # ~12 Table 2 units queued on heavy.lock); > 300 KB (one-NOT M = 15, 8G): heavy.lock alone, as before
 sz=$(stat -c %s "$wt/$file" 2>/dev/null || echo 0); hl=$PENP/master/heavy.lock
