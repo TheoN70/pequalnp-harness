@@ -31,6 +31,7 @@ def files(wt, leases):
     for f in leases:
         g = json.load(open(f))["gap"]
         keep.add(g.get("file") or D + g["id"].replace("-", "_") + ".lean")
+        if g.get("kind") == "value": keep.add(D + "V_%s__k*.lean" % g["id"][2:].replace("-", "_"))   # value step: its file once k is chosen
         keep |= closure(wt, list(g.get("imports") or []))
     for line in git(wt, "status", "--porcelain", "--", D).splitlines():   # work in progress stays
         keep.add(line[3:].strip())

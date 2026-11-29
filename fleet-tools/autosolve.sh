@@ -39,12 +39,29 @@ flock "$PENP/pequalnp-fetch.lock" git -C "$wt" fetch -q upstream   # parallel ru
 git -C "$wt" checkout -q -f --detach upstream/main || { echo "checkout in $wt failed" >&2; exit 1; }
 git -C "$wt" clean -fdq lean/PEqualNP/Outside   # skeletons left by an earlier failed unit
 python3 -I "$T/sparse_wt.py" "$wt" "$lease" || { echo "sparse checkout of $wt failed" >&2; exit 1; }   # owner 2026-11-29: no Outside/ (3.8 GB) but the unit and its imports
+# a value step (kind value) has no file until k is chosen: installed as `tools/pnp.sh next` does (file / module / value dropped);
+# `tools/pnp.sh value <id> <k>` writes it below. Only the six-input "least circuit size" family has a generator (value6_gen.py).
+vstep=$(python3 -I -c 'import json,sys; g=json.load(open(sys.argv[1]))["gap"]; print(g["id"] if g.get("kind") == "value" else "")' "$lease")
+if [ -n "$vstep" ]; then
+  id=$vstep
+  python3 -I -c 'import json,re,sys; g=json.load(open(sys.argv[1]))["gap"]; sys.exit(0 if re.fullmatch(r"The six-input function with table [0-9]+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", g.get("title", "")) else 3)' "$lease" || { echo "$id: value step of another family" >&2; exit 3; }
+  mkdir -p "$wt/.pnp"; python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); [d["gap"].pop(k, None) for k in ("file", "module", "value")]; json.dump(d, open(sys.argv[2], "w"), indent=1)' "$lease" "$wt/.pnp/$id.json"
+else
 read -r id file mod < <(python3 -I -c 'import json,sys; g=json.load(open(sys.argv[1]))["gap"]; print(g["id"], g["file"], g["module"])' "$lease") || { echo "lease JSON unreadable: $lease" >&2; exit 3; }
 out=$(python3 -I "$T/take_lease.py" "$lease" "$wt" 2>&1) || { echo "take_lease failed in $wt: $out" >&2; exit 1; }
 case $out in *"ALREADY EXISTED"*) [ -z "$dry" ] && { echo "$id is already on main" >&2; exit 5; } ;; esac
+fi
 w=0; until core=$("$T/slots" 1 2>/dev/null) || [ -n "${box:-}" ]; do   # box up: the search runs there, no local core needed   # a full machine (Research) gets CORE_WAIT_S (60) s to free a core
   w=$((w + 2)); [ $w -ge "${CORE_WAIT_S:-60}" ] && { echo "no free core in ${CORE_WAIT_S:-60} s" >&2; exit 2; }; sleep 2; done
-if grep -qE '"title": "Side-(five|six) table [0-9]+: no AND/OR circuit' "$lease"; then   # Side "no" unit = the refute twin of the "an" unit id-1
+if [ -n "$vstep" ]; then   # value family (Orchestrator 2026-11-29): value6_gen.py, exact k by CEGAR, gate-elimination chain + LRAT leaf
+  vo=$(timeout "${VALUE_S:-300}" ${core:+taskset -c $core} "$T/capmem" -m 2G "$T/sat-venv/bin/python" -I "$T/value6_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?
+  [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc
+  k=${vo#k=}; k=${k%% *}; echo "value6_gen: $vo" >&2
+  vo=$(cd "$wt" && tools/pnp.sh value "$id" "$k" 2>&1) || { echo "pnp.sh value $id $k: $vo" >&2; exit 1; }
+  case $vo in *"exists already"*) [ -z "$dry" ] && { echo "$id: its file for k = $k is already on main" >&2; exit 5; } ;; esac
+  read -r file mod < <(python3 -I -c 'import json,sys; g=json.load(open(sys.argv[1]))["gap"]; print(g["file"], g["module"])' "$wt/.pnp/$id.json")
+  cp "$wt/.pnp/$id.value.lean" "$wt/$file"
+elif grep -qE '"title": "Side-(five|six) table [0-9]+: no AND/OR circuit' "$lease"; then   # Side "no" unit = the refute twin of the "an" unit id-1
   # (Master / Harness4 2026-11-29). autosolve.py on the positive statement (liverep exact, lsr): a circuit of <= k gates = the unit is
   # false, exit 4 (grab releases statement_seems_false; the "an" unit id-1 is proved from its own lease). None at k: a 5x5 unit is
   # proved true by side_refute.py (rep_lower_gen's ¬ RepSizeAtMost, ReadsBack dropped), checked below. 6x6 with no circuit: exit 2.
