@@ -9,7 +9,8 @@ set -u
 T=$(dirname "$(readlink -f "$0")"); PENP=$(dirname "$(dirname "$T")")
 lease=${1:?usage: refutable.sh <lease.json> <out.lean>}; out=${2:?}
 python3 -I "$T/rep_lower_gen.py" "$lease" -o "$out" >/dev/null 2>&1 && exit 0
-python3 -I "$T/rep46_lower_gen.py" "$lease" -o "$out" >/dev/null 2>&1 && exit 0   # 4x6 RepSizeAtMost (Hemmurs L_meta_60536 engine)
+python3 -I "$T/rep46_lower_gen.py" "$lease" -o "$out" >/dev/null 2>&1 && exit 0
+python3 -I "$T/side_refute.py" "$lease" -o "$out" >/dev/null 2>&1 && exit 0   # Side-table 5x5: rep_lower_gen + drop ReadsBack (62458: 3.9 GB, compiles)   # 4x6 RepSizeAtMost (Hemmurs L_meta_60536 engine)
 read -r n k tab mod < <("$T/sat-venv/bin/python" -I -c '
 import json, sys; sys.path.insert(0, sys.argv[2]); import autosolve
 g = json.load(open(sys.argv[1]))["gap"]; p = autosolve.problem(g)
