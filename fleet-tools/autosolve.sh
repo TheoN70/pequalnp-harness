@@ -54,9 +54,9 @@ fi
 w=0; until core=$("$T/slots" 1 2>/dev/null) || [ -n "${box:-}" ]; do   # box up: the search runs there, no local core needed   # a full machine (Research) gets CORE_WAIT_S (60) s to free a core
   w=$((w + 2)); [ $w -ge "${CORE_WAIT_S:-60}" ] && { echo "no free core in ${CORE_WAIT_S:-60} s" >&2; exit 2; }; sleep 2; done
 if [ -n "$vstep" ]; then   # value family (Orchestrator 2026-11-29): a monotone table with AND/OR size M in 9..12 goes to the Sol
-  # engine (sol_fit.py --value, VALUE_SOL_S 2400: M = 12 takes 2-3 compiles of ~6.5 min; k = M proved for every AND/OR/NOT circuit), anything else to value6_gen.py (exact k by CEGAR,
+  # engine (sol_fit.py --value, VALUE_SOL_S 3000: M = 12 takes 3-4 compiles of ~7 min (78405: 1456 s); k = M proved for every AND/OR/NOT circuit), anything else to value6_gen.py (exact k by CEGAR,
   # gate-elimination chain + LRAT leaf, k <= 8); sol_gen exits 3 at once when the table is not monotone, M <= 8 or M > 12
-  rc=3; [ "${VALUE_SOL:-1}" = 1 ] && { so=$(timeout "${VALUE_SOL_S:-2400}" python3 -I "$T/sol_fit.py" "$lease" "$wt/.pnp/$id.value.lean" --value 2>&1); rc=$?
+  rc=3; [ "${VALUE_SOL:-1}" = 1 ] && { so=$(timeout "${VALUE_SOL_S:-3000}" python3 -I "$T/sol_fit.py" "$lease" "$wt/.pnp/$id.value.lean" --value 2>&1); rc=$?
     echo "$so" | tail -4 >&2; vo=$(echo "$so" | grep -oE "^k=[0-9]+ module=[A-Za-z0-9_.]+" | tail -1); [ $rc = 0 ] && [ -z "$vo" ] && rc=1; }
   [ $rc = 124 ] && exit 2; [ $rc = 3 ] || [ $rc = 0 ] || exit 2   # Sol fit failed (k < M, or a bound the fit cannot lower): out_of_time
   if [ $rc = 3 ]; then
