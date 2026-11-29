@@ -16,7 +16,7 @@ the truth table alone (checked bit for bit against 46290 and 46236): coordinates
 (X part, spacer after each t) then by f (Y part). rt = lower bounds for f with the inputs of Z fixed to 0 (|Z| <= 3,
 restriction not constant), checked in the kernel by okE; default L = AND/OR size of the restriction - |Z| - 1 (the rule
 of the two merged files, which sometimes use one less on |Z| = 3: lower an entry with --rt when its okE check fails).
-M = 9-10 (Table 2, table2_tail): 43480's engine with its roots and size constants regenerated for M.
+M = 5-10 (Table 2, table2_tail): 43480's engine with its roots and size constants regenerated for M.
 M (the AND/OR size, from `live` mode 0) picks the template: L_meta_46290 (M = 12, #51796) or L_meta_43480 (M = 11,
 #51005), both by David Li, read from upstream/main of the clone (default $PENP/pequalnp-proofs).
 """
@@ -190,7 +190,7 @@ def main():
     M_tpl = 11   # value: one engine for every M, roots regenerated below
     if not value and M == 13: os.execv(sys.executable, [sys.executable, "-I", os.path.join(HERE, "sol13_gen.py")] + sys.argv[1:])   # willakone's 49521 engine
     if M == 14 and gates is None: print("live hi=13 none: AND/OR size M >= 14; templates exist for M = 11-13 only", file=sys.stderr); sys.exit(3)
-    T2MIN = int(os.environ.get("TABLE2_SOL_MIN", "9"))   # Table 2 below M = 11: 43480's engine, roots and constants regenerated (table2_tail)
+    T2MIN = int(os.environ.get("TABLE2_SOL_MIN", "5"))   # Table 2 below M = 11 (M 5, 7, 8, 9, 10 dry-compiled 2026-11-29): 43480's engine, roots and constants regenerated (table2_tail)
     if not value and M is not None and T2MIN <= M <= 10: M_tpl = 11
     elif not value and M not in TEMPLATES: print("AND/OR size M = %s; templates exist for M = %d-13 only" % (M, T2MIN), file=sys.stderr); sys.exit(3)
     else: M_tpl = M_tpl if value else M
