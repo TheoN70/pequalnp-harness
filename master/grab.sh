@@ -147,7 +147,7 @@ auto() { # $1 = lane, $2 = id
     # rc 4 (false at the bound): its Lean negation when a generator covers it, beside the release (not delaying it)
     # rc 4 with a compiled twin already written by autosolve (Side "no" units: refute_side.py): REFUTED-LEAN, no refutable.sh over it
     [ $rc = 4 ] && grep -q "^REFUTED-LEAN" "$o/auto-$i.log" && lg "REFUTED-LEAN $l $i (twin proof compiled: backup-proofs/refutes/$i.lean)"
-    [ $rc = 4 ] && ! grep -q "^REFUTED-LEAN" "$o/auto-$i.log" && { r=$o/../backup-proofs/refutes; mkdir -p "$r" && "$o/../../fleet-tools/refutable.sh" "$o/$i.json" "$r/$i.lean" &&
+    [ $rc = 4 ] && ! grep -qE "^REFUTED-LEAN|its .an. twin" "$o/auto-$i.log" && {   # a false Side "no" unit: no file (its proof would be of a false statement) r=$o/../backup-proofs/refutes; mkdir -p "$r" && "$o/../../fleet-tools/refutable.sh" "$o/$i.json" "$r/$i.lean" &&
       lg "REFUTABLE $l $i (negation in backup-proofs/refutes/$i.lean, not compiled)"; } &
     read -r lease lvl < <(python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); print(d[\"lease\"][\"id\"], ((d[\"lease\"].get(\"terms\") or {}).get(\"level\") or d[\"gap\"].get(\"level\") or \"-\"))" "$o/$i.json")
     # rc 8 (liverep / livetl none, one method): released out_of_time on any lane or auto slot, no lane time, no verdict (Master 2026-11-28:
@@ -158,7 +158,12 @@ auto() { # $1 = lane, $2 = id
       if lean_refute "$o" "$i"; then
         [[ "$lease" =~ ^[0-9a-f-]{36}$ ]] && curl -sS --max-time 20 -X POST "$desk/release?lease=$lease&reason=statement_seems_false" >/dev/null 2>&1
         rm -f "$o/busy-$l"; lg "REFUTED-LEAN $l $i (${tool:-?} none at k + backup-proofs/refutes/$i.lean compiled on the box)"
-        lg "AUTO-RELEASED $l $i statement_seems_false (${tool:-?} none at k + Lean negation compiled; level $lvl, rc=8)"; exit; fi
+        lg "AUTO-RELEASED $l $i statement_seems_false (${tool:-?} none at k + Lean negation compiled; level $lvl, rc=8)"
+        # the refute twin (id + 1) by name with --proof into this slot (Master / Orchestrator 2026-11-29); its autosolve proves it
+        # (Side "no" branch: side_refute), checks and submits. Refused by the desk: UNIT-REFUSED logged by --unit. AUTO_TWIN=0 to stop.
+        tw=${i%-*}-$(( ${i##*-} + 1 ))
+        [ "${AUTO_TWIN:-1}" = 1 ] && bash "$o/../grab.sh" --unit "$tw" --proof "$l" >/dev/null 2>&1 && lg "TWIN $l $tw (refute twin of $i, --proof)"
+        exit; fi
       [[ "$lease" =~ ^[0-9a-f-]{36}$ ]] && curl -sS --max-time 20 -X POST "$desk/release?lease=$lease&reason=out_of_time" >/dev/null 2>&1
       rm -f "$o/busy-$l"; lg "AUTO-RELEASED $l $i out_of_time (${tool:-?} none at k, one method; level $lvl, rc=8)"
       lg "REFUTABLE-1 $l $i (${tool:-?} none at k, one method: a second method is due before any refutation)"; exit; fi
@@ -188,7 +193,10 @@ auto() { # $1 = lane, $2 = id
     park_try "$o" "$l" "$i" "$rc" && exit   # one-NOT positive with a witness: parked, not released
     why=other; [ $rc = 4 ] && why=statement_seems_false   # rc 4: circsat UNSAT, no circuit within the bound
     [[ "$lease" =~ ^[0-9a-f-]{36}$ ]] && curl -sS --max-time 20 -X POST "$desk/release?lease=$lease&reason=$why" >/dev/null 2>&1
-    rm -f "$o/busy-$l"; lg "AUTO-RELEASED $l $i $why (level $lvl, rc=$rc)"' _ "$OUT" "$1" "$2" "$mode" "$DESK" "$NORMAL_LANES" 9>&- 8>&- </dev/null >/dev/null 2>&1 &
+    rm -f "$o/busy-$l"; lg "AUTO-RELEASED $l $i $why (level $lvl, rc=$rc)"
+    # a Side "no" unit shown false names its "an" twin (id - 1), which a circuit proves: lease it into this slot (AUTO_TWIN=0 to stop)
+    an=$(grep -oE "its .an. twin L-[a-z]+-[0-9]+ holds" "$o/auto-$i.log" 2>/dev/null | grep -oE "L-[a-z]+-[0-9]+" | head -1)
+    [ -n "$an" ] && [ "${AUTO_TWIN:-1}" = 1 ] && bash "$o/../grab.sh" --unit "$an" "$l" >/dev/null 2>&1 && lg "TWIN $l $an (the an twin of $i)"' _ "$OUT" "$1" "$2" "$mode" "$DESK" "$NORMAL_LANES" 9>&- 8>&- </dev/null >/dev/null 2>&1 &
 }
 # Another handle's open PR on the unit, or on its positive twin (id - 1) for a negation: we cannot submit it (Scout
 # 2026-11-29: 3 of 4 closed two-lit PRs came through --unit, which skipped this screen). $1 = id, $2 = lease JSON.
