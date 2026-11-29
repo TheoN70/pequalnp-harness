@@ -43,6 +43,10 @@ around; the harness repo is public (no secrets); `capmem` on every heavy command
 4. Cuts / reductions (1/4 price) when the desk offers nothing else.
 5. Refute twins: a false unit pays only through its `refute` twin with a Lean negation (`rep_lower_gen.py`, `lrat/lower.sh`); events `REFUTABLE <id>`, Master leases the twin with `--proof`.
 
+## Before a wave, and after any stall (the owner, 2026-11-29)
+
+"On va préparer la prochaine vague avant de relancer les recherches." After a stall (disk full, dead collector, OOM), Master stays in beats-only mode and **nothing restarts without the owner's go**. Ready first: sparse auto worktrees; the disk ≥ 10 GB / RAM ≥ 4 GB guard; the stall alert (desktop notification, mobile push is off); box_auto on; calibrated two-lit race; no single-method "no circuit" verdict; after a disk-full event, a zero-byte scan and `git status` (a full disk empties files being written). The last checklist with owners and fixes is in `$PENP/work/waves/WAVES.md` (2026-11-28 20-22 entry).
+
 ## After every wave (the owner, 2026-11-28)
 
 "A chaque vague on veut diagnostiquer ce qui s'est passé et comment faire mieux la prochaine fois et améliorer en conséquence."
