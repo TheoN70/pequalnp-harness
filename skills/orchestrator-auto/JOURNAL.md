@@ -286,3 +286,9 @@ PAUSED by the owner at 07:56 UTC on 2026-11-27 (collector off, lanes closed, lan
 - 21:36 UTC: TWOLIT_LIVE on by default (6e562e7): signed two-lit 'none' is rc 8 too. The 40-id race measurement runs on the box (4 ids at a time asked, midpoint report at 10 ids).
 - 21:42 UTC: SOL_LIVE_S pushed (7adf17b): 48643 (M=14) exits 3 at 182 s, but 46290 (M=12) needs 152 s, so 180 is too tight; raised to 300 (true M ≤ 13 units pay; with the Table 2 cap of 2, leftovers cost little).
 - 21:43 UTC: two-lit race midpoint (Harness4): 6/6 of the units others proved after our rc 2 are FOUND at exactly k by the race (median ~24 s, max 180 s), all from non-natural input orders; the natural order alone timed out at 120 s. So the race fixes tonight's biggest loss. Signed two-lit gets AUTOSOLVE_S=300 for k ≥ 12 (600 for k ≥ 14), non-natural orders first.
+
+## 2026-11-29 05:10 UTC: after the disk-full night, owner's 6-point plan
+- State: disk 137 GB free (auto worktrees now sparse, Outside 1.2 MB each), box **stopped** (verified with scw), collector running, board loop + box_auto dead since 21:45. Two-lit race result from last night: 27/27 found at exactly k (Harness4).
+- Woke Master: BAILs for 59487/59385 (leased 05:08 to idle lanes), restart board loop + box_auto.
+- Owner's plan via the Owner session. Decided order: (2) sparse + (3) disk/RAM guard + stall alert → Harness2 now; (4) box_auto already exists; (5) done. (1) whole autosolve on the box: **deferred**. Searches and sol_fit compiles are already remote; the local check must stay local; the night's stall was the disk. (1) is only worth it if Scout's review of the 20-22h burst (352 leased / 6 auto-submitted) shows local saturation. Volume 200 GB and 32-core resize: not asked of the owner without a measured need.
+- Scout: wave review of 20-22h by family and rc.
