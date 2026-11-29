@@ -58,10 +58,10 @@ recent_oot() { # <verdicts.txt> <id>: 0 when its verdict is out_of_time, stamped
   # Master hand-released 5 re-offers a lane had released out_of_time that day); unstamped (older) verdicts: 1, today's behaviour
   local t; t=$(awk -v i="$2" '$1==i && $2=="out_of_time" {for (k=3;k<=NF;k++) if ($k ~ /^@[0-9]+$/) print substr($k,2)}' "$1" 2>/dev/null | tail -1)
   [ -n "$t" ] && [ $(( $(date +%s) - t )) -lt 86400 ]; }
-lean_refute() { # <leases dir> <id>: 0 when refutable.sh writes its negation and it compiles on the box (no error, <= 10 min, 14G)
+lean_refute() { # <leases dir> <id>: 0 when refutable.sh writes its negation and it compiles on the box (no error, <= 20 min, 14G; 4x6 k = 11 sharded: ~9 min)
   local t=${REFUTE_TOOLS:-$1/../../fleet-tools} r=$1/../backup-proofs/refutes/$2.lean; mkdir -p "$(dirname "$r")"
   "$t/refutable.sh" "$1/$2.json" "$r" >/dev/null 2>&1 || return 1
-  timeout 900 "$t/rcompile.sh" -m 14G -p 1 -t 10m "$r" 2>/dev/null | grep -qE " rc=0 .*errors=0$"; }
+  timeout 1500 "$t/rcompile.sh" -m 14G -p 1 -t 20m "$r" 2>/dev/null | grep -qE " rc=0 .*errors=0$"; }
 export -f keep_unit two_lit hold_move recent_oot lean_refute
 if [ "${1:-}" = --refute-demo ]; then   # self-check of lean_refute with fake tools
   d=$(mktemp -d); mkdir -p "$d/leases" "$d/tools"; echo "{}" > "$d/leases/U-1.json"; echo "{}" > "$d/leases/U-2.json"
