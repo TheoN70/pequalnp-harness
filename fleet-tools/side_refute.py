@@ -17,7 +17,6 @@ def side_text(st, ident):
     if not sd or int(sd[4]) != int(sd[5]) or int(sd[7]) != int(sd[5]) or int(sd[2]) != 2 * int(sd[4]): return None
     n, T, k = int(sd[4]), int(sd[6]), int(sd[3])
     if n != 5: return None   # rep_lower_gen: 5x5 / 4x5 / 3x5 masks only; the side shape is square
-    if k > 9: return None   # box 2026-11-29: k = 8 3.9 GB, k = 9 4.2 GB / 9 s; k = 10 (63692) kernel deterministic timeout at 23.6 GB
     r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "rep_lower_gen.py"), "--raw", "5", "5", str(T), str(k), ident],
                        capture_output=True, text=True)
     if r.returncode or not r.stdout: return None
