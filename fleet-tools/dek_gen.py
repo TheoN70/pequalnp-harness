@@ -3,10 +3,16 @@
 Sections done so far (each replaces the matching block of a Dekelsb file, so it can be tested on a merged one):
   floor: iroot : Imp [] 0 13 by imp_run over one piece (t, all keys, phase 1) per t < 13, each its own decide
          (48533: every whole piece is false in dek_engine within 8 s; Dekelsb's split by keys is a time choice).
-usage: python3 -I dek_gen.py floor <in.lean> <out.lean> [t:blocks,...]   (48533: 0:4,1:4 -> whole file 10:28 / 9.98 GB on the box,
+  grades: the grade 2 / 3 raise lists (up<t>s<s>d<d>, solver output in Dekelsb's files): grade t starts from cut3 shifted
+         by t - 1, then t - 1 rounds, each over |Z| = 3, 2, 1: every entry (Z, b) whose grade t - 1 value is >= b + 1 and whose
+         gradeUpTest (BinarySearch.chk [] (pr cur Z) Z (b + t) t FF 1 = false, in dek_engine) passes is raised by one.
+         48533: 8 of 9 groups equal Dekelsb's, the last raises 5 more (all 5 checked by the kernel on the box, 9.6 GB).
+usage: python3 -I dek_gen.py floor <in.lean> <out.lean> [t:blocks,...]
+       python3 -I dek_gen.py grades <in.lean> <out.lean>   (in.lean: a Dekelsb file, its faces / cut3 in place)   (48533: 0:4,1:4 -> whole file 10:28 / 9.98 GB on the box,
        the same as with Dekelsb's floor; the file's elaboration alone, every decide sorry, is 9.6 GB)
 """
-import re, sys
+import os, re, sys, time
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 OPT = "set_option maxRecDepth 100000 in\nset_option maxHeartbeats 0 in\n"
 
 def key_blocks(MM, nb):   # nb blocks of the MM keys; the last carries phase 1 (mFull needs one phase-1 entry)
@@ -38,9 +44,86 @@ def replace_floor(src, split=None):
     while src[src.rfind("\n", 0, a - 1) + 1:a].startswith("set_option"): a = src.rfind("\n", 0, a - 1) + 1
     return src[:a] + floor_block(MM, split=split) + src[b:]
 
+PC = lambda z: bin(z).count("1")
+COST = {}   # (t, Z, b) -> dek_engine seconds of its gradeUpTest: one kernel check holds its entries' terms together, so chunks are cut by
+            # cost (48533 grade 3: (128,8), (256,8) at 2.3 s each in one 12-entry chunk took the file from 10.0 to 17.0 GB)
+CHUNK_S = float(os.environ.get("DEK_CHUNK_S", "0.5"))
+
+def chunks(t, g, chunk=12):
+    out, cur, c = [], [], 0.0
+    for e in g:
+        x = COST.get((t,) + tuple(e), 0.0)
+        if cur and (len(cur) >= chunk or c + x > CHUNK_S): out.append(cur); cur, c = [], 0.0
+        cur.append(e); c += x
+    return out + [cur] if cur else out
+def prz(T, Z): return [e for e in T if (Z & e[0]) == Z and Z != e[0]]
+
+def raise_lists(D, tmax=3, log=None):
+    """{(t, s, d): [(Z, b), ...]} the entries raised by one in round s over |Z| = d (order of the current table)"""
+    import dek_engine as de
+    R = de.Root(D, D["MM"]); FF = (1 << D["MM"]) - 1; cut3 = D["cut3"]; prev = list(cut3); out = {}; COST.clear()
+    for t in range(2, tmax + 1):
+        cur = [(z, max(0, h + 1 - t)) for z, h in cut3]
+        for s in range(1, t):
+            for d in (3, 2, 1):
+                grp = []
+                for z, b in cur:
+                    if PC(z) != d or not any(x[0] == z and x[1] >= b + 1 for x in prev) or b + t + 1 > 15: continue
+                    t0 = time.time(); r = R.chk(prz(cur, z), z, b + t, t, FF, 1); COST[(t, z, b)] = time.time() - t0
+                    if log: log("t%d s%d d%d z=%d b=%d chk=%s %.1fs" % (t, s, d, z, b, r, time.time() - t0))
+                    if r is False: grp.append((z, b))
+                out[(t, s, d)] = grp; zs = {z for z, _ in grp}
+                cur = [(z, b + 1) for z, b in grp] + [x for x in cur if x[0] not in zs]
+        prev = cur
+    return out
+
+def grade_block(t, ups, chunk=12):
+    """Lean for grade t's raise rounds, from baseTab<t> / baseGrd<t> to tab<t>s<t-1>d1 / grd<t>s<t-1>d1"""
+    PT, PG = ("baseTab1", "baseGrd1") if t == 2 else ("tab%ds%dd1" % (t - 1, t - 2), "grd%ds%dd1" % (t - 1, t - 2))
+    P, G = "baseTab%d" % t, "baseGrd%d" % t; o = []
+    for s in range(1, t):
+        for d in (3, 2, 1):
+            g = ups[(t, s, d)]; n = "up%ds%dd%d" % (t, s, d); tb, gd = "tab%ds%dd%d" % (t, s, d), "grd%ds%dd%d" % (t, s, d)
+            if not g:
+                o.append("def %s : List (ℕ × ℕ) := %s" % (tb, P)); o.append("lemma %s : ∀ e ∈ %s, HasGrade %d e := %s" % (gd, tb, t, G))
+                P, G = tb, gd; continue
+            parts = chunks(t, g, chunk)
+            for j, part in enumerate(parts):
+                q = "%sp%d" % (n, j)
+                o.append("def %s : List (ℕ × ℕ) := [%s]" % (q, ", ".join("(%d,%d)" % e for e in part)))
+                o.append(OPT + "lemma %sInBase : %s.all (fun e => %s.any (fun x => Nat.beq x.1 e.1 && Nat.beq x.2 e.2)) = true := by decide +kernel" % (q, q, P))
+                o.append(OPT + "lemma %sInPrev : %s.all (fun e => %s.any (fun x => Nat.beq x.1 e.1 && Nat.ble (e.2 + 1) x.2)) = true := by decide +kernel" % (q, q, PT))
+                o.append(OPT + "lemma %sTest : %s.all (gradeUpTest %d %s) = true := by decide +kernel" % (q, q, t, P))
+                o.append("lemma %sGrade : ∀ e ∈ %s.map (fun x => (x.1, x.2 + 1)), HasGrade %d e :=\n  addGradeUp (by decide) (subGrades %s %sInBase) (subGradesUp %s %sInPrev) %s %sTest"
+                         % (q, q, t, G, q, PG, q, G, q))
+            qs = ["%sp%d" % (n, j) for j in range(len(parts))]
+            allx = qs[-1] and "(%s.map (fun x => (x.1, x.2 + 1)))" % qs[-1]; gr = "%sGrade" % qs[-1]
+            for q in reversed(qs[:-1]):
+                allx = "(%s.map (fun x => (x.1, x.2 + 1))) ++ (%s)" % (q, allx); gr = "joinGradesRaw %sGrade (%s)" % (q, gr)
+            o.append("def %sAll : List (ℕ × ℕ) := %s" % (n, allx))
+            o.append("lemma %sAllGrade : ∀ e ∈ %sAll, HasGrade %d e := %s" % (n, n, t, gr))
+            o.append("def %s : List (ℕ × ℕ) := %sAll ++ %s.filter (fun x => !%sAll.any (fun y => Nat.beq x.1 y.1))" % (tb, n, P, n))
+            o.append("lemma %s : ∀ e ∈ %s, HasGrade %d e :=\n  joinGradesRaw %sAllGrade (fun e he => %s e (List.mem_of_mem_filter he))" % (gd, tb, t, n, G))
+            P, G = tb, gd
+    return "\n".join(o)
+
+def replace_grades(src, ups, tmax=3):
+    for t in range(2, tmax + 1):
+        a = src.index("def up%ds1d3p0 " % t); a = src.rfind("\n", 0, a) + 1
+        while src[src.rfind("\n", 0, a - 1) + 1:a].startswith("set_option"): a = src.rfind("\n", 0, a - 1) + 1
+        b = src.index("def table%d := pr tab%ds%dd1 0" % (t, t, t - 1))
+        src = src[:a] + grade_block(t, ups) + "\n" + src[b:]
+    return src
+
 if __name__ == "__main__":
     cmd, inp, outp = sys.argv[1:4]
     if cmd == "floor":
         sp = {int(x.split(":")[0]): int(x.split(":")[1]) for x in sys.argv[4].split(",")} if len(sys.argv) > 4 else None   # e.g. 1:4
         src = replace_floor(open(inp, encoding="utf-8").read(), sp)
         open(outp, "w", encoding="utf-8").write(src); print("%s: %d bytes" % (outp, len(src.encode())))
+    elif cmd == "grades":
+        import dek_engine as de
+        D = de.load(inp); ups = raise_lists(D, log=lambda m: print(m, file=sys.stderr, flush=True))
+        src = replace_grades(D["src"], ups)
+        open(outp, "w", encoding="utf-8").write(src)
+        print("%s: %d bytes; raised %s" % (outp, len(src.encode()), {"%d.%d.%d" % k: len(v) for k, v in sorted(ups.items())}))
