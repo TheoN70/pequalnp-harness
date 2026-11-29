@@ -62,7 +62,15 @@ lean_refute() { # <leases dir> <id>: 0 when refutable.sh writes its negation and
   local t=${REFUTE_TOOLS:-$1/../../fleet-tools} r=$1/../backup-proofs/refutes/$2.lean; mkdir -p "$(dirname "$r")"
   "$t/refutable.sh" "$1/$2.json" "$r" >/dev/null 2>&1 || return 1
   timeout 1500 "$t/rcompile.sh" -m 14G -p 1 -t 20m "$r" 2>/dev/null | grep -qE " rc=0 .*errors=0$"; }
-export -f keep_unit two_lit hold_move recent_oot lean_refute
+open_lanes() { # <leases dir> <lanes>: the lanes a unit may move to; none while <leases dir>/lanes.closed exists (Orchestrator
+  # 2026-11-29: Master's lanes_closed.sh keeps empty busy-normal* files, and AUTO-HANDOFF took them for free lanes: 57754 at 11:59)
+  [ -e "$1/lanes.closed" ] || echo "$2"; }
+export -f keep_unit two_lit hold_move recent_oot lean_refute open_lanes
+if [ "${1:-}" = --closed-demo ]; then   # self-check of open_lanes
+  d=$(mktemp -d); ok=1; [ "$(open_lanes "$d" "normal normal2")" = "normal normal2" ] || ok=0
+  touch "$d/lanes.closed"; [ -z "$(open_lanes "$d" "normal normal2")" ] || ok=0
+  rm -rf "$d"; [ $ok = 1 ] && { echo "closed demo ok"; exit 0; }; echo "closed demo FAILED"; exit 1
+fi
 if [ "${1:-}" = --refute-demo ]; then   # self-check of lean_refute with fake tools
   d=$(mktemp -d); mkdir -p "$d/leases" "$d/tools"; echo "{}" > "$d/leases/U-1.json"; echo "{}" > "$d/leases/U-2.json"
   printf '#!/bin/sh\ncase $1 in *U-2*) exit 1;; esac; echo x > "$2"\n' > "$d/tools/refutable.sh"
@@ -151,7 +159,7 @@ auto() { # $1 = lane, $2 = id
     # one-NOT positive / its negation, rc 2 or 3: out_of_time on any slot, never a lane (Orchestrator 2026-11-29: 7 handoffs, 0 PRs)
     if { [ $rc = 2 ] || [ $rc = 3 ]; } && [ "$mode" != keep ] && [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ] && \
        grep -qE "\"title\": \"(At fan-in two, one NOT gate saves nothing on edges|It is false that: Can one NOT gate shorten edge detection)" "$o/$i.json"; then
-      why=$(grep -oE "onenot gate: M >= 16|triage: lsg 15 [A-Za-z]+, 14 [A-Za-z]+, 13 [A-Za-z]+|onenot liveg <= 14: [a-z0-9]+|onenot_(sol|cs8)_gen rc=[0-9]+" "$o/auto-$i.log" | tail -2 | tr "\n" " ")
+      why=$(grep -oE "onenot gate: M >= 16|triage: lsg 15 [A-Za-z]+, 14 [A-Za-z]+, 13 [A-Za-z]+|onenot liveg <= 14: [a-z0-9]+|onenot_(sol|cs8)_gen rc=[0-9]+|onenot16_gen M=1[56] fit rc=[0-9]+" "$o/auto-$i.log" | tail -2 | tr "\n" " ")
       [[ "$lease" =~ ^[0-9a-f-]{36}$ ]] && curl -sS --max-time 20 -X POST "$desk/release?lease=$lease&reason=out_of_time" >/dev/null 2>&1
       rm -f "$o/busy-$l"; lg "AUTO-RELEASED $l $i out_of_time (one-NOT out of reach: ${why:-?}rc=$rc)"; exit; fi
     # re-offer of a unit released out_of_time < 24 h ago: autosolve ran (a generator may be new since), never a lane (Orchestrator 2026-11-29)
@@ -166,7 +174,7 @@ auto() { # $1 = lane, $2 = id
     # 65 pts, released with 3 lanes free)
     if [ "$mode" = auto ] && { [ $rc = 2 ] || [ $rc = 3 ]; }; then
       exec 8>"$o/manager.lock"; flock 8
-      for n in $normal; do [ -s "$o/busy-$n" ] && continue
+      for n in $(open_lanes "$o" "$normal"); do [ -s "$o/busy-$n" ] && continue
         echo "$i" > "$o/busy-$n"; rm -f "$o/busy-$l"; lg "AUTO-HANDOFF $l $n $i (rc=$rc)"; lg "LEASED $n $i $o/$i.json"; exit; done
       exec 8>&-
       keep_unit "$i" && { hold_move "$o" "$l" "$i" || lg "AUTO-HOLD $l $i (rc=$rc, no lane free, no hold slot free: waits in $l)"; exit; }
@@ -383,14 +391,14 @@ orphans_unlocked() { # an auto slot whose autosolve died (killed at 04:50 on 202
   # working): busy file older than 10 min and no autosolve.sh for its unit -> a free NORMAL_LANES lane takes it, else released
   local s b id n lease
   for s in hold1 hold2 hold3 hold4; do b=$OUT/busy-$s; [ -s "$b" ] || continue; id=$(cat "$b")   # held units first
-    for n in $NORMAL_LANES; do [ -s "$OUT/busy-$n" ] && continue
+    for n in $(open_lanes "$OUT" "$NORMAL_LANES"); do [ -s "$OUT/busy-$n" ] && continue
       echo "$id" > "$OUT/busy-$n"; rm -f "$b"; log "AUTO-HANDOFF $s $n $id (held)"; log "LEASED $n $id $OUT/$id.json"; continue 2; done
   done
   for s in $AUTO_LANES; do b=$OUT/busy-$s; [ -s "$b" ] || continue; id=$(cat "$b")
     keep_unit "$id" && ! pgrep -f "autosolve.sh .*$id\.json" >/dev/null && hold_move "$OUT" "$s" "$id" && continue   # also held before this change
     [ -n "$(find "$b" -mmin +10)" ] && ! pgrep -f "autosolve.sh .*$id\.json" >/dev/null || continue
     keep_unit "$id" || log "AUTO-ORPHAN $s $id"   # a held L-lib / L-pcx unit (AUTO-HOLD) comes here at every beat, quietly
-    for n in $NORMAL_LANES; do [ -s "$OUT/busy-$n" ] && continue
+    for n in $(open_lanes "$OUT" "$NORMAL_LANES"); do [ -s "$OUT/busy-$n" ] && continue
       echo "$id" > "$OUT/busy-$n"; rm -f "$b"; log "AUTO-HANDOFF $s $n $id (orphan)"; log "LEASED $n $id $OUT/$id.json"; continue 2; done
     keep_unit "$id" && continue
     lease=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["lease"]["id"])' "$OUT/$id.json" 2>/dev/null)
