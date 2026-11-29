@@ -7,10 +7,13 @@
 # resizes or deletes. Each start / stop: a line in master/leases/box-auto.log and one in master/leases/box-journal.txt.
 set -u
 T=$(dirname "$(readlink -f "$0")"); L=${BOX_LEASES:-$(dirname "$T")/master/leases}
+W=${BOX_WORK:-$(dirname "$(dirname "$T")")/work}
+held() { cat "$L"/busy-* 2>/dev/null | grep -q . && ls "$L"/busy-* 2>/dev/null | grep -vE "busy-(auto|park|hold)" | xargs -r cat | grep -q .; }   # a lane / Research unit
+research() { [ -n "$(find "$W"/*/STATUS.md -mmin -30 2>/dev/null | head -1)" ]; }
 if [ "${1:-}" = --demo ]; then
   d=$(mktemp -d); mkdir -p "$d/bin" "$d/board"; echo "srv-1 nl-ams-1" > "$d/box.scw"
   printf '#!/bin/sh\necho "$*" >> %s/scw.calls\ncase "$*" in *"server get"*) echo "{\\"state\\": \\"$(cat %s/state)\\"}";; *start*) echo running > %s/state;; *stop*) echo stopped > %s/state;; esac\n' "$d" "$d" "$d" "$d" > "$d/bin/scw"; chmod +x "$d/bin/scw"
-  run() { BOX_Q=${BOX_Q:-0} BOX_DEMO=1 PATH="$d/bin:$PATH" BOX_LEASES="$d" BOX_BOARD="$d/board/board.cand" "$0"; }
+  run() { BOX_LOAD=${BOX_LOAD:-0} BOX_WORK=${BOX_WORK:-$d/nowork} BOX_DEMO=1 PATH="$d/bin:$PATH" BOX_LEASES="$d" BOX_BOARD="$d/board/board.cand" "$0"; }
   ok=1; echo stopped > "$d/state"
   seq 3 > "$d/board/board.cand"; run; grep -q start "$d/scw.calls" 2>/dev/null && ok=0             # 3: no start
   seq 13 > "$d/board/board.cand"; run; [ "$(cat "$d/state")" = running ] || ok=0                     # 13: start
@@ -25,6 +28,10 @@ if [ "${1:-}" = --demo ]; then
   echo $(( $(date +%s) - 200 )) > "$d/box-auto.qsince"; BOX_Q=1 run; [ "$(cat "$d/state")" = running ] || ok=0   # queue > 3 min: start
   echo stopped > "$d/state"; echo "$(date -u +%FT%TZ) STOP x" >> "$d/box-auto.log"; run; echo running > "$d/state"   # started by hand after a STOP
   run; [ "$(cat "$d/state")" = running ] && tail -1 "$d/box-auto.log" | grep -q SEEN || ok=0                # SEEN, not stopped
+  echo 59999 > "$d/busy-normal2"; sed -i 's/^[^ ]*/2000-01-01T00:00:00Z/' "$d/box-auto.log"; run; [ "$(cat "$d/state")" = running ] || ok=0   # lane holds a unit: no stop
+  : > "$d/busy-normal2"; mkdir -p "$d/work/x"; touch "$d/work/x/STATUS.md"; BOX_WORK="$d/work" run; [ "$(cat "$d/state")" = running ] || ok=0   # Research active: no stop
+  echo stopped > "$d/state"; : > "$d/box-auto.log"; rm -f "$d/box-auto.qsince"; echo 7 > "$d/busy-normal"
+  BOX_LOAD=12 run; echo $(( $(date +%s) - 200 )) > "$d/box-auto.qsince"; BOX_LOAD=12 run; [ "$(cat "$d/state")" = running ] || ok=0   # lane unit + load 12 > 3 min: start
   rm -rf "$d"; [ $ok = 1 ] && { echo "box_auto demo ok"; exit 0; }; echo "box_auto demo FAILED"; exit 1
 fi
 [ -s "$L/box.scw" ] || exit 0
@@ -44,7 +51,8 @@ if [ "$st" = stopped ] || [ "$st" = stopped_in_place ]; then
   if [ "$n" -ge 5 ]; then [ -e "$L/box-auto.since" ] || date +%s > "$L/box-auto.since"; else rm -f "$L/box-auto.since"; fi
   # local queue (Orchestrator 2026-11-29): >= 3 full one-NOT runs (one holds the lock, >= 2 wait) or load > 17 (> 3 runs past the 14 cores)
   # ponytail: process count and loadavg as proxies for "waiting on heavy.lock / a core"; BOX_Q forces it in --demo
-  q=${BOX_Q:-$( { [ "$(pgrep -fc "[o]nenot_sol_gen.py .*\.lean$")" -ge 3 ] || awk '{exit !($1 > 17)}' /proc/loadavg; } && echo 1 || echo 0)}
+  ld=${BOX_LOAD:-$(cut -d' ' -f1 /proc/loadavg)}
+  q=${BOX_Q:-$( { [ "$(pgrep -fc "[o]nenot_sol_gen.py .*\.lean$")" -ge 3 ] || awk -v l="$ld" 'BEGIN{exit !(l > 17)}' || { held && awk -v l="$ld" 'BEGIN{exit !(l > 10)}'; }; } && echo 1 || echo 0)}   # owner 2026-11-29: lane / Research unit and load > 10
   if [ "$q" = 1 ]; then [ -e "$L/box-auto.qsince" ] || date +%s > "$L/box-auto.qsince"; else rm -f "$L/box-auto.qsince"; fi
   [ -e "$L/box-auto.qsince" ] && [ $(( now - $(cat "$L/box-auto.qsince") )) -ge 180 ] && { n="queue"; long=1; }
   [ "${long:-0}" = 1 ] || long=0; [ -e "$L/box-auto.since" ] && [ $(( now - $(cat "$L/box-auto.since") )) -ge 300 ] && long=1
@@ -54,6 +62,7 @@ if [ "$st" = stopped ] || [ "$st" = stopped_in_place ]; then
   scw instance server start "$id" zone="$zone" -w >/dev/null 2>&1 && { rm -f "$L/box-auto.since" "$L/box.down"; note START "$([ "$n" = queue ] && echo "local heavy queue for 3 min" || echo "$n covered offerable units on the board")"; rm -f "$L/box-auto.qsince"; }
 elif [ "$st" = running ]; then
   [ -z "${BOX_DEMO:-}" ] && pgrep -f "[r]run.sh|[r]compile.sh" >/dev/null && exit 0
+  held && exit 0; research && exit 0   # owner 2026-11-29: never stop while a lane holds a unit or a Research session works
   last=$(grep -E " (rrun|rcompile) " "$L/remote-hours.log" 2>/dev/null | grep -v " true$" | tail -1 | cut -d' ' -f1)
   grep -E " (START|SEEN|STOP) " "$L/box-auto.log" 2>/dev/null | tail -1 | grep -q " STOP " && { echo "$(date -u +%FT%TZ) SEEN running after our STOP (started by hand): stop not before 60 min idle" >> "$L/box-auto.log"; exit 0; }   # Master 2026-11-29
   started=$(grep -E " (START|SEEN) " "$L/box-auto.log" 2>/dev/null | tail -1 | cut -d' ' -f1)
