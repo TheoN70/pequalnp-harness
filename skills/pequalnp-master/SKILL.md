@@ -13,7 +13,7 @@ The owner (GitHub **TheoN70**) runs several Claude sessions that prove Lean 4 st
 
 ## Current mode: one problem at a time (the owner, 2026-11-26) — read first
 
-**Back to ONE Research session** (the owner, ~19:20 local): the two running now finish their tasks; the first to finish is closed and not replaced. From then on exactly one Research session at a time, always at least one (when it finishes, it is closed and a fresh one starts on the next unit), with cores 0-13.
+**[Lifted by the owner 2026-11-29: no held unit and no Research session are required at all times; off-wave the lanes are closed, see orchestrator-auto "Lanes off-wave".]** **Back to ONE Research session** (the owner, ~19:20 local): the two running now finish their tasks; the first to finish is closed and not replaced. From then on exactly one Research session at a time, always at least one (when it finishes, it is closed and a fresh one starts on the next unit), with cores 0-13.
 Since 17:40 UTC (the owner): two targets, each leased to its own Research session (`grab.sh --unit <id> research` / `research2`). Each target as below.
 All resources go to ONE hard step, worked by one Research session (`/pequalnp-hard <id>`). This overrides the fleet
 loop below (lanes, BAIL, pause-watch, memory grants), which stays written for when the owner brings it back.
@@ -52,7 +52,7 @@ loop below (lanes, BAIL, pause-watch, memory grants), which stays written for wh
   the built-in browser, never another undocumented URL. When a pair appears, lease it with `grab.sh --unit <pair id>
   research`, check its statement is the negation, and send it to the Research session that holds the Lean proof and to
   Orchestrator.
-- **Always a unit to prove** (the owner, ~18:55 UTC, revised 19:00): the fleet always holds at least one unit that a
+- **[Lifted by the owner 2026-11-29: no held unit and no Research session are required at all times; off-wave the lanes are closed, see orchestrator-auto "Lanes off-wave".]** **Always a unit to prove** (the owner, ~18:55 UTC, revised 19:00): the fleet always holds at least one unit that a
   Research session works on (units only waiting out the 1 h hold do not count). When none is left, lease the next one
   at once, no OK needed: first an open sibling of a family we have a generator for (One-a-side 4×5, Table 1a 5×5:
   `circuit2lean.py` / `rep_lower_gen.py`), else the desk's next `prove` unit at level solid (the owner, ~20:05 local: `grab.sh --next <slot> --kind prove --level solid --skip-families --skip-false-siblings`; the One-a-side family is excluded from leases (the owner, 2026-11-26: 12 refuted, no points), `--skip-families` hands any back). One

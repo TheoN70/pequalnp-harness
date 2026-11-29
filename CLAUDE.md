@@ -15,14 +15,14 @@ the handle holds at once (`capacity`), so leases are a shared, scarce resource: 
 
 ## Operating mode: one problem at a time (the owner, 2026-11-26)
 
-**Back to ONE Research session** (the owner, ~19:20 local): the two running now finish their tasks; the first to finish is closed and not replaced. From then on exactly one Research session at a time, always at least one (when it finishes, it is closed and a fresh one starts on the next unit), with cores 0-13.
+**[Lifted by the owner 2026-11-29: no held unit and no Research session are required at all times; off-wave the lanes are closed, see orchestrator-auto "Lanes off-wave".]** **Back to ONE Research session** (the owner, ~19:20 local): the two running now finish their tasks; the first to finish is closed and not replaced. From then on exactly one Research session at a time, always at least one (when it finishes, it is closed and a fresh one starts on the next unit), with cores 0-13.
 **Since 17:40 UTC: two problems at once** (the owner). Two Research sessions, one target each, each holding its own
 lease (`busy-research`, `busy-research2`); cores split 0-6 / 7-13, memory = "disponible" − 4 GB split between them.
 Everything below that says "one" Research session or cores 0-13 applies per session within its half.
 **Autonomy rules** (the owner, 18:50 UTC): a unit triage finds true is leased by Master at once and proved and
 submitted with no further OK; a held unit refuted with its negation proved in Lean is released `statement_seems_false`
 by Master 1 h later if no refute twin appeared (details in the master and pequalnp-hard skills).
-**Always a unit to prove** (the owner, ~18:55 UTC, revised 19:00): the fleet always has at least one held unit
+**[Lifted by the owner 2026-11-29: no held unit and no Research session are required at all times; off-wave the lanes are closed, see orchestrator-auto "Lanes off-wave".]** **Always a unit to prove** (the owner, ~18:55 UTC, revised 19:00): the fleet always has at least one held unit
 that a Research session works on. When none is left, Master leases the next one at once (sibling of a family we have a
 generator for first, else the desk's next `prove` unit), with no OK needed. Not one lease per session: a Research
 session that has finished its task is deleted by Orchestrator, never reused (it burns context); the next unit gets a
@@ -132,7 +132,7 @@ Any other undocumented pequalnp.com URL stays forbidden: never probe one.
 6. A named unit (Master only): `bash master/grab.sh --unit <id> [--proof] <lane|research>` leases exactly that unit
    (`&gap=<id>&another=1`; `--proof` adds `&have=proof`, only with a checked proof in hand), writes `leases/<id>.json` and
    `busy-<lane>`, logs `LEASED` (or `UNIT-REFUSED` + the desk's reason, exit 4). It runs beside the collector, which beats it.
-7. The desk's next unit for a slot (Master only, rule "Always a unit to prove"): `bash master/grab.sh --next <slot>
+7. The desk's next unit for a slot (Master only; the rule "Always a unit to prove" was lifted on 2026-11-29): `bash master/grab.sh --next <slot>
    [--kind prove] [--level solid|hard|open]` writes `leases/<id>.json` and `busy-<slot>`, logs `LEASED`; nothing offered:
    `EMPTY` + `retry_after_s`, exit 5 (wait that long); a unit already held: `UNIT-HELD`, exit 6, never released.
    `--skip-false-siblings`: a RepSizeAtMost unit shown false by `rep_lower_gen.py --is-false` (k <= |R|-2 by counting,
