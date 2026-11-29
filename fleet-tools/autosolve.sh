@@ -74,7 +74,7 @@ elif [ "${ONENOT_SOL:-1}" = 1 ] && grep -qE '"title": "(At fan-in two, one NOT g
   else
   [ -s "$PENP/master/leases/box" ] && [ -z "${PNP_BOX:-}" ] && [ -z "${LOCAL_ONLY:-}" ] && "$T/rrun.sh" -- true && export PNP_BOX=$(cat "$PENP/master/leases/box")   # box down: local limits (1 check, <= 5 s)   # M = 15 compiles on the remote box (gitignored address; first proof 34228, PR #59441)
   ot=3000 ct=30m om=5G; [ -n "${PNP_BOX:-}" ] && ot=6000 ct=100m om=1G   # remote fit + full compile took 52 min on 34228
-  nl=1; [ -n "${PNP_BOX:-}" ] && nl=${ONENOT_PAR:-3}   # compiles on the box: 3 one-NOT runs at once (onenot.1-3.lock), else 1
+  nl=1; [ -n "${PNP_BOX:-}" ] && nl=${ONENOT_PAR:-6}   # compiles on the box: 6 one-NOT runs at once (onenot.1-6.lock; 3 on the 16-core box), else 1
   lk=; for i in $(seq 1 "$nl"); do exec 5>"$PENP/master/onenot.$i.lock"; flock -n 5 && { lk=$i; break; }; done
   [ -n "$lk" ] || { exec 5>"$PENP/master/onenot.1.lock"; flock -w "${ONENOT_WAIT_S:-1200}" 5 || { echo "every one-NOT slot busy" >&2; exit 6; }; }
   timeout "${ONENOT_S:-$ot}" env SOL_NO_LOCAL15=1 CAPMEM_RESERVE_G=${SOL_RESERVE_G:-2} "$T/capmem" -m $om -t $ct python3 -I "$T/onenot_sol_gen.py" "$lease" "$wt/$file"; rc=$?
@@ -95,7 +95,7 @@ else
 # signed two-lit at k >= 14: circsat needs ~4 min (L-meta-58881, 59070 found by lanes at 15), 600 s by default
 as_s=120; grep -qE '(FanInTwo|Monotone2) C ∧ C\.size ≤ [0-9]+ ∧ ∀ i j' "$lease" && as_s=600   # every two-lit form (Orchestrator 2026-11-29: 59/70 hit the 120 s cap, leaders take ~7 min)
 echo "autosolve.py limit ${AUTOSOLVE_S:-$as_s}s" >&2
-grep -q "FanInTwo C ∧ C\.size ≤ [0-9]* ∧ ∀ i j" "$lease" && c2=$("$T/slots" 2 2>/dev/null) && core=$c2   # box off: the race runs natural + reversed, one core each (box: 4 orders there)
+grep -q "FanInTwo C ∧ C\.size ≤ [0-9]* ∧ ∀ i j" "$lease" && c2=$("$T/slots" 2 2>/dev/null) && core=$c2   # box off: the race runs natural + reversed, one core each (box: 8 orders there, 0.2 GB peak for all 8)
 CAPMEM_WAIT_S=${CAPMEM_WAIT_S:-20} heavy ${AUTOSOLVE_MEM:-2G} "${AUTOSOLVE_S:-$as_s}s" "$lease" "$wt/.pnp/$id.circuit.json" "$T/sat-venv/bin/python" -I "$T/autosolve.py" "$lease" "$wt/.pnp/$id.circuit.json"
 rc=$?; [ $rc = 3 ] && exit 3; [ $rc = 2 ] && exit 4; [ $rc = 8 ] && exit 8; [ $rc = 0 ] || exit 2   # 8: none by one method (liverep / livetl)
 python3 -I "$T/circuit2lean.py" "$lease" "$wt/.pnp/$id.circuit.json" -o "$wt/$file" || exit 1

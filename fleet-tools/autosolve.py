@@ -269,10 +269,10 @@ def shrink1(c, n, table, rows, no_not, secs=20):
 def race_circsat(n, k, table, rows, no_not, par=None):
     """circsat on par input orders at once (natural, reversed, then seeded shuffles), one process each; the first answer
     wins and the others are killed. A circuit is mapped back to the original inputs; an UNSAT on any order is an UNSAT
-    (complete solver). par: RACE_PAR, else 4 on the box (run over ssh by rrun.sh), 2 locally. L-meta-58249: 10 min on
+    (complete solver). par: RACE_PAR, else 8 on the 32-core box (run over ssh by rrun.sh; 4 on the old 16-core box), 2 locally. L-meta-58249: 10 min on
     the natural order, < 1 min reversed (Master 2026-11-28)."""
     import multiprocessing as mp, random
-    par = int(os.environ.get("RACE_PAR") or (4 if os.environ.get("SSH_CONNECTION") else 2))
+    par = int(os.environ.get("RACE_PAR") or (8 if os.environ.get("SSH_CONNECTION") else 2))
     orders = [list(range(n)), list(range(n))[::-1]]
     rnd = random.Random(1)
     while len(orders) < par:

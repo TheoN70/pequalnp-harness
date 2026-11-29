@@ -36,8 +36,8 @@ if fr=$($S "df -BG --output=avail / | tail -1 | tr -dc 0-9" 2>/dev/null); then r
   [ "${fr:-0}" -ge "${BOX_DISK_MIN_G:-10}" ] || { echo "$(date -u +%FT%TZ) rrun refused: box has ${fr}G free" >> "$L/box-disk-low.log"; exit 76; }
 else
   [ -n "$(find "$L/box.fail1" -mmin -2 2>/dev/null)" ] && touch "$down" || touch "$L/box.fail1"; exit 76; fi
-# at most RRUN_MAX (20) jobs on the box at once; a job waits up to 2 min for a slot, then the caller runs it locally
-slot=; for w in $(seq 0 24); do for i in $(seq 1 "${RRUN_MAX:-20}"); do exec 6>"$L/boxjob.$i"; flock -n 6 && { slot=$i; break 2; }; done; sleep 5; done
+# at most RRUN_MAX (36; 20 on the 16-core box until 2026-11-29) jobs on the box at once, all in pnpbox.slice (BOX_MAX 115G of 125); a job waits up to 2 min for a slot, then the caller runs it locally
+slot=; for w in $(seq 0 24); do for i in $(seq 1 "${RRUN_MAX:-36}"); do exec 6>"$L/boxjob.$i"; flock -n 6 && { slot=$i; break 2; }; done; sleep 5; done
 [ -n "$slot" ] || exit 76
 [ -n "${RRUN_NOSYNC:-}" ] || flock "$L/box-sync.lock" "$0" --sync >/dev/null 2>&1   # incremental: other sessions edit fleet-tools, the box must never run a stale copy
 t0=$(date +%s); tmp=$(mktemp -d)
@@ -49,7 +49,7 @@ for f in ${ins//,/ }; do
   $S "mkdir -p '$(dirname "$f")'" && scp -q -o BatchMode=yes "$src" "$box:$f" || exit 76; done
 for f in ${outs//,/ }; do $S "mkdir -p '$(dirname "$f")'"; done
 q=; for a in "$@"; do q="$q '${a//\'/\'\\\'\'}'"; done
-$S "cd '$PWD' 2>/dev/null || cd /; systemd-run --scope -q -p MemoryMax=$mem -p MemorySwapMax=0 timeout $tmo $q"; rc=$?
+$S "cd '$PWD' 2>/dev/null || cd /; systemctl set-property --runtime pnpbox.slice MemoryMax=${BOX_MAX:-115G} 2>/dev/null; systemd-run --scope --slice=pnpbox.slice -q -p MemoryMax=$mem -p MemorySwapMax=0 timeout $tmo $q"; rc=$?
 [ $rc = 255 ] && rc=76   # ssh lost mid-run (often a busy box, not a dead one): no down marker; the caller reruns it locally   # ssh lost the box mid-run: the caller reruns it locally
 for f in ${outs//,/ }; do scp -q -o BatchMode=yes "$box:$f" "$f" 2>/dev/null; done
 [ -n "$here" ] && rsync -a --max-size=50M -e "ssh -o BatchMode=yes" "$box:$PWD/" ./ 2>/dev/null
