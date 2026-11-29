@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""onenot16_gen.py: one-NOT positive "saves nothing" on 8 vertices at M = 16, on NlkIas9's merged L_meta_53126 engine
+(open-goat/pequalnp-proofs#?, 54 merged files at M = 16 share it; 92 at M = 15, 9 at M = 14).
+
+usage: onenot16_gen.py <lease.json | merged.lean> <out.lean> [--gates JSON] [--rt-from merged.lean] [--tpl merged.lean]
+  --rt-from: take the restriction bounds of a merged file (tests); else they come from --rt JSON {Z: L} or liveg.
+The engine (everything before `def P5`) is copied verbatim; only the instance (onenot_sol_gen.instance(E, "all",
+drop1x=True): bit for bit 53126's), graph, witness and the tail are regenerated. The tail is our own grammar, sound by
+construction (every helper list only holds proven entries), not NlkIas9's private choices:
+  level k = 4..2: p_Z by imp_okEG1 on pr P(k+1) Z, g_Z by checkedGrade on G(k+1) (or gradeWeak at L-1 when FORM says so);
+  level 1: a single vertex whose bound a superset already has takes that one superset (instant); else every superset;
+  root: baseFloor on P1/G1, rejectMinimum on G1 with the 214 first-gate keys cut into blocks (mFull cover).
+"""
+import json, os, re, subprocess, sys
+HERE = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, HERE)
+import onenot_sol_gen as osg
+
+TPL = "L_meta_53126"
+OPT = "set_option maxRecDepth 100000 in\nset_option maxHeartbeats 0 in\n"
+
+def graph(src):
+    lit = re.search(r"\(\[([\d, ]+)\] : List ℕ\)", src).group(1)
+    L = [int(x) for x in lit.split(",")]
+    return "[%s]" % lit, [(L[2 * k], L[2 * k + 1]) for k in range(len(L) // 2)]
+
+def zs(E):
+    sub = lambda Z: [e for e in E if not (Z >> e[0] & 1 or Z >> e[1] & 1)]
+    return {k: [Z for Z in range(1, 256) if bin(Z).count("1") == k and sub(Z)] for k in range(1, 5)}
+
+def lst(es): return "[%s]" % ", ".join("(%d, %d)" % e for e in es)
+def chain(f, names, base): return "".join("%s %s (" % (f, n) for n in names) + base + ")" * len(names)
+
+def tail(E, rt, gw, blocks):
+    """rt: {Z: L} (Z absent = dropped); gw: set of Z whose g_Z is gradeWeak (bound L-1); blocks: [(mask, flag)] root cover"""
+    Z = {k: [z for z in v if z in rt] for k, v in zs(E).items()}
+    gl = lambda z: rt[z] - (z in gw)
+    out = ["def P5 : List (ℕ × ℕ) := []", "def G5 : List (ℕ × ℕ) := []",
+           "lemma P5ok : ∀ e ∈ P5, Imp [] e.1 e.2 := by simp [P5]", "lemma G5ok : ∀ e ∈ G5, HasGrade 1 e := by simp [G5]", ""]
+    def level(k):
+        for z in Z[k]:
+            out.append(OPT + "lemma p_%d : Imp [] %d %d :=\n  imp_okEG1 (e := (%d,%d)) (Q := pr P%d %d) (Q1 := pr G%d %d) (by decide +kernel)\n"
+                       "    (fun e he => P%dok e (List.mem_of_mem_filter he)) (fun e he => G%dok e (List.mem_of_mem_filter he))\n"
+                       % (z, z, rt[z], z, rt[z], k + 1, z, k + 1, z, k + 1, k + 1))
+            if z in gw: out.append("lemma g_%d : HasGrade 1 (%d,%d) := gradeWeak (t := 1) p_%d\n" % (z, z, gl(z), z))
+            else: out.append(OPT + "lemma g_%d : HasGrade 1 (%d,%d) :=\n  checkedGrade (before := G%d) (e := (%d,%d)) p_%d\n"
+                             "    (fun e he => by simpa [gradedRow] using G%dok e he) (by decide +kernel)\n" % (z, z, gl(z), k + 1, z, gl(z), z, k + 1))
+    def lists(k, extra=""):
+        out.append("def P%d : List (ℕ × ℕ) := %s ++ P%d" % (k, lst((z, rt[z]) for z in Z[k]), k + 1))
+        out.append(OPT + "lemma P%dok : ∀ e ∈ P%d, Imp [] e.1 e.2 := %s" % (k, k, chain("consFloor", ["p_%d" % z for z in Z[k]], "P%dok" % (k + 1))))
+        out.append("def G%d : List (ℕ × ℕ) := %s ++ G%d" % (k, lst((z, gl(z)) for z in Z[k]), k + 1))
+        out.append(OPT + "lemma G%dok : ∀ e ∈ G%d, HasGrade 1 e := %s\n" % (k, k, chain("consGrade", ["g_%d" % z for z in Z[k]], "G%dok" % (k + 1))))
+    for k in (4, 3, 2): level(k); lists(k)
+    for z in Z[1]:   # single vertices: supersets ordered by level, as 53126's qP_Z
+        sup = [(w, rt[w]) for k in (2, 3, 4) for w in Z[k] if w & z == z]
+        best = max((l for _, l in sup), default=-1)
+        q = [next(e for e in sup if e[1] == best)] if best >= rt[z] else sup
+        par = [e for e in sup if bin(e[0]).count("1") == 2]
+        qg = [] if best >= rt[z] else [next(e for e in par if e[1] == max(l for _, l in par))]
+        out.append("def qP_%d : List (ℕ × ℕ) := %s" % (z, lst(q)))
+        out.append(OPT + "lemma qP_%dok : ∀ e ∈ qP_%d, Imp [] e.1 e.2 := %s" % (z, z, chain("consFloor", ["p_%d" % w for w, _ in q], "P5ok")))
+        out.append("def qPG_%d : List (ℕ × ℕ) := %s" % (z, lst(qg)))
+        out.append(("lemma qPG_%dok : ∀ e ∈ qPG_%d, HasGrade 1 e := by simp [qPG_%d]" % (z, z, z)) if not qg else
+                   OPT + "lemma qPG_%dok : ∀ e ∈ qPG_%d, HasGrade 1 e := %s" % (z, z, chain("consGrade", ["g_%d" % w for w, _ in qg], "G5ok")))
+        out.append(OPT + "lemma p_%d : Imp [] %d %d :=\n  imp_okEG1 (e := (%d,%d)) (Q := qP_%d) (Q1 := qPG_%d) (by decide +kernel)\n    qP_%dok qPG_%dok\n"
+                   % (z, z, rt[z], z, rt[z], z, z, z, z))
+        if z in gw or best >= rt[z]:
+            gw.add(z); out.append("lemma g_%d : HasGrade 1 (%d,%d) := gradeWeak (t := 1) p_%d\n" % (z, z, gl(z), z))
+        else:
+            gq = [(w, gl(w)) for w, _ in q]
+            out.append("def qG_%d : List (ℕ × ℕ) := %s" % (z, lst(gq)))
+            out.append(OPT + "lemma qG_%dok : ∀ e ∈ qG_%d, HasGrade 1 e := %s" % (z, z, chain("consGrade", ["g_%d" % w for w, _ in gq], "G5ok")))
+            out.append(OPT + "lemma g_%d : HasGrade 1 (%d,%d) :=\n  checkedGrade (before := qG_%d) (e := (%d,%d)) p_%d\n"
+                       "    (fun e he => by simpa [gradedRow] using qG_%dok e he) (by decide +kernel)\n" % (z, z, gl(z), z, z, gl(z), z, z))
+    lists(1)
+    out.append("def basePAct : List (ℕ × ℕ) := P1\nlemma basePActok : ∀ e ∈ basePAct, Imp [] e.1 e.2 := P1ok")
+    top = max(Z[1], key=lambda z: (gl(z), -z))
+    out.append("def baseGAct : List (ℕ × ℕ) := %s" % lst([(top, gl(top))]))
+    out.append(OPT + "lemma baseGActok : ∀ e ∈ baseGAct, HasGrade 1 e := consGrade g_%d (G5ok)" % top)
+    out.append("def rootGAct : List (ℕ × ℕ) := G1\nlemma rootGActok : ∀ e ∈ rootGAct, HasGrade 1 e := G1ok\n")
+    out.append(OPT + "lemma baseFloor : Imp [] 0 15 :=\n  imp_okEG1 (e := (0,15)) (Q := basePAct) (Q1 := baseGAct) (by decide +kernel)\n    basePActok baseGActok\n")
+    out.append("noncomputable def rootCheck (p : ℕ × ℕ) : Bool := !BinarySearch.chk [] (rootGAct) 0 15 1 p.1 p.2\n")
+    for i, (m, f) in enumerate(blocks): out.append(OPT + "lemma case_%d : rootCheck (0x%x, %d) = true := by decide +kernel" % (i, m, f))
+    out.append("def firstCases : List (ℕ × ℕ) := [%s]" % ", ".join("(0x%x, %d)" % b for b in blocks))
+    out.append(OPT + "lemma casesCover : mFull firstCases = true := by decide +kernel")
+    out.append("lemma allFirst : ∀ p ∈ firstCases, rootCheck p = true := by\n  intro p hp\n"
+               "  simp only [firstCases, List.mem_cons, List.not_mem_nil, or_false] at hp\n  rcases hp with %s\n%s\n"
+               % (" | ".join(["rfl"] * len(blocks)), "\n".join("  · exact case_%d" % i for i in range(len(blocks)))))
+    return "\n".join(out)
+
+def blocks6(MM=214, w=6):   # 53126's cover: w keys per case, the last one carries flag 1
+    b = [((((1 << w) - 1) << s) & ((1 << MM) - 1), 0) for s in range(0, MM, w)]
+    b[-1] = (b[-1][0], 1); return b
+
+def render(tpl, E, lit, sid, gates, rt, gw, blocks):
+    eng, rest = tpl.split("\ndef P5 : List (ℕ × ℕ) := []\n", 1)
+    end = rest[rest.index("lemma signedImpossible"):]
+    OL = re.search(r"decide \(∃ i < \((\[[\d, ]+\]) : List ℕ\)", tpl).group(1)
+    OE = graph("([%s] : List ℕ)" % OL[1:-1])[1]
+    src = eng + "\n" + tail(E, rt, set(gw), blocks) + "\n\n" + end
+    for a, op in (("(x %d && x %d)", "||"), ("(rawP.getD %d 0 &&& rawP.getD %d 0)", "|||")):
+        o = osg.flat(OE, a, op); assert o in src, a; src = src.replace(o, osg.flat(E, a, op))
+    src = src.replace(OL, lit).replace(TPL, sid)
+    I = osg.instance(E, rows="all", drop1x=True); h = lambda x: "0x%x" % x
+    def sub(pat, new):
+        nonlocal src
+        assert len(re.findall(pat, src, re.M)) == 1, pat
+        src = re.sub(pat, lambda _: new, src, flags=re.M)
+    sub(r"^def NN : Nat := \d+$", "def NN : Nat := %d" % I["NN"])
+    for k in ("AA", "HX", "HY"): sub(r"^def %s : Nat := 0x[0-9a-f]+$" % k, "def %s : Nat := %s" % (k, h(I[k])))
+    sub(r"^def TG : ℕ := 0x[0-9a-f]+$", "def TG : ℕ := %s" % h(I["TG"]))
+    sub(r"^def rawP : List ℕ := \[.*\]$", "def rawP : List ℕ := [%s]" % ", ".join(h(w) for w in I["raw"]))
+    sub(r"^def segsX : List \(ℕ × ℕ\) := .*$", "def segsX : List (ℕ × ℕ) := %s" % str(I["segX"]))
+    sub(r"^def segsY : List \(ℕ × ℕ\) := .*$", "def segsY : List (ℕ × ℕ) := %s" % str(I["segY"]))
+    sub(r"^def CC : List PEqualNP\.CircuitLowerBounds\.Gate := .*$",
+        "def CC : List PEqualNP.CircuitLowerBounds.Gate := [%s]" % ", ".join("⟨.%s, [%d, %d]⟩" % g for g in gates))
+    return src
+
+def main():
+    a = sys.argv[1:]; inp, outp = a[0], a[1]
+    clone = os.path.join(HERE, "..", "..", "pequalnp-proofs")
+    tpl = open(a[a.index("--tpl") + 1]).read() if "--tpl" in a else subprocess.run(
+        ["git", "-C", clone, "show", "upstream/main:lean/PEqualNP/Outside/%s.lean" % TPL], capture_output=True, text=True, check=True).stdout
+    if inp.endswith(".lean"):   # a merged file: its graph, witness, id (tests)
+        s = open(inp).read(); sid = re.search(r"^namespace PEqualNP\.Outside\.(\w+)$", s, re.M).group(1)
+        gates = [(o, int(x), int(y)) for o, x, y in re.findall(r"⟨\.(and|or|not), \[(\d+), (\d+)\]⟩", re.search(r"^def CC .*$", s, re.M).group(0))]
+    else:
+        g = json.load(open(inp))["gap"]; s = g["statement"]; sid = g["id"].replace("-", "_")
+        gates = [tuple(x) for x in json.loads(a[a.index("--gates") + 1])] if "--gates" in a else None
+    lit, E = graph(s)
+    if gates is None:
+        w = osg.lsg_witness(E, 16, 60)
+        if not w: print("no 16-gate AND/OR witness from lsg", file=sys.stderr); sys.exit(2)
+        gates = w
+    if "--rt-from" in a:
+        r = open(a[a.index("--rt-from") + 1]).read()
+        rt = {int(z): int(l) for z, l in re.findall(r"^lemma p_(\d+) : Imp \[\] \d+ (\d+) :=", r, re.M)}
+        gw = {int(z) for z in re.findall(r"^lemma g_(\d+) : HasGrade 1 \(\d+,\d+\) := gradeWeak", r, re.M)}
+    else:
+        rt = json.loads(a[a.index("--rt") + 1]); rt = {int(k): v for k, v in rt.items()}; gw = set()
+    src = render(tpl, E, lit, sid, gates, rt, gw, blocks6())
+    open(outp, "w", encoding="utf-8").write(src)
+    print("wrote %s: %d bytes, %d restrictions" % (outp, len(src.encode()), len(rt)))
+
+if __name__ == "__main__":
+    main()

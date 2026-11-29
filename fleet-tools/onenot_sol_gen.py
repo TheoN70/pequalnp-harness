@@ -27,7 +27,8 @@ def liveg(edges, lo=0, hi=16):
     gs = re.findall(r"w\d+ = (and|or) \[(\d+), (\d+)\]", o.split("FOUND", 1)[1])
     return int(m[0]), [(op, int(a), int(b)) for op, a, b in gs]
 
-def instance(E, rows="true64"):   # rows: the 64 smallest true points (29168) or all 256 points (M = 15 files)
+def instance(E, rows="true64", drop1x=False):   # rows: the 64 smallest true points (29168) or all 256 points (M = 15 files);
+    # drop1x: no X group for a t with a single pair (NlkIas9's M = 16 L_meta_53126: the pair stays in its Y group)
     R = 1 << N; tv = lambda a: any(a >> i & 1 and a >> j & 1 for i, j in E)
     ones = [a for a in range(R) if tv(a)]
     mins = [a for a in ones if all(not tv(a ^ (1 << i)) for i in range(N) if a >> i & 1)]
@@ -38,6 +39,7 @@ def instance(E, rows="true64"):   # rows: the 64 smallest true points (29168) or
         if t in mins: P |= {(t, 0)} | {(t, f) for f in maxs}
     co = [(r, 0, "") for r in (ones[:64] if rows == "true64" else range(R))]
     for t in sorted({t for t, _ in P}):
+        if drop1x and sum(u == t for u, _ in P) == 1: continue
         co += [(t, f, "A") for (u, f) in sorted(P) if u == t]; co.append((0, 0, "x"))
     for f in sorted({f for _, f in P}):
         co += [(t, f, "A") for (t, g) in sorted(P, key=lambda p: (p[1], p[0])) if g == f]; co.append((0, 0, "y"))
