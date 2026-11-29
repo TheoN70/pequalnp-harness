@@ -245,7 +245,7 @@ def load(path):
         r = 0
         for d in reversed(L): r = (r << 5) + d
         return r
-    return dict(src=src, E=E, lz=lz, mz=mz, wires=wires, cut3=cut3, pL=pL)
+    return dict(src=src, E=E, lz=lz, mz=mz, wires=wires, cut3=cut3, pL=pL, raw=raw, MM=int(re.search(r"^def MM : ℕ := (\d+)$", src, re.M).group(1)))
 
 def leaves(D):
     out = []
@@ -268,3 +268,58 @@ if __name__ == "__main__":
         if not rn.startswith("bs1"): continue   # grade 1 only: table1 (grades 2, 3 use other tables)
         t0 = time.time(); r = runner(D, rn, table1)(k, t, z, [D["wires"][w] for w in ws])
         print("%s %s %d %d -> %s (%.1fs)" % (name, rn, k, t, r, time.time() - t0), flush=True)
+
+# ---- the root check `BinarySearch.chk E Q Z K t H ph` (the gcheck lemmas) ----
+def pL(L):
+    r = 0
+    for d in reversed(L): r = (r << 5) + d
+    return r
+
+def mkW(P, s):
+    a = pL([1 if (s & n) == 0 else 0 for n in P]); b = pL([1 if (s & n) == n else 0 for n in P])
+    return W(s, a, b, a | b, 3)
+
+def addS(o, v):                     # sorted by decreasing s, no duplicate s
+    for i, w in enumerate(v):
+        if w.s <= o.s: return v if o.s == w.s else v[:i] + [o] + v[i:]
+    return v + [o]
+
+def avl(P, m, L):
+    r = []
+    for w in reversed(L):
+        x = w & m
+        if x != 0 and x != m: r = addS(mkW(P, x), r)
+    return r
+
+class Root:
+    def __init__(self, D, MM):
+        self.D, self.E, self.MM = D, D["E"], MM
+    def hb(self, H, x): return (H >> (x % self.MM)) & 1 == 1
+    def pairsC(self, H, h, xs):
+        return any(self.hb(H, xs[i].s + xs[j].s) and h(xs[i], xs[j]) for i in range(len(xs)) for j in range(i + 1, len(xs)))
+    def anySub(self, d, l, v, c, h):
+        E = self.E
+        if not v: return h([])
+        w, t = v[0], v[1:]
+        if self.anySub(d, l, t, c | E.sp(d, l, w.s), lambda r: h([w] + r)): return True
+        return (c | E.cov(d, l, t)) == l and self.anySub(d, l, t, c, h)
+    def topC(self, l, m, g, K, H, ph, k, t, z, v, runner_wrap=None):
+        E = self.E
+        if len(v) <= 1: return True
+        look1 = E.look1(l, m, g, K, K); look = E.look(l, m, g, K)
+        if runner_wrap: look1, look = runner_wrap("first", look1), runner_wrap("plain", look)
+        def inner(y):
+            if E.node(lambda zz: (lambda vv: look1(sub(k, 1), t, zz, vv)), t > 0, l, m, g, sub(sub(k, t), y), len(v), z, v,
+                      lambda h, xs: self.pairsC(H, h, E.fs(xs))): return True
+            return ph == 1 and E.mv(look, l, m, g, k, t, z, v, y)
+        return E.tst(t > 0, l, sub(k + 1, t), v, inner)
+    def chk(self, Q, Z, K, t, H, ph, runner_wrap=None):
+        D, E = self.D, self.E
+        l, m = D["lz"](Z), D["mz"](Z); P = [D["mz"](e[0]) for e in Q]
+        g = pL([16] * len(Q)); B = pL([16 + sub(sub(K, t), e[1]) for e in Q]); p = 0   # E = []: pwr = 0
+        v = avl(P, m, D["raw"])
+        def startv(r):
+            if not (p == 0 or any(w.s == p for w in r)): return False
+            if len(r) > sub(K + 1, t): return False
+            return E.child(lambda zz: (lambda rr: self.topC(l, m, g, K, H, ph, K, t, zz, rr, runner_wrap)), g, lambda h: h(r), sub(B, sum(w.c for w in r)))
+        return self.anySub(t > 0, l, v, 0, startv)
