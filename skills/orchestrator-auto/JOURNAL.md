@@ -292,3 +292,7 @@ PAUSED by the owner at 07:56 UTC on 2026-11-27 (collector off, lanes closed, lan
 - Woke Master: BAILs for 59487/59385 (leased 05:08 to idle lanes), restart board loop + box_auto.
 - Owner's plan via the Owner session. Decided order: (2) sparse + (3) disk/RAM guard + stall alert → Harness2 now; (4) box_auto already exists; (5) done. (1) whole autosolve on the box: **deferred**. Searches and sol_fit compiles are already remote; the local check must stay local; the night's stall was the disk. (1) is only worth it if Scout's review of the 20-22h burst (352 leased / 6 auto-submitted) shows local saturation. Volume 200 GB and 32-core resize: not asked of the owner without a measured need.
 - Scout: wave review of 20-22h by family and rc.
+
+## 2026-11-29 05:15 UTC: hold before the next wave (owner)
+- Owner (via Owner session): "On va préparer la prochaine vague avant de relancer les recherches". Countermanded my 05:10 restart: Master to beats-only (no new leases, held units beaten and finished), no board loop / box_auto until the owner's go.
+- Checklist sent to the owner: sparse commit, disk/RAM guard, stall alert, two-lit timings (Harness2/4); box_auto check (Master+Harness2); 20-22h wave review (Scout). Go asked when all 7 are done.
