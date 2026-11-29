@@ -143,6 +143,13 @@ auto() { # $1 = lane, $2 = id
 pr_open() { [ "$(gh pr list -R open-goat/pequalnp-proofs --state open --search "$1 in:title" --json title,author --jq "[.[]|select(.title==\"$1\" and .author.login!=\"$H\")]|length" 2>/dev/null)" -gt 0 ] 2>/dev/null; }
 taken() { pr_open "$1" && return 0
   python3 -I -c 'import json,sys; t=json.load(open(sys.argv[1]))["gap"]["title"]; sys.exit(0 if t.startswith(("False:","It is false that")) else 1)' "$2" 2>/dev/null && pr_open "${1%-*}-$(( ${1##*-} - 1 ))"; }
+# title matches SKIP_FAMILIES (default One-a-side promise; empty = none): every lease path hands it back (Orchestrator 2026-11-29)
+fam() { [ -n "${SKIP_FAMILIES-One-a-side promise}" ] && python3 -I -c 'import json,re,sys; sys.exit(0 if re.search(sys.argv[2], str(json.load(open(sys.argv[1]))["gap"].get("title",""))) else 1)' "$1" "${SKIP_FAMILIES-One-a-side promise}" 2>/dev/null; }
+if [ "${1:-}" = --fam-demo ]; then
+  d=$(mktemp -d); echo '{"gap":{"title":"Can one NOT gate shorten edge detection on G"}}' > "$d/e.json"; echo '{"gap":{"title":"One-a-side promise x"}}' > "$d/o.json"; echo '{"gap":{"title":"x"}}' > "$d/x.json"; ok=1
+  SKIP_FAMILIES='One-a-side promise|Can one NOT gate shorten edge detection' fam "$d/e.json" || ok=0; fam "$d/o.json" || ok=0; fam "$d/x.json" && ok=0; SKIP_FAMILIES= fam "$d/o.json" && ok=0
+  rm -rf "$d"; [ $ok = 1 ] && { echo "fam demo ok"; exit 0; }; echo "fam demo FAILED"; exit 1
+fi
 if [ "${1:-}" = --pr-demo ]; then   # fake gh: an open PR by someone else on L-meta-11 only
   d=$(mktemp -d); printf '#!/bin/sh
 case "$*" in *"L-meta-11 in:title"*) echo 1;; *) echo 0;; esac
@@ -175,6 +182,11 @@ if [ "${1:-}" = --unit ]; then
     lease=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["lease"]["id"])' "$f" 2>/dev/null)
     curl -sS --max-time 20 -X POST "$DESK/release?lease=$lease&reason=other" >/dev/null 2>&1
     log "RELEASED $lane $id other (open PR by another handle, --unit)"; echo "$id: another handle's PR is open: released" >&2; exit 4
+  fi
+  if fam "$f"; then
+    lease=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["lease"]["id"])' "$f" 2>/dev/null)
+    curl -sS --max-time 20 -X POST "$DESK/release?lease=$lease&reason=other" >/dev/null 2>&1
+    log "SKIPPED-FAMILY $lane $id other (title matches SKIP_FAMILIES, --unit)"; echo "$id: family in SKIP_FAMILIES: released" >&2; exit 4
   fi
   mv "$f" "$OUT/$id.json"; echo "$id" > "$OUT/busy-$lane"
   log "LEASED $lane $id $OUT/$id.json (Master, --unit $how)"; auto "$lane" "$id"
@@ -212,8 +224,7 @@ if [ "${1:-}" = --next ]; then
       [ $attempt = 5 ] && { echo "5 taken units in a row: try again later" >&2; exit 7; }; continue
     fi
     # --skip-families: a unit whose title matches SKIP_FAMILIES (the owner, 2026-11-26: One-a-side is never worth it)
-    if [ $skipfam = 1 ] && python3 -I -c 'import json,re,sys; sys.exit(0 if re.search(sys.argv[2], str(json.load(open(sys.argv[1]))["gap"].get("title",""))) else 1)' \
-        "$f" "${SKIP_FAMILIES:-One-a-side promise}" 2>/dev/null; then
+    if fam "$f"; then
       curl -sS --max-time 20 -X POST "$DESK/release?lease=$lease&reason=other" >/dev/null 2>&1
       log "SKIPPED-FAMILY $lane $got other (title matches SKIP_FAMILIES)"; echo "skipped family unit $got" >&2
       [ $attempt = 5 ] && { echo "5 skipped units in a row: try again later" >&2; exit 7; }
@@ -277,8 +288,7 @@ try_unlocked() { # $1 = lane, $2 = extra query; returns 1 when the desk had noth
   # they filled all 6 lanes. OFF by default since merged templates exist (L_meta_27743, L_meta_27763): SKIP_PM3=1 to skip.
   [ -z "$why" ] && [ "${SKIP_PM3:-0}" = 1 ] && python3 -c 'import json,sys; t=json.load(open(sys.argv[1]))["gap"]["title"]; sys.exit(0 if t.startswith("Perfect matching on a 3 by 3 graph: no normal-form circuit") else 1)' "$OUT/$id.json" && why=other
   # SKIP_FAMILIES on the plain path too (Master 2026-11-29: L-meta-59452 "Can one NOT gate shorten edge detection" is category other)
-  if [ -z "$why" ] && [ -n "${SKIP_FAMILIES-One-a-side promise}" ] && python3 -I -c 'import json,re,sys; sys.exit(0 if re.search(sys.argv[2], str(json.load(open(sys.argv[1]))["gap"].get("title",""))) else 1)' \
-      "$OUT/$id.json" "${SKIP_FAMILIES-One-a-side promise}" 2>/dev/null; then why=other; log "SKIPPED-FAMILY $1 $id other (title matches SKIP_FAMILIES)"; fi
+  if [ -z "$why" ] && fam "$OUT/$id.json"; then why=other; log "SKIPPED-FAMILY $1 $id other (title matches SKIP_FAMILIES)"; fi
   # FoldExtra/SyntacticFold defs absent from main (2026-11-26, 17774/17746): drop this line once they merge
   [ -z "$why" ] && python3 -c 'import json,sys; s=str(json.load(open(sys.argv[1]))["gap"].get("statement","")); sys.exit(0 if ("FoldExtra." in s or "SyntacticFold." in s) else 1)' "$OUT/$id.json" && why=does_not_elaborate
   # a negated step whose twin is merged upstream with exactly the negated statement is false (the owner's go, 2026-11-25)
