@@ -423,3 +423,4 @@ PAUSED by the owner at 07:56 UTC on 2026-11-27 (collector off, lanes closed, lan
   - (2) the normal idle stop goes from 60 to 30 min, since the gaps between bursts were 20-40 min.
 - Assigned to Harness2. Measure: no idle box run over 20 min while we're throttled.
 - Harness2 landed both in 3263a8e, live at once and demo ok. The board loop's 10-min back-off retries before the 15-min gate expires, so each fresh refusal keeps the gate armed while the queue is long. Watch for a start in that window.
+- 17:25 UTC Scout: 0 leases in the last hour, capped by the desk's check queue (8 PRs waiting, queue 2.9 h). Points now depend on the queue merging. The board loop has made no lease attempt since 16:32, so the 15-min gate lapsed at 16:48. Asked Harness2: throttled until a LEASED follows the refusal (cap 4 h).
