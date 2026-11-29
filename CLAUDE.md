@@ -154,7 +154,7 @@ Any other undocumented pequalnp.com URL stays forbidden: never probe one.
 | `collector.lock`, `manager.lock` | one collector at a time; serialises lease/beat |
 | `pause-watch.log` | Master's hourly desk/stats watch during a pause |
 
-`master/verdicts.txt`: `<id> <reason> [blocker ids]`, appended by `release.sh` under flock, read on every lease
+`master/verdicts.txt`: `<id> <reason> [blocker ids]` (out_of_time lines end with `@<epoch>`), appended by `release.sh` under flock, read on every lease; a unit whose out_of_time verdict is under 24 h old still goes through autosolve but on any failure is `AUTO-RELEASED other (recent out_of_time)` (rc 4: statement_seems_false), never a lane: `RECENT-OOT` logged at start, no BAIL (self-check `grab.sh --oot-demo`)
 (no restart needed). `results.tsv` columns: `date lane session step leased_utc ended_utc outcome reason_or_pr note category`.
 
 Changing `grab.sh` needs a collector restart: `pkill -f "[b]ash master/grab.sh"`, then `bash master/grab.sh 15` (Master does it).

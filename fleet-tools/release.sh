@@ -34,6 +34,7 @@ tools/pnp.sh release "$id" "$reason"; echo
 # a newer verdict for the same id replaces the old one; the lock keeps concurrent lanes and Master from losing lines
 ( flock 7
   grep -v "^$id " "$V" > "$V.tmp" || true
-  echo "$id $reason${*:+ $*}" >> "$V.tmp" && mv "$V.tmp" "$V"
+  st=; [ "$reason" = out_of_time ] && st=" @$(date +%s)"   # age for grab.sh's recent_oot (24 h rule, Orchestrator 2026-11-29)
+  echo "$id $reason${*:+ $*}$st" >> "$V.tmp" && mv "$V.tmp" "$V"
 ) 7>"$V.lock"
 echo "verdict recorded: $id $reason${*:+ $*}"

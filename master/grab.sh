@@ -54,7 +54,16 @@ hold_move() { # <leases dir> <slot> <id>: 0 = moved (caller holds manager.lock)
   local n; for n in 1 2 3 4; do [ -s "$1/busy-hold$n" ] && continue
     echo "$3" > "$1/busy-hold$n"; rm -f "$1/busy-$2"; echo "$(date -u +%H:%M:%S) AUTO-HOLD $2 hold$n $3 (slot freed)" >> "$1/events.log"; return 0; done
   return 1; }
-export -f keep_unit two_lit hold_move
+recent_oot() { # <verdicts.txt> <id>: 0 when its verdict is out_of_time, stamped @epoch by release.sh under 24 h ago (Orchestrator 2026-11-29:
+  # Master hand-released 5 re-offers a lane had released out_of_time that day); unstamped (older) verdicts: 1, today's behaviour
+  local t; t=$(awk -v i="$2" '$1==i && $2=="out_of_time" {for (k=3;k<=NF;k++) if ($k ~ /^@[0-9]+$/) print substr($k,2)}' "$1" 2>/dev/null | tail -1)
+  [ -n "$t" ] && [ $(( $(date +%s) - t )) -lt 86400 ]; }
+export -f keep_unit two_lit hold_move recent_oot
+if [ "${1:-}" = --oot-demo ]; then   # self-check of recent_oot
+  v=$(mktemp); now=$(date +%s); printf 'L-a out_of_time @%s\nL-b out_of_time @%s\nL-c out_of_time\nL-d other @%s\nL-e missing_lemma L-x\n' $((now-3600)) $((now-90000)) $now > "$v"
+  recent_oot "$v" L-a && ! recent_oot "$v" L-b && ! recent_oot "$v" L-c && ! recent_oot "$v" L-d && ! recent_oot "$v" L-e && ! recent_oot "$v" L-z \
+    && echo "oot demo ok"; rc=$?; rm -f "$v"; exit $rc
+fi
 if [ "${1:-}" = --keep-demo ]; then   # self-check of the two rules above
   d=$(mktemp -d); echo '{"gap": {"title": "The two-lit function of the graph H on 6 points ..."}}' > "$d/a.json"; echo '{"gap": {"title": "Table 2: x"}}' > "$d/b.json"
   ok=1; keep_unit L-lib-1497 && keep_unit L-pcx-474 || ok=0; keep_unit L-meta-1 && ok=0; keep_unit L-library-1 && ok=0
@@ -100,6 +109,7 @@ auto() { # $1 = lane, $2 = id
   case " $AUTO_LANES " in *" $1 "*) mode=auto;; esac
   case "$1" in auto[0-9]*) mode=auto;; esac   # a one-shot --unit / --next call has no AUTO_LANES env (Master 2026-11-28: 6 auto slots sat on failed units)
   log "AUTO-START $1 $2"
+  [ "$mode" != keep ] && recent_oot "$(dirname "$OUT")/verdicts.txt" "$2" && log "RECENT-OOT $1 $2 (released out_of_time < 24 h ago: autosolve only, released on failure, no BAIL)"
   # setsid: survives the end of a --unit / --next call; fds 8 and 9 closed so the locks stay with the collector
   setsid bash -c 'o=$1 l=$2 i=$3 mode=$4 desk=$5 normal=$6
     lg() { echo "$(date -u +%H:%M:%S) $*" >> "$o/events.log"; }
@@ -127,6 +137,11 @@ auto() { # $1 = lane, $2 = id
       why=$(grep -oE "onenot gate: M >= 16|triage: lsg 15 [A-Za-z]+, 14 [A-Za-z]+, 13 [A-Za-z]+|onenot liveg <= 14: [a-z0-9]+|onenot_(sol|cs8)_gen rc=[0-9]+" "$o/auto-$i.log" | tail -2 | tr "\n" " ")
       [[ "$lease" =~ ^[0-9a-f-]{36}$ ]] && curl -sS --max-time 20 -X POST "$desk/release?lease=$lease&reason=out_of_time" >/dev/null 2>&1
       rm -f "$o/busy-$l"; lg "AUTO-RELEASED $l $i out_of_time (one-NOT out of reach: ${why:-?}rc=$rc)"; exit; fi
+    # re-offer of a unit released out_of_time < 24 h ago: autosolve ran (a generator may be new since), never a lane (Orchestrator 2026-11-29)
+    if [ "$mode" != keep ] && [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ] && recent_oot "$o/../verdicts.txt" "$i"; then
+      why=other; [ $rc = 4 ] && why=statement_seems_false
+      [[ "$lease" =~ ^[0-9a-f-]{36}$ ]] && curl -sS --max-time 20 -X POST "$desk/release?lease=$lease&reason=$why" >/dev/null 2>&1
+      rm -f "$o/busy-$l"; lg "AUTO-RELEASED $l $i $why (recent out_of_time, level $lvl, rc=$rc)"; exit; fi
     [ "$mode" = auto ] || { [ "$mode" = normal ] && { [ "$lvl" = open ] || [ "$lvl" = hard ]; }; } || exit
     [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ] || exit   # Master already moved it on
     # rc 2 or 3 (nothing found in 2 min, or a family autosolve does not know) on an auto slot: a free NORMAL_LANES lane
