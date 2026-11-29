@@ -39,18 +39,26 @@ def cases(name, chk, blocks):   # one decide per block + the mFull cover + the �
              "  rcases hp with %s\n%s" % (name, name, chk, name, " | ".join(["rfl"] * len(blocks)), "\n".join("  · exact %s_%d" % (name, i) for i in range(len(blocks)))))
     return "\n".join(o)
 
-def cube_imp(head, z, L, Q, Q1, pre, tpre, chk, w=8):
-    """`head` (an Imp [] z L lemma) by imp_of_g1: t = 0 cut into key blocks, every other t one whole check (52298's p_16 / baseFloor)"""
-    o = ["noncomputable def %s (p : ℕ × ℕ) : Bool := !chk [] (%s) %d %d 0 p.1 p.2" % (chk, Q, z, L - 1), cases(pre, chk, blocks6(w=w))]
+def cube_imp(head, z, L, Q, Q1, pre, tpre, chk, w=8, tw=None):
+    """`head` (an Imp [] z L lemma) by imp_of_g1, 52298's p_16 / baseFloor shape: t = 0 cut into key blocks of w, every other
+    t one whole check, except the t in tw ({t: width}) cut into blocks too (51890's baseFloor: t = 1 whole ran past 15 min)"""
+    tw = {0: w, **(tw or {})}
+    def ck(t): return ("BinarySearch.chk", Q1) if t == 1 else ("chk", Q)
+    o = []
+    for t in sorted(tw):
+        nm, cp = (chk, pre) if t == 0 else ("%sT%d" % (chk, t), "%sT%d" % (pre, t))
+        o += ["noncomputable def %s (p : ℕ × ℕ) : Bool := !%s [] (%s) %d %d %d p.1 p.2" % ((nm,) + ck(t) + (z, L - 1, t)), cases(cp, nm, blocks6(w=tw[t]))]
     for t in range(1, L):
-        o.append(OPT + "lemma %s_%d : %s [] (%s) %d %d %d FF 1 = false := by decide +kernel"
-                 % (tpre, t, "BinarySearch.chk" if t == 1 else "chk", Q1 if t == 1 else Q, z, L - 1, t))
+        if t not in tw: o.append(OPT + "lemma %s_%d : %s [] (%s) %d %d %d FF 1 = false := by decide +kernel" % ((tpre, t) + ck(t) + (z, L - 1, t)))
     o.append(OPT + "lemma %s : Imp [] %d %d := by\n  refine imp_of_g1 (Q := %s) (Q1 := %s) (Z := %d) (L := %d) (by decide +kernel) (by decide +kernel) (by decide)\n"
              "    %sok %sok (Or.inr fun t ht => ?_)\n  interval_cases t" % (head, z, L, Q, Q1, z, L, Q, Q1))
-    o.append("  · simp only [show (0 : ℕ) ≠ 1 by decide, ↓reduceIte]; exact ⟨%sCases, %sCover, fun p hp => by simpa only [%s, Bool.not_eq_true'] using %sAll p hp⟩" % (pre, pre, chk, pre))
-    for t in range(1, L):
-        o.append("  · simp only [%s↓reduceIte]; exact ⟨[(FF, 1)], ffull, fun p hp => by simp only [List.mem_singleton] at hp; subst hp; exact %s_%d⟩"
-                 % ("" if t == 1 else "show (%d : ℕ) ≠ 1 by decide, " % t, tpre, t))
+    for t in range(0, L):
+        sh = "" if t == 1 else "show (%d : ℕ) ≠ 1 by decide, " % t
+        if t in tw:
+            nm, cp = (chk, pre) if t == 0 else ("%sT%d" % (chk, t), "%sT%d" % (pre, t))
+            o.append("  · simp only [%s↓reduceIte]; exact ⟨%sCases, %sCover, fun p hp => by simpa only [%s, Bool.not_eq_true'] using %sAll p hp⟩" % (sh, cp, cp, nm, cp))
+        else:
+            o.append("  · simp only [%s↓reduceIte]; exact ⟨[(FF, 1)], ffull, fun p hp => by simp only [List.mem_singleton] at hp; subst hp; exact %s_%d⟩" % (sh, tpre, t))
     return "\n".join(o) + "\n"
 
 def cube_p(z, L, w=8): return cube_imp("p_%d" % z, z, L, "qP_%d" % z, "qPG_%d" % z, "p0P%d" % z, "pT%d" % z, "p0Chk%d" % z, w)
@@ -121,7 +129,7 @@ def tail(E, rt, gw, blocks, cube=frozenset()):   # cube: single vertices written
     out.append("def baseGAct : List (ℕ × ℕ) := %s" % lst([(top, gl(top))]))
     out.append(OPT + "lemma baseGActok : ∀ e ∈ baseGAct, HasGrade 1 e := consGrade g_%d (G5ok)" % top)
     out.append("def rootGAct : List (ℕ × ℕ) := G1\nlemma rootGActok : ∀ e ∈ rootGAct, HasGrade 1 e := G1ok\n")
-    if 0 in cube: out.append(cube_imp("baseFloor", 0, M - 1, "basePAct", "baseGAct", "base0", "baseT", "baseChk0"))   # 52298's split floor
+    if 0 in cube: out.append(cube_imp("baseFloor", 0, M - 1, "basePAct", "baseGAct", "base0", "baseT", "baseChk0", *FLOOR_W))   # 52298's split floor
     else: out.append(OPT + "lemma baseFloor : Imp [] 0 %d :=\n  imp_okEG1 (e := (0,%d)) (Q := basePAct) (Q1 := baseGAct) (by decide +kernel)\n    basePActok baseGActok\n" % (M - 1, M - 1))
     out.append("noncomputable def rootCheck (p : ℕ × ℕ) : Bool := !BinarySearch.chk [] (rootGAct) 0 %d 1 p.1 p.2\n" % (M - 1))
     for i, (m, f) in enumerate(blocks): out.append(OPT + "lemma case_%d : rootCheck (0x%x, %d) = true := by decide +kernel" % (i, m, f))
@@ -216,6 +224,10 @@ def box_compile(files, mem="16G", par=7, tmo="25m"):
         out[f] = (int(m.group(1)) if m else -1, int(m.group(2) or 0) if m else 0, [int(x) for x in re.findall(r"^\S+?:(\d+):\d+: error", log, re.M)])
     return out
 
+FLOOR_W = (8, None)   # baseFloor cube: t = 0 block width, {t: width} for other t cut too; env FLOOR_W="4;1:4,2:8"
+if os.environ.get("FLOOR_W"):
+    _w, _t = (os.environ["FLOOR_W"].split(";") + [""])[:2]
+    FLOOR_W = (int(_w), {int(x.split(":")[0]): int(x.split(":")[1]) for x in _t.split(",") if x})
 HEAVY_KB = 7_500_000   # a check over this alone is cut into cubes (52298: Z=16 14.3 GB uncubed, 6.0 GB cubed)
 
 SNAME = r"(p_|g_|p0P|gP|pT|strong)(%s)(_\d+|Cover|All)?$"
