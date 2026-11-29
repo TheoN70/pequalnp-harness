@@ -88,8 +88,8 @@ elif grep -qE '"title": "(On five input bits, three|Three) ordered outputs' "$le
   [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc
 else
 # signed two-lit at k >= 14: circsat needs ~4 min (L-meta-58881, 59070 found by lanes at 15), 600 s by default
-as_s=120; grep -qE 'FanInTwo C ∧ C\.size ≤ 1[23] ∧ ∀ i j' "$lease" && as_s=300   # signed two-lit k 12-13 (Harness4, 2026-11-29)
-as_s=120; grep -qE 'FanInTwo C ∧ C\.size ≤ (1[4-9]|[2-9][0-9]) ∧ ∀ i j' "$lease" && as_s=600
+as_s=120; grep -qE '(FanInTwo|Monotone2) C ∧ C\.size ≤ [0-9]+ ∧ ∀ i j' "$lease" && as_s=600   # every two-lit form (Orchestrator 2026-11-29: 59/70 hit the 120 s cap, leaders take ~7 min)
+echo "autosolve.py limit ${AUTOSOLVE_S:-$as_s}s" >&2
 grep -q "FanInTwo C ∧ C\.size ≤ [0-9]* ∧ ∀ i j" "$lease" && c2=$("$T/slots" 2 2>/dev/null) && core=$c2   # box off: the race runs natural + reversed, one core each (box: 4 orders there)
 CAPMEM_WAIT_S=${CAPMEM_WAIT_S:-20} heavy ${AUTOSOLVE_MEM:-2G} "${AUTOSOLVE_S:-$as_s}s" "$lease" "$wt/.pnp/$id.circuit.json" "$T/sat-venv/bin/python" -I "$T/autosolve.py" "$lease" "$wt/.pnp/$id.circuit.json"
 rc=$?; [ $rc = 3 ] && exit 3; [ $rc = 2 ] && exit 4; [ $rc = 8 ] && exit 8; [ $rc = 0 ] || exit 2   # 8: none by one method (liverep / livetl)
