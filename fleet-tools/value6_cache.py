@@ -49,7 +49,7 @@ def measure(T):
     k = live(T, 2, 12)
     if k is None: return ["big", "-", "-"]   # no circuit of <= 12 gates found (or LIVE2_S passed)
     if k >= 9:
-        return ["sol", str(k), "-"] if monotone(T) and live(T, 0, k) == k else ["big", str(k), "-"]
+        return ["sol", str(k), "-"] if k <= 11 and monotone(T) and live(T, 0, k) == k else ["big", str(k), "-"]   # M = 12: > 12 GB (78118)
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, VALUE_BUDGET_S=os.environ.get("VALUE_BUDGET_S", "150"))
         r = run([PY, "-I", os.path.join(HERE, "value6_gen.py"), "--table", str(T), "--id", "L-meta-0", os.path.join(tmp, "x.lean")], 240, env)

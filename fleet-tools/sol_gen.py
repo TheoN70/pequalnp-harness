@@ -131,6 +131,7 @@ def main():
             print("table %d is not monotone: no Sol route" % T, file=sys.stderr); sys.exit(3)
         M, gates = live(T, hi=12)
         if M is None or gates is None: print("AND/OR size > 12 or unknown: no Sol value route", file=sys.stderr); sys.exit(3)
+        if M > int(os.environ.get("VALUE_SOL_MAX", "11")): print("M = %d: the value roots need > 12 GB at M = 12 (78118)" % M, file=sys.stderr); sys.exit(3)
         if M < int(os.environ.get("VALUE_SOL_MIN", "9")): print("M = %d: value6_gen's route (k <= 8)" % M, file=sys.stderr); sys.exit(3)
         sid = "V_%s__k%d" % (gap["id"][2:].replace("-", "_"), M)
     else:

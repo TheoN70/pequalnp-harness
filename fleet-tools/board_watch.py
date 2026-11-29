@@ -57,9 +57,9 @@ def value6_ok():   # tables whose file value6_gen.py writes (value6_cache.py, le
     try:
         for l in open(os.path.join(LEASES, "value6_k.tsv")):
             t = l.split()
-            if len(t) >= 2: last[t[0]] = t[1]
+            if len(t) >= 3: last[t[0]] = (t[1], t[2])
     except OSError: return set()
-    return {t for t, v in last.items() if v in ("ok", "sol")}   # ok: value6_gen (k <= 8); sol: sol_gen --value (monotone, k = M <= 12)
+    return {t for t, (v, k) in last.items() if v == "ok" or (v == "sol" and k.isdigit() and int(k) <= 11)}   # sol M = 12: > 12 GB   # ok: value6_gen (k <= 8); sol: sol_gen --value (monotone, k = M <= 12)
 
 def pick(board, skip, soon=False, now=None, vok=None):
     now = now or time.time(); out = []; vok = value6_ok() if vok is None else vok
