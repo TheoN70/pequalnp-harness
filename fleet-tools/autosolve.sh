@@ -68,7 +68,7 @@ elif [ "${ONENOT_SOL:-1}" = 1 ] && grep -qE '"title": "(At fan-in two, one NOT g
   # cs8 only with liveg's witness (--gates: no second search), at most 2 at once (cs8.1/2.lock), ONENOT_CS_S (300 s) each
   # (Orchestrator 2026-11-28: six cs8 runs repeated liveg at 2.2 GB each for 11-13 min, 13 GB of RAM)
   cs8() { [ -n "$gates" ] || exit 3; tpl="$wt/.pnp/cs_tpl.lean"; git -C "$wt" show upstream/main:lean/PEqualNP/Outside/L_meta_28120.lean > "$tpl" || exit 3
-    exec 6>"$PENP/master/cs8.1.lock"; flock -n 6 || { exec 6>"$PENP/master/cs8.2.lock"; flock -w 600 6 || exit 6; }
+    exec 6>"$PENP/master/cs8.1.lock"; flock -n 6 || { exec 6>"$PENP/master/cs8.2.lock"; flock -w "${BOX_LOCK_WAIT_S:-120}" 6 || exit 6; }
     heavy 2G "${ONENOT_CS_S:-300}s" "$tpl,$lease" "$wt/$file" python3 -I "$T/onenot_cs8_gen.py" "$tpl" "$lease" "$wt/$file" --gates "$gates" || { echo "onenot_cs8_gen rc=$?" >&2; exit 3; }; exec 6>&-; }
   # fast gate first (Orchestrator 2026-11-29): lsg 15 (90 s). In 40 one-NOT logs of 2026-11-28/29 every PR had "lsg 15 True" and
   # liveg <= 14 never concluded; "15 False" units (M >= 16 likely) went 0 for ~35. grab.sh releases one-NOT rc 2/3 out_of_time, no lane.
@@ -79,9 +79,11 @@ elif [ "${ONENOT_SOL:-1}" = 1 ] && grep -qE '"title": "(At fan-in two, one NOT g
   m16=; case $tri in *"lsg 15 False"*)
     [ -s "$PENP/master/leases/box" ] && [ -z "${PNP_BOX:-}" ] && [ -z "${LOCAL_ONLY:-}" ] && "$T/rrun.sh" -- true && export PNP_BOX=$(cat "$PENP/master/leases/box")
     [ -n "${PNP_BOX:-}" ] && [ "${ONENOT16_FIT:-1}" = 1 ] || { echo "onenot gate: M >= 16 (no 15-gate AND/OR circuit by lsg in 90 s), box down or ONENOT16_FIT=0: out of reach" >&2; exit 2; }
-    # one M = 16 fit at a time on the box (Harness4: 2 jobs x 6 files x 9 GB each); waits up to ONENOT_WAIT_S, then exit 6 (released at once)
-    exec 5>"$PENP/master/onenot16.lock"; flock -w "${ONENOT_WAIT_S:-1200}" 5 || { echo "another M = 16 fit holds onenot16.lock" >&2; exit 6; }
-    timeout "${ONENOT16_FIT_S:-3600}" env ONENOT_M=16 FIT_ROUNDS=${ONENOT16_ROUNDS:-3} FIT_FULL_T=${ONENOT16_FULL_T:-15m} python3 -I "$T/onenot16_gen.py" "$lease" "$wt/$file" --fit; rc=$?
+    # at most ONENOT16_PAR (2) units in this path (Orchestrator 2026-11-29: 20 auto slots sat waiting on one fit lock); none free:
+    # exit 2 at once ("m16 busy", grab releases out_of_time). Each fit at FIT_PAR=3 (2 jobs x 3 x 9 GB) so two fit in the 115G slice
+    lk=; for i in $(seq 1 "${ONENOT16_PAR:-2}"); do exec 5>"$PENP/master/onenot16.$i.lock"; flock -n 5 && { lk=$i; break; }; done
+    [ -n "$lk" ] || { echo "m16 busy: ${ONENOT16_PAR:-2} M = 16 runs already in progress" >&2; exit 2; }
+    timeout "${ONENOT16_FIT_S:-3600}" env ONENOT_M=16 FIT_PAR=${ONENOT16_FIT_PAR:-3} FIT_ROUNDS=${ONENOT16_ROUNDS:-3} FIT_FULL_T=${ONENOT16_FULL_T:-15m} python3 -I "$T/onenot16_gen.py" "$lease" "$wt/$file" --fit; rc=$?
     echo "onenot16_gen M=16 fit rc=$rc (2: no 16-gate witness = M >= 17, fit not settled, or full compile over 15 min)" >&2
     [ $rc = 0 ] || exit 2; m16=1;; esac
   if [ -z "$m16" ]; then
@@ -98,7 +100,7 @@ elif [ "${ONENOT_SOL:-1}" = 1 ] && grep -qE '"title": "(At fan-in two, one NOT g
   ot=3000 ct=30m om=5G; [ -n "${PNP_BOX:-}" ] && ot=6000 ct=100m om=1G   # remote fit + full compile took 52 min on 34228
   nl=1; [ -n "${PNP_BOX:-}" ] && nl=${ONENOT_PAR:-6}   # compiles on the box: 6 one-NOT runs at once (onenot.1-6.lock; 3 on the 16-core box), else 1
   lk=; for i in $(seq 1 "$nl"); do exec 5>"$PENP/master/onenot.$i.lock"; flock -n 5 && { lk=$i; break; }; done
-  [ -n "$lk" ] || { exec 5>"$PENP/master/onenot.1.lock"; flock -w "${ONENOT_WAIT_S:-1200}" 5 || { echo "every one-NOT slot busy" >&2; exit 6; }; }
+  [ -n "$lk" ] || { exec 5>"$PENP/master/onenot.1.lock"; flock -w "${ONENOT_WAIT_S:-120}" 5 || { echo "every one-NOT slot busy" >&2; exit 6; }; }   # <= 2 min on a box lock (Orchestrator 2026-11-29)
   timeout "${ONENOT_S:-$ot}" env SOL_NO_LOCAL15=1 CAPMEM_RESERVE_G=${SOL_RESERVE_G:-2} "$T/capmem" -m $om -t $ct python3 -I "$T/onenot_sol_gen.py" "$lease" "$wt/$file"; rc=$?
   echo "onenot_sol_gen rc=$rc (75 onenot.lock wait or capmem no room, 124 timeout, 3 other M / floor over 8G, 2 not proved or killed)" >&2
   [ $rc = 75 ] && { echo "another one-NOT run holds onenot.lock" >&2; exit 6; }   # busy: grab.sh releases an auto slot at once (no handoff)
