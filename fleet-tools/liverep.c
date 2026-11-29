@@ -74,7 +74,7 @@ int main(int argc, char **argv){
   int lg = argc>7 ? atoi(argv[7]) : 24; TABMASK=(1ULL<<lg)-1; tab=calloc(TABMASK+1,sizeof(Key)); tabr=calloc(TABMASK+1,1);
   u64 X[20]; for(int u=0;u<NL;u++) X[u]=((1ULL<<NR)-1)<<(NR*u); for(int v=0;v<NR;v++){ X[NL+v]=0; for(int u=0;u<NL;u++) X[NL+v]|=1ULL<<(NR*u+v); }
   for(int a=0;a<NL*NR;a++) if((F>>a)&1) T[nT++]=a;
-  u64 L[MAXL]; int n=0; for(int i=0;i<10;i++) if((vm>>i)&1) L[n++]=X[i];
+  u64 L[MAXL]; int n=0; for(int i=0;i<NL+NR;i++) if((vm>>i)&1) L[n++]=X[i];   // was i<10 (live25): 6x6 lost inputs 10, 11 (Harness2 2026-11-29, merged 62106 at 15 read "none")
   printf("target %016llx true points %d minimal %d inputs %d mode %d sym %d\n",(unsigned long long)F,nT,nMin,n,MODE,SYM);
   if(!separated(L,n)){ printf("inputs do not determine the target\n"); return 1; }
   canon(L,n);
