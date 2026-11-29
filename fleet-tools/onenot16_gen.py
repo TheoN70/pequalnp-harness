@@ -233,7 +233,7 @@ def fit(outp, mk, E, rt, gw, cube, rounds=6):
             if kind == "single":
                 if errs: rt[z] -= 1; change = True
                 elif (rc != 0 or kb > HEAVY_KB) and z not in cube: cube.add(z); change = True
-                elif rc != 0 or kb > HEAVY_KB: rt[z] -= 1; change = True   # still too heavy / slow as cubes: one less (NlkIas9 52440: 12 where liveg says 13)
+                elif rc != 0 or kb > HEAVY_KB: rt[z] -= 1; cube.discard(z); change = True   # still too heavy / slow as cubes: one less (NlkIas9 52440: 12 where liveg says 13)
             else:
                 bad = {int(m.group(2)) for n in errs for m in [re.match(r"(p|g)_(\d+)$", lemma_at(lines, n) or "")] if m}
                 if errs and not bad: print("rest: errors outside p_Z / g_Z: %s" % [lemma_at(lines, n) for n in errs[:5]], file=sys.stderr); return None, None, None
