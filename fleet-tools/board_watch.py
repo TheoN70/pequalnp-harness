@@ -27,7 +27,8 @@ FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from
     ("three-out", r"^(On five input bits, three|Three) ordered outputs"),
     ("side-prog", r"^Side-five table \d+: no program of at most 6 union and intersection gates"),   # side_prog_gen: k = 6 only
     ("side-table", r"^Side-(five|six) table \d+: an AND/OR circuit of at most \d+ gates"),   # 2026-11-29 wave: prove side
-    ("side-table-no", r"^Side-(five|six) table \d+: no AND/OR circuit of at most \d+ gates"),   # a circuit = false (exit 4, the "an" twin is leased); none at k on 5x5 = proved by side_refute
+    ("side-table-no", r"^Side-(five|six) table \d+: no AND/OR circuit of at most \d+ gates"),
+    ("value6", r"^The six-input function with table \d+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller"),   # kind value: only tables value6_cache.py measured "ok" (k <= 8, file fits)   # a circuit = false (exit 4, the "an" twin is leased); none at k on 5x5 = proved by side_refute
 ]
 
 def family(title):
@@ -50,11 +51,17 @@ def epoch(x):   # frees_at: ISO "2026-11-28T19:50:38.102Z" (or a number)
     try: return datetime.datetime.strptime(x[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc).timestamp()
     except (TypeError, ValueError): return None
 
-def pick(board, skip, soon=False, now=None):
-    now = now or time.time(); out = []
+def value6_ok():   # tables whose file value6_gen.py writes (value6_cache.py, lease-free; Orchestrator 2026-11-29: 64 value units
+    # leased in 17 min with no route, all released): any other value6 unit is never offered
+    try: return {l.split()[0] for l in open(os.path.join(LEASES, "value6_k.tsv")) if l.split()[1:2] == ["ok"]}
+    except OSError: return set()
+
+def pick(board, skip, soon=False, now=None, vok=None):
+    now = now or time.time(); out = []; vok = value6_ok() if vok is None else vok
     for g in board.get("gaps") or []:
         f = family(g.get("title")); gid = g.get("id", "")
         if not f or gid in skip or not re.fullmatch(r"L-[a-z]+-\d+", gid): continue
+        if f == "value6" and re.search(r"table (\d+)", g["title"])[1] not in vok: continue
         if g.get("offerable") is True: tag = f
         elif soon and epoch(g.get("frees_at")) is not None and 0 <= epoch(g.get("frees_at")) - now <= 600: tag = f + " soon"
         else: continue
@@ -69,10 +76,13 @@ def demo():
         {"id": "L-meta-4", "title": "At fan-in two, one NOT gate saves nothing on edges 0-1 2-3", "points": 30, "offerable": False, "frees_at": "1970-01-01T00:21:40.000Z"},
         {"id": "L-meta-5", "title": "At fan-in two, one NOT gate saves nothing on edges 0-1", "points": 50, "offerable": True},
         {"id": "L-meta-6", "title": "The 5 by 5 graph with mask 7 is represented on the one-a-side promise by an AND/OR/NOT circuit of fan-in two with at most 8 gates", "points": 70, "offerable": True},
+        {"id": "L-meta-8", "title": "The six-input function with table 12885295103 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 105, "offerable": True},
+        {"id": "L-meta-9", "title": "The six-input function with table 16755827685242472576 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 134, "offerable": True},
         {"id": "L-meta-7", "title": "Table 2: for the monotone six-input f with table 1 * 2^32 + 3: each AND/OR/NOT circuit ...", "points": 80, "offerable": True}]}
-    r = pick(b, {"L-meta-5"}, soon=True, now=1000)
-    assert [x[1] for x in r] == ["L-meta-7", "L-meta-2", "L-meta-1", "L-meta-4"], r
-    assert r[3][2] == "onenot-pos soon" and r[0][2] == "table2"
+    r = pick(b, {"L-meta-5"}, soon=True, now=1000, vok={"12885295103"})   # 77161's table (k >= 9) not in the cache: never offered
+    assert [x[1] for x in r] == ["L-meta-8", "L-meta-7", "L-meta-2", "L-meta-1", "L-meta-4"], r
+    assert r[4][2] == "onenot-pos soon" and r[1][2] == "table2" and r[0][2] == "value6"
+    assert "L-meta-9" not in [x[1] for x in pick(b, set(), vok=set())] and "L-meta-8" not in [x[1] for x in pick(b, set(), vok=set())]
     print("board_watch demo ok")
 
 if __name__ == "__main__":

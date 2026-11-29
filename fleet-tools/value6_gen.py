@@ -88,14 +88,19 @@ def cadical():
     return os.path.join(os.path.dirname(lean), "cadical")
 
 def certificate(n, T, s, rows):
+    """the smaller of CaDiCaL's default and --unsat proofs (77088's 4-input leaf: 2.0 MB vs 1.39 MB; k = 8 files sit near 512 KiB)"""
+    best = None
     with tempfile.TemporaryDirectory() as tmp:
         cnf, lr = os.path.join(tmp, "f.cnf"), os.path.join(tmp, "f.lrat")
         circsat.write_cnf(circsat.encode(n, s, T, rows), cnf)
-        rc = subprocess.run([cadical(), "-q", "--lrat", "--binary=false", cnf, lr], stdout=subprocess.DEVNULL).returncode   # its "s UNSATISFIABLE" off our stdout
-        if rc != 20: raise SystemExit("cadical rc=%d on n=%d s=%d (expected UNSAT)" % (rc, n, s))
-        fk, toks = lrat2lean.convert(lrat2lean.read_cnf(cnf), lr)
-    W = max(max(fk), max(toks)).bit_length()
-    return "def c_W : Nat := %d\n" % W + lrat2lean.lean_list("c_Kw", lrat2lean.pack(fk, W)) + lrat2lean.lean_list("c_Pw", lrat2lean.pack(toks, W))
+        for opts in ([], ["--unsat"]):
+            rc = subprocess.run([cadical(), "-q", "--lrat", "--binary=false"] + opts + [cnf, lr], stdout=subprocess.DEVNULL).returncode   # its "s UNSATISFIABLE" off our stdout
+            if rc != 20: raise SystemExit("cadical rc=%d on n=%d s=%d (expected UNSAT)" % (rc, n, s))
+            fk, toks = lrat2lean.convert(lrat2lean.read_cnf(cnf), lr)
+            W = max(max(fk), max(toks)).bit_length()
+            t = "def c_W : Nat := %d\n" % W + lrat2lean.lean_list("c_Kw", lrat2lean.pack(fk, W)) + lrat2lean.lean_list("c_Pw", lrat2lean.pack(toks, W))
+            if best is None or len(t) < len(best): best = t
+    return best
 
 def leaf(n, T, k):
     """(rows, cert text) proving size >= k at this level, or (None, "") for k = 0"""

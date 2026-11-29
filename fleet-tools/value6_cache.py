@@ -3,7 +3,7 @@
   python3 -I fleet-tools/value6_cache.py [-j 1] [--max N] [--board FILE]     fill master/leases/value6_k.tsv from the saved board
   python3 -I fleet-tools/value6_cache.py --demo
 The table is in the title ("with table N"), so the answer is known before leasing (Orchestrator 2026-11-29). Per table, on
-one `slots` core under capmem: circsat at s = 8 on all 64 rows for QUICK_S (60) s; a circuit = k <= 8, then value6_gen.py
+one `slots` core under capmem: circsat at s = 8 on all 64 rows for QUICK_S (20) s; a circuit = k <= 8, then value6_gen.py
 --table writes the whole file (VALUE_BUDGET_S 150) and the line records k and its size; no circuit in time = gt8.
 Lines `<table> <status> <k> <bytes> <utc>`: ok (file fits, board_watch offers it), nofit (k <= 8 but no chain fits 512 KiB),
 gt8 (no circuit of <= 8 gates found in QUICK_S, or UNSAT), err. Offerable units first, best points first; tables already
@@ -37,8 +37,10 @@ def run(cmd, t, env=None):
     except Exception as e: return None
 
 def measure(T):
-    r = run([PY, "-I", os.path.join(HERE, "circsat.py"), "solve", "6", "8", str(T)], int(os.environ.get("QUICK_S", "60")))
-    if r is None or r.returncode or not r.stdout.startswith("SAT"): return ["gt8", "-", "-"]
+    r = run([PY, "-I", os.path.join(HERE, "circsat.py"), "solve", "6", "8", str(T)], int(os.environ.get("QUICK_S", "20")))
+    if r is None: return ["err", "-", "-"]
+    if r.stdout.startswith("UNSAT") or r.returncode == 124: return ["gt8", "-", "-"]   # proved > 8, or no circuit of <= 8 in QUICK_S
+    if r.returncode or not r.stdout.startswith("SAT"): return ["err", "-", "-"]          # capmem refused (75), crash: measured again next run
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, VALUE_BUDGET_S=os.environ.get("VALUE_BUDGET_S", "150"))
         r = run([PY, "-I", os.path.join(HERE, "value6_gen.py"), "--table", str(T), "--id", "L-meta-0", os.path.join(tmp, "x.lean")], 240, env)
@@ -71,7 +73,7 @@ def main(a):
     j = int(a[a.index("-j") + 1]) if "-j" in a else 1
     mx = int(a[a.index("--max") + 1]) if "--max" in a else 10 ** 9
     board = json.load(open(a[a.index("--board") + 1] if "--board" in a else os.path.join(L, "board.json")))
-    have = load()
+    have = {t: v for t, v in load().items() if v[0] != "err"}
     todo = [T for T in tables(board) if str(T) not in have][:mx]
     print("%d tables to measure (%d cached)" % (len(todo), len(have)), file=sys.stderr, flush=True)
     def one(T):
