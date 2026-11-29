@@ -296,3 +296,5 @@ PAUSED by the owner at 07:56 UTC on 2026-11-27 (collector off, lanes closed, lan
 ## 2026-11-29 05:15 UTC: hold before the next wave (owner)
 - Owner (via Owner session): "On va préparer la prochaine vague avant de relancer les recherches". Countermanded my 05:10 restart: Master to beats-only (no new leases, held units beaten and finished), no board loop / box_auto until the owner's go.
 - Checklist sent to the owner: sparse commit, disk/RAM guard, stall alert, two-lit timings (Harness2/4); box_auto check (Master+Harness2); 20-22h wave review (Scout). Go asked when all 7 are done.
+- 05:25 Harness2 ETAs: sparse done in place (auto worktrees 23-193 MB, 120 GB free), commit after build test; disk guard in, RAM guard ~20 min; stall alert ~40 min. The disk-full night truncated autosolve.sh to 0 bytes. Harness2 restored it from 372055f, so Harness4's 300 s / race-order edit is lost and Harness2 is re-adding it. My check: no other tracked file empty, verdicts/results/lease JSONs intact.
+- **Lesson**: a full disk silently zeroes files being written; the disk guard (10 GB) is the fix, and after any disk-full event run `git status` + a zero-size scan before restarting.
