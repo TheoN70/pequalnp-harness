@@ -144,6 +144,11 @@ auto() { # $1 = lane, $2 = id
       AUTOSOLVE_S=600 "$o/../../fleet-tools/autosolve.sh" "$o/$i.json" >> "$o/auto-$i.log" 2>&1; rc=$?; fi
     if [ $rc = 0 ]; then [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ] && rm -f "$o/busy-$l"; lg "AUTO-SUBMITTED $l $i"; exit; fi
     lg "AUTO-FAIL $l $i rc=$rc (log leases/auto-$i.log)"
+    # a PR already opened (pnp.sh submit printed its URL) = submitted: never release it (Orchestrator 2026-11-29: 8 side units with open
+    # PRs were released `other` after a 429 on the post-PR desk call); the slot is freed, the desk call is grab.sh --submitted
+    pu=$(grep -oE "github.com/open-goat/pequalnp-proofs/pull/[0-9]+" "$o/auto-$i.log" 2>/dev/null | tail -1)
+    if [ -n "$pu" ]; then [ "$(cat "$o/busy-$l" 2>/dev/null)" = "$i" ] && rm -f "$o/busy-$l"
+      lg "AUTO-SUBMITTED $l $i (PR ${pu##*/} open, rc=$rc after it: no release; bash master/grab.sh --submitted $i if the desk call failed)"; exit; fi
     # rc 4 (false at the bound): its Lean negation when a generator covers it, beside the release (not delaying it)
     # rc 4 with "REFUTED-LEAN" in the auto log (a compiled refutation already written): log it, no refutable.sh over it
     [ $rc = 4 ] && grep -q "^REFUTED-LEAN" "$o/auto-$i.log" && lg "REFUTED-LEAN $l $i (twin proof compiled: backup-proofs/refutes/$i.lean)"
@@ -328,8 +333,8 @@ if [ "${1:-}" = --desknext-demo ]; then   # desk/next skips AUTO_LANES unless AU
   rm -rf "$OUT"; [ $ok = 1 ] && { echo "desknext demo ok"; exit 0; }; echo "desknext demo FAILED"; exit 1
 fi
 lock_holders() { # pids with <lock file> open (the old collector and any child that inherited fd 9, e.g. its `sleep`)
-  local f d p; f=$(readlink -f "$1"); for d in /proc/[0-9]*/fd; do p=${d#/proc/}; p=${p%/fd}
-    [ "$p" = $$ ] && continue; for l in "$d"/*; do [ "$(readlink "$l" 2>/dev/null)" = "$f" ] && { echo "$p"; break; }; done; done; }
+  local f; f=$(readlink -f "$1")   # one find over /proc (the per-fd readlink loop took ~50 s)
+  find /proc/[0-9]*/fd -maxdepth 1 -lname "$f" 2>/dev/null | cut -d/ -f3 | sort -u | grep -vx "$$"; }
 if [ "${1:-}" = --restart-demo ]; then   # a leftover child holding the lock is found and killed, then the lock is free
   d=$(mktemp -d); ( exec 9>"$d/collector.lock"; flock 9; exec sleep 60 ) & sleep 0.3; ok=1
   [ -n "$(lock_holders "$d/collector.lock")" ] || ok=0; kill $(lock_holders "$d/collector.lock") 2>/dev/null; sleep 0.3

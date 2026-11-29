@@ -154,5 +154,16 @@ if [ -n "$dry" ]; then
   git -C "$wt" checkout -q -f --detach upstream/main; git -C "$wt" clean -fdq lean/PEqualNP/Outside
   [ $rc = 0 ] && echo "$id: compiles (dry run, not submitted)"; exit $(( rc ? 1 : 0 ))
 fi
-(cd "$wt" && pin "$T/capmem" -m "$chk_m" tools/pnp.sh check "$id" && tools/pnp.sh submit "$id") || exit 1
+(cd "$wt" && pin "$T/capmem" -m "$chk_m" tools/pnp.sh check "$id") || exit 1
+sleep $(( RANDOM % 8 ))   # spread the submits of parallel slots (Orchestrator 2026-11-29: 8 desk calls got 429 at once)
+if ! (cd "$wt" && tools/pnp.sh submit "$id"); then
+  # once the PR is open the unit is submitted: only pnp.sh's last desk call (release reason=submitted) may have failed (429).
+  # Redo it with backoff and exit 0; never rc 1 with an open PR (grab released 8 such units `other`, 2026-11-29)
+  pr=$(gh pr list --repo open-goat/pequalnp-proofs --author TheoN70 --search "$id in:title" --state open --json number,title --jq ".[] | select(.title==\"$id\") | .number" 2>/dev/null | head -1)
+  [ -n "$pr" ] || exit 1
+  lid=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["lease"]["id"])' "$lease" 2>/dev/null)
+  for w in 5 15 45; do sleep $w; c=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -X POST "https://pequalnp.com/desk/release?lease=$lid&reason=submitted" 2>/dev/null)
+    echo "post-PR desk call (PR #$pr): http $c" >&2; [[ "$c" == 2* ]] && break; done
+  echo "submitted: PR #$pr open (https://github.com/open-goat/pequalnp-proofs/pull/$pr)" >&2
+fi
 git -C "$wt" checkout -q -f --detach upstream/main
