@@ -3,7 +3,8 @@
 #   box_auto.sh            one decision now        box_auto.sh --demo   self-check with a fake scw on PATH
 # Start: box stopped and board.cand (covered offerable units) > 12, or >= 5 for over 5 min; at most 2 starts per hour.
 # Stop: box running, no rrun / rcompile job for BOX_IDLE_MIN (30) min and none running, started > BOX_IDLE_MIN min ago.
-# Throttled (the last UNIT-REFUSED / NEXT-EMPTY in events.log is < 15 min old and gives the desk's check-queue reason): no start,
+# Throttled (a check-queue UNIT-REFUSED / NEXT-EMPTY in events.log with no desk LEASED after it, < THROTTLE_MAX_H (4) h old;
+# Orchestrator 2026-11-29: a 15-min gate lapsed while the board loop made no new attempt): no start,
 # and a running box stops after 15 idle min (Orchestrator 2026-11-29: started 16:32:58 for 94 units, our lease refused 1 s later, idle 1 h).
 # Instance "<server-id> <zone>" read from gitignored master/leases/box.scw (never from this repo). Never creates,
 # resizes or deletes. Each start / stop: a line in master/leases/box-auto.log and one in master/leases/box-journal.txt.
@@ -12,10 +13,14 @@ T=$(dirname "$(readlink -f "$0")"); L=${BOX_LEASES:-$(dirname "$T")/master/lease
 W=${BOX_WORK:-$(dirname "$(dirname "$T")")/work}
 held() { cat "$L"/busy-* 2>/dev/null | grep -q . && ls "$L"/busy-* 2>/dev/null | grep -vE "busy-(auto|park|hold)" | xargs -r cat | grep -q .; }   # a lane / Research unit
 research() { [ -n "$(find "$W"/*/STATUS.md -mmin -30 2>/dev/null | head -1)" ]; }
-throttled() { # the desk refuses our leases while our PRs wait in the check queue; events.log times are HH:MM:SS UTC, age taken mod 24 h
-  local l a; l=$(tail -n 20000 "${BOX_EVENTS:-$L/events.log}" 2>/dev/null | grep -E "^[0-9:]{8} (UNIT-REFUSED|NEXT-EMPTY) " | tail -1)
-  echo "$l" | grep -qiE "pull request waiting for its check|steps you took have a pull request waiting" || return 1
-  a=$(( ( $(date -u +%s) - $(date -u -d "${l%% *}" +%s) + 86400 ) % 86400 )); [ "$a" -lt $(( ${THROTTLE_MIN:-15} * 60 )) ]; }
+throttled() { # the desk refuses our leases while our PRs wait in the check queue, until a lease succeeds; a LEASED line written by
+  # an AUTO-HANDOFF (unit moved between our slots, no desk call) does not count. events.log times are HH:MM:SS UTC, age taken mod 24 h
+  local t a; t=$(tail -n 20000 "${BOX_EVENTS:-$L/events.log}" 2>/dev/null | awk '$1 ~ /^[0-9:]{8}$/ {
+      if (($2 == "UNIT-REFUSED" || $2 == "NEXT-EMPTY") && tolower($0) ~ /pull request waiting for its check|steps you took have a pull request waiting/) r = $1
+      else if ($2 == "LEASED" && p != "AUTO-HANDOFF") r = ""
+      p = $2 } END { print r }')
+  [ -n "$t" ] || return 1
+  a=$(( ( $(date -u +%s) - $(date -u -d "$t" +%s) + 86400 ) % 86400 )); [ "$a" -lt $(( ${THROTTLE_MAX_H:-4} * 3600 )) ]; }
 if [ "${1:-}" = --demo ]; then
   d=$(mktemp -d); mkdir -p "$d/bin" "$d/board"; echo "srv-1 nl-ams-1" > "$d/box.scw"
   printf '#!/bin/sh\necho "$*" >> %s/scw.calls\ncase "$*" in *"server get"*) echo "{\\"state\\": \\"$(cat %s/state)\\"}";; *start*) echo running > %s/state;; *stop*) echo stopped > %s/state;; esac\n' "$d" "$d" "$d" "$d" > "$d/bin/scw"; chmod +x "$d/bin/scw"
@@ -44,10 +49,19 @@ if [ "${1:-}" = --demo ]; then
   echo "$(date -u -d '-5 min' +%T) UNIT-REFUSED auto1 L-meta-1 $Q" > "$d/events.log"; run
   [ "$(cat "$d/state")" = stopped ] && grep -q THROTTLED "$d/box-auto.log" || ok=0
   run; [ "$(grep -c THROTTLED "$d/box-auto.log")" = 1 ] || ok=0                                       # logged once, not every minute
-  echo "$(date -u -d '-2 min' +%T) NEXT-EMPTY normal retry_after=60 note=nothing offered" >> "$d/events.log"; run
-  [ "$(cat "$d/state")" = running ] || ok=0                                                          # newer refusal of another kind: start
-  echo stopped > "$d/state"; : > "$d/box-auto.log"; echo "$(date -u -d '-20 min' +%T) UNIT-REFUSED auto1 L-meta-1 $Q" > "$d/events.log"; run
-  [ "$(cat "$d/state")" = running ] || ok=0                                                          # refusal 20 min old: start
+  echo "$(date -u -d '-3 min' +%T) NEXT-EMPTY normal retry_after=60 note=nothing offered" >> "$d/events.log"; run
+  [ "$(cat "$d/state")" = stopped ] || ok=0                                                          # another refusal: still throttled
+  echo "$(date -u -d '-2 min' +%T) AUTO-HANDOFF auto3 normal L-meta-2 (orphan)" >> "$d/events.log"; echo "$(date -u -d '-2 min' +%T) LEASED normal L-meta-2 x.json" >> "$d/events.log"; run
+  [ "$(cat "$d/state")" = stopped ] || ok=0                                                          # a handoff's LEASED: still throttled
+  echo "$(date -u -d '-1 min' +%T) LEASED auto1 L-meta-3 x.json (Master, --unit unit)" >> "$d/events.log"; run
+  [ "$(cat "$d/state")" = running ] || ok=0                                                          # a desk lease after it: start
+  echo stopped > "$d/state"; : > "$d/box-auto.log"; echo "$(date -u -d '-40 min' +%T) UNIT-REFUSED auto1 L-meta-1 $Q" > "$d/events.log"; run
+  [ "$(cat "$d/state")" = stopped ] || ok=0                                                          # 40 min old, no LEASED after it: throttled
+  echo "$(date -u -d '-30 min' +%T) LEASED auto1 L-meta-4 x.json" >> "$d/events.log"; run
+  [ "$(cat "$d/state")" = running ] || ok=0                                                          # LEASED after it: start
+  echo stopped > "$d/state"; : > "$d/box-auto.log"; echo "$(date -u -d '-5 hours' +%T) UNIT-REFUSED auto1 L-meta-1 $Q" > "$d/events.log"; run
+  [ "$(cat "$d/state")" = running ] || ok=0                                                          # past THROTTLE_MAX_H: start
+  : > "$d/events.log"
   # stops: 20 min after START, idle: kept (30 min rule), stopped when throttled (15); 40 min after START: stopped
   echo "$(date -u -d '-20 min' +%FT%TZ) START x" > "$d/box-auto.log"; run; [ "$(cat "$d/state")" = running ] || ok=0
   echo "$(date -u -d '-1 min' +%T) UNIT-REFUSED auto1 L-meta-1 $Q" > "$d/events.log"; run
