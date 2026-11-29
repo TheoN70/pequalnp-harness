@@ -251,7 +251,7 @@ if [ "${1:-}" = --unit ]; then
   fi
   mv "$f" "$OUT/$id.json"; echo "$id" > "$OUT/busy-$lane"
   log "LEASED $lane $id $OUT/$id.json (Master, --unit $how)"; auto "$lane" "$id"
-  echo "leased $id for $lane: $OUT/$id.json"; pgrep -f "master/grab.sh [0-9]" >/dev/null || echo "collector not running: start it (bash master/grab.sh 15) so the lease is beaten" >&2
+  echo "leased $id for $lane: $OUT/$id.json"; pgrep -f "master/grab.sh (--restart )?[0-9]" >/dev/null || echo "collector not running: start it (bash master/grab.sh 15) so the lease is beaten" >&2
   exit 0
 fi
 if [ "${1:-}" = --next ]; then
@@ -302,7 +302,7 @@ if [ "${1:-}" = --next ]; then
   done
   mv "$f" "$OUT/$got.json"; echo "$got" > "$OUT/busy-$lane"
   log "LEASED $lane $got $OUT/$got.json (Master, --next$q)"; auto "$lane" "$got"
-  echo "leased $got for $lane: $OUT/$got.json"; pgrep -f "master/grab.sh [0-9]" >/dev/null || echo "collector not running: start it (bash master/grab.sh 15) so the lease is beaten" >&2
+  echo "leased $got for $lane: $OUT/$got.json"; pgrep -f "master/grab.sh (--restart )?[0-9]" >/dev/null || echo "collector not running: start it (bash master/grab.sh 15) so the lease is beaten" >&2
   exit 0
 fi
 # One collector at a time, including when Master restarts it.
