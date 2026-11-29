@@ -39,18 +39,21 @@ def cases(name, chk, blocks):   # one decide per block + the mFull cover + the �
              "  rcases hp with %s\n%s" % (name, name, chk, name, " | ".join(["rfl"] * len(blocks)), "\n".join("  · exact %s_%d" % (name, i) for i in range(len(blocks)))))
     return "\n".join(o)
 
-def cube_p(z, L, w=8):
-    o = ["noncomputable def p0Chk%d (p : ℕ × ℕ) : Bool := !chk [] (qP_%d) %d %d 0 p.1 p.2" % (z, z, z, L - 1), cases("p0P%d" % z, "p0Chk%d" % z, blocks6(w=w))]
+def cube_imp(head, z, L, Q, Q1, pre, tpre, chk, w=8):
+    """`head` (an Imp [] z L lemma) by imp_of_g1: t = 0 cut into key blocks, every other t one whole check (52298's p_16 / baseFloor)"""
+    o = ["noncomputable def %s (p : ℕ × ℕ) : Bool := !chk [] (%s) %d %d 0 p.1 p.2" % (chk, Q, z, L - 1), cases(pre, chk, blocks6(w=w))]
     for t in range(1, L):
-        o.append(OPT + "lemma pT%d_%d : %s [] (%s) %d %d %d FF 1 = false := by decide +kernel"
-                 % (z, t, "BinarySearch.chk" if t == 1 else "chk", "qPG_%d" % z if t == 1 else "qP_%d" % z, z, L - 1, t))
-    o.append(OPT + "lemma p_%d : Imp [] %d %d := by\n  refine imp_of_g1 (Q := qP_%d) (Q1 := qPG_%d) (Z := %d) (L := %d) (by decide +kernel) (by decide +kernel) (by decide)\n"
-             "    qP_%dok qPG_%dok (Or.inr fun t ht => ?_)\n  interval_cases t" % (z, z, L, z, z, z, L, z, z))
-    o.append("  · simp only [show (0 : ℕ) ≠ 1 by decide, ↓reduceIte]; exact ⟨p0P%dCases, p0P%dCover, fun p hp => by simpa only [p0Chk%d, Bool.not_eq_true'] using p0P%dAll p hp⟩" % (z, z, z, z))
+        o.append(OPT + "lemma %s_%d : %s [] (%s) %d %d %d FF 1 = false := by decide +kernel"
+                 % (tpre, t, "BinarySearch.chk" if t == 1 else "chk", Q1 if t == 1 else Q, z, L - 1, t))
+    o.append(OPT + "lemma %s : Imp [] %d %d := by\n  refine imp_of_g1 (Q := %s) (Q1 := %s) (Z := %d) (L := %d) (by decide +kernel) (by decide +kernel) (by decide)\n"
+             "    %sok %sok (Or.inr fun t ht => ?_)\n  interval_cases t" % (head, z, L, Q, Q1, z, L, Q, Q1))
+    o.append("  · simp only [show (0 : ℕ) ≠ 1 by decide, ↓reduceIte]; exact ⟨%sCases, %sCover, fun p hp => by simpa only [%s, Bool.not_eq_true'] using %sAll p hp⟩" % (pre, pre, chk, pre))
     for t in range(1, L):
-        o.append("  · simp only [%s↓reduceIte]; exact ⟨[(FF, 1)], ffull, fun p hp => by simp only [List.mem_singleton] at hp; subst hp; exact pT%d_%d⟩"
-                 % ("" if t == 1 else "show (%d : ℕ) ≠ 1 by decide, " % t, z, t))
+        o.append("  · simp only [%s↓reduceIte]; exact ⟨[(FF, 1)], ffull, fun p hp => by simp only [List.mem_singleton] at hp; subst hp; exact %s_%d⟩"
+                 % ("" if t == 1 else "show (%d : ℕ) ≠ 1 by decide, " % t, tpre, t))
     return "\n".join(o) + "\n"
+
+def cube_p(z, L, w=8): return cube_imp("p_%d" % z, z, L, "qP_%d" % z, "qPG_%d" % z, "p0P%d" % z, "pT%d" % z, "p0Chk%d" % z, w)
 
 def cube_g(z, L, w=8):
     return "\n".join([
@@ -63,7 +66,7 @@ def cube_g(z, L, w=8):
         % (z, z, L, z, z, L, z, L + 1, z, z, z, z),
         "lemma g_%d : HasGrade 1 (%d,%d) := strong%d p_%d qG_%dok\n" % (z, z, L, z, z, z)])
 
-def tail(E, rt, gw, blocks, cube=frozenset()):   # cube: single vertices written in the cube form
+def tail(E, rt, gw, blocks, cube=frozenset()):   # cube: single vertices written in the cube form; 0 in cube: baseFloor too
     """rt: {Z: L} (Z absent = dropped); gw: set of Z whose g_Z is gradeWeak (bound L-1); blocks: [(mask, flag)] root cover"""
     Z = {k: [z for z in v if z in rt] for k, v in zs(E).items()}
     gl = lambda z: rt[z] - (z in gw)
@@ -118,7 +121,8 @@ def tail(E, rt, gw, blocks, cube=frozenset()):   # cube: single vertices written
     out.append("def baseGAct : List (ℕ × ℕ) := %s" % lst([(top, gl(top))]))
     out.append(OPT + "lemma baseGActok : ∀ e ∈ baseGAct, HasGrade 1 e := consGrade g_%d (G5ok)" % top)
     out.append("def rootGAct : List (ℕ × ℕ) := G1\nlemma rootGActok : ∀ e ∈ rootGAct, HasGrade 1 e := G1ok\n")
-    out.append(OPT + "lemma baseFloor : Imp [] 0 %d :=\n  imp_okEG1 (e := (0,%d)) (Q := basePAct) (Q1 := baseGAct) (by decide +kernel)\n    basePActok baseGActok\n" % (M - 1, M - 1))
+    if 0 in cube: out.append(cube_imp("baseFloor", 0, M - 1, "basePAct", "baseGAct", "base0", "baseT", "baseChk0"))   # 52298's split floor
+    else: out.append(OPT + "lemma baseFloor : Imp [] 0 %d :=\n  imp_okEG1 (e := (0,%d)) (Q := basePAct) (Q1 := baseGAct) (by decide +kernel)\n    basePActok baseGActok\n" % (M - 1, M - 1))
     out.append("noncomputable def rootCheck (p : ℕ × ℕ) : Bool := !BinarySearch.chk [] (rootGAct) 0 %d 1 p.1 p.2\n" % (M - 1))
     for i, (m, f) in enumerate(blocks): out.append(OPT + "lemma case_%d : rootCheck (0x%x, %d) = true := by decide +kernel" % (i, m, f))
     out.append("def firstCases : List (ℕ × ℕ) := [%s]" % ", ".join("(0x%x, %d)" % b for b in blocks))
@@ -172,11 +176,14 @@ def bounds(E, secs=120):
     best superset bound, which costs nothing (okEG1's Q.any shortcut); a level-4 Z without an answer is dropped."""
     from concurrent.futures import ThreadPoolExecutor
     allz = [z for k in (4, 3, 2, 1) for z in zs(E)[k]]
+    import time; t0 = time.time(); took = {}
     def one(z):
-        sub = [e for e in E if not (z >> e[0] & 1 or z >> e[1] & 1)]
+        sub = [e for e in E if not (z >> e[0] & 1 or z >> e[1] & 1)]; t = time.time()
         o = osg.run([os.path.join(HERE, "liveg"), "8", ",".join("%d-%d" % e for e in sub), "0", "0", "0", "16", "26"], secs, "13")
-        m = re.findall(r"N=(\d+) FOUND", o); return int(m[0]) if m else None
+        m = re.findall(r"N=(\d+) FOUND", o); took[z] = time.time() - t; return int(m[0]) if m else None
     with ThreadPoolExecutor(8 if os.environ.get("PNP_BOX") else 1) as ex: got = dict(zip(allz, ex.map(one, allz)))
+    print("bounds: %.0f s wall, singles %s s, slowest other %.0f s" % (time.time() - t0, [round(took[z]) for z in zs(E)[1]],
+          max([took[z] for z in allz if bin(z).count("1") > 1] or [0])), file=sys.stderr)
     rt = {}
     for z in allz:   # levels 4 -> 1, so supersets are known first
         if got[z] is not None: rt[z] = got[z]
@@ -211,41 +218,89 @@ def box_compile(files, mem="16G", par=7, tmo="25m"):
 
 HEAVY_KB = 7_500_000   # a check over this alone is cut into cubes (52298: Z=16 14.3 GB uncubed, 6.0 GB cubed)
 
-def fit(outp, mk, E, rt, gw, cube, rounds=6):
-    """box loop: one isolated file per costly single vertex + one for the rest; a failing single is lowered by one, a heavy
-    one (> HEAVY_KB or killed) is cubed; errors in the rest lower their Z. Ends with the full file compiled on the box."""
+SNAME = r"(p_|g_|p0P|gP|pT|strong)(%s)(_\d+|Cover|All)?$"
+
+def fit(outp, mk, E, rt, gw, cube, blocks, rounds=8):
+    """box loop, every piece in its own file (all other kernel checks sorry), all of a round at once:
+      single vertex z (when its bound beats its supersets): tried as is, in cubes and one less; the first that passes stays;
+      levels 2-4 (+ the root cover): an error lowers that Z;  baseFloor: too heavy or slow -> NlkIas9's cube form;
+      root case: too heavy or slow -> cut in two halves (keys), an error stops the fit.
+    Settled pieces are not tried again. Ends with the full file compiled on the box."""
+    from concurrent.futures import ThreadPoolExecutor
     d = outp + ".fit"; os.makedirs(d, exist_ok=True)
+    best = lambda z: max([rt[w] for w in rt if w & z == z and w != z] or [-1])
+    done_s, done_r, floor_ok, lev_ok = set(), set(), False, False
+    blocks = list(blocks); stp = os.path.join(d, "state.json")
+    if os.path.exists(stp):   # resume after a stop (box resize, crash): settled pieces stay settled
+        st = json.load(open(stp)); rt.clear(); rt.update({int(z): l for z, l in st["rt"].items()}); cube.clear(); cube.update(st["cube"])
+        blocks = [tuple(b) for b in st["blocks"]]; done_s = set(st["done_s"]); done_r = {tuple(b) for b in st["done_r"]}
+        floor_ok, lev_ok = st["floor_ok"], st["lev_ok"]; print("fit: resumed from %s" % stp, file=sys.stderr)
+    PAR = int(os.environ.get("FIT_PAR", "6"))   # per box job (two jobs at once): 2 x 6 x 9G inside the 128 GB box
     for k in range(rounds):
-        hard = [z for z in zs(E)[1] if z in rt and rt[z] > max([rt[w] for w in rt if w & z == z and w != z] or [-1])]
-        src = mk(rt, gw, cube); files = {}
+        hard = [z for z in zs(E)[1] if z in rt and rt[z] > best(z) and z not in done_s]
+        allh = "|".join(str(z) for z in zs(E)[1] if z in rt) or "x"
+        src = mk(rt, gw, cube, blocks); files = {}
+        def put(name, kind, key, text):
+            f = os.path.join(d, name); open(f, "w").write(text); files[f] = (kind, key)
         for z in hard:
-            files[os.path.join(d, "s%d.lean" % z)] = ("single", z)
-            open(os.path.join(d, "s%d.lean" % z), "w").write(isolate(src, r"(p_|g_|p0P|gP|pT|strong)%d(_\d+|Cover|All)?$" % z))
-        sing = "|".join(str(z) for z in hard) or "x"
-        open(os.path.join(d, "rest.lean"), "w").write(isolate(src, r"(?!(p_|g_|p0P|gP|pT|strong)(%s)(_\d+|Cover|All)?$)" % sing))
-        files[os.path.join(d, "rest.lean")] = ("rest", None)
-        res = box_compile(list(files), tmo="12m")   # a single past 12 min is lowered anyway: no need to wait 25
-        if res is None: print("box unreachable", file=sys.stderr); return None, None, None
-        change = False
-        for f, (kind, z) in files.items():
-            rc, kb, errs = res[f]; lines = open(f).read().split("\n")
+            for tag, L, c in (("a", rt[z], False), ("c", rt[z], True), ("d", rt[z] - 1, False)):
+                if L <= best(z): continue
+                r2 = dict(rt); r2[z] = L; c2 = (set(cube) - {z}) | ({z} if c else set())
+                put("s%d%s.lean" % (z, tag), "single", (z, L, c), isolate(mk(r2, gw, c2, blocks), SNAME % z))
+        if not lev_ok: put("lev.lean", "lev", None, isolate(src, r"(?!%s)([pg]_\d+|casesCover)$" % (SNAME % allh)))
+        if not floor_ok: put("floor.lean", "floor", None, isolate(src, r"(baseFloor|base0_\d+|base0Cover|baseT_\d+)$"))
+        for i, b in enumerate(blocks):
+            if b not in done_r: put("r%d.lean" % i, "root", b, isolate(src, r"case_%d$" % i))
+        sf = [f for f, v in files.items() if v[0] == "single"]; of = [f for f in files if f not in sf]
+        print("fit %d: %d single tries, %d other files, %d root cases" % (k, len(sf), len(of), len(blocks)), file=sys.stderr, flush=True)
+        with ThreadPoolExecutor(2) as ex:   # two box jobs 30 s apart (both git checkout there); FIT_PAR files of 9G each
+            j1 = ex.submit(box_compile, sf, "9G", PAR, "8m") if sf else None
+            j2 = ex.submit(lambda: (__import__("time").sleep(30 if sf else 0), box_compile(of, "9G", PAR, "10m"))[1]) if of else None
+            r1 = j1.result() if j1 else {}; r2 = j2.result() if j2 else {}
+        if r1 is None or r2 is None: print("box unreachable", file=sys.stderr); return None
+        res = {**r1, **r2}; ok = {}; split = []
+        for f, (kind, key) in files.items():
+            rc, kb, errs = res[f]; good = rc == 0 and not errs and kb <= HEAVY_KB
             print("fit %d %s rc=%d %.1f GB errors=%d" % (k, os.path.basename(f), rc, kb / 1e6, len(errs)), file=sys.stderr, flush=True)
-            if kind == "single":
-                if errs: rt[z] -= 1; change = True
-                elif (rc != 0 or kb > HEAVY_KB) and z not in cube: cube.add(z); change = True
-                elif rc != 0 or kb > HEAVY_KB: rt[z] -= 1; cube.discard(z); change = True   # still too heavy / slow as cubes: one less (NlkIas9 52440: 12 where liveg says 13)
-            else:
+            if kind == "single": ok[key] = good
+            elif kind == "lev":
+                lines = open(f).read().split("\n")
                 bad = {int(m.group(2)) for n in errs for m in [re.match(r"(p|g)_(\d+)$", lemma_at(lines, n) or "")] if m}
-                if errs and not bad: print("rest: errors outside p_Z / g_Z: %s" % [lemma_at(lines, n) for n in errs[:5]], file=sys.stderr); return None, None, None
-                for z in bad: rt[z] -= 1; change = True
-                if rc != 0 and not errs: print("rest killed (rc=%d, %.1f GB)" % (rc, kb / 1e6), file=sys.stderr); return None, None, None
-        if not change: break
-    full = os.path.join(d, "full.lean"); src = mk(rt, gw, cube); open(full, "w").write(src)
-    if len(src.encode()) > 512 * 1024: print("over 512 KiB: %d bytes" % len(src.encode()), file=sys.stderr); return None, None, None
-    rc, kb, errs = box_compile([full], par=1)[full]
+                if errs and not bad: print("lev: errors outside p_Z / g_Z: %s" % [lemma_at(lines, n) for n in errs[:5]], file=sys.stderr); return None
+                for z in bad: rt[z] -= 1
+                if rc != 0 and not errs: print("lev killed (rc=%d)" % rc, file=sys.stderr); return None
+                lev_ok = not bad
+            elif kind == "floor":
+                if errs: print("baseFloor fails: errors (bounds too weak for the root)", file=sys.stderr); return None
+                if good: floor_ok = True
+                elif 0 not in cube: cube.add(0)
+                else: print("baseFloor too heavy even as cubes (rc=%d, %.1f GB)" % (rc, kb / 1e6), file=sys.stderr); return None
+            else:
+                if errs: print("root case %x fails: errors" % key[0], file=sys.stderr); return None
+                if good: done_r.add(key)
+                else:
+                    bits = [b for b in range(key[0].bit_length()) if key[0] >> b & 1]
+                    if len(bits) == 1: print("root case key %d too heavy alone (rc=%d, %.1f GB)" % (bits[0], rc, kb / 1e6), file=sys.stderr); return None
+                    h = len(bits) // 2; split.append((key, [(sum(1 << b for b in bits[:h]), 0), (sum(1 << b for b in bits[h:]), key[1])]))
+        for old, new in split:
+            i = blocks.index(old); blocks[i:i + 1] = new
+        for z in hard:
+            pick = next(((L, c) for (y, L, c), v in ok.items() if y == z and v), None)   # dict order = a, c, d
+            if pick is None and rt[z] - 1 <= best(z): pick = (rt[z] - 1, False)
+            if pick is None: rt[z] -= 1; cube.discard(z)
+            else:
+                rt[z] = pick[0]; cube.discard(z); cube |= {z} if pick[1] else set(); done_s.add(z)
+        json.dump(dict(rt=rt, cube=sorted(cube), blocks=blocks, done_s=sorted(done_s), done_r=sorted(done_r), floor_ok=floor_ok, lev_ok=lev_ok), open(stp, "w"))
+        left = [z for z in zs(E)[1] if z in rt and rt[z] > best(z) and z not in done_s]
+        if not left and lev_ok and floor_ok and all(b in done_r for b in blocks): break
+    else:
+        print("fit did not settle in %d rounds" % rounds, file=sys.stderr); return None
+    full = os.path.join(d, "full.lean"); src = mk(rt, gw, cube, blocks); open(full, "w").write(src)
+    if len(src.encode()) > 512 * 1024: print("over 512 KiB: %d bytes" % len(src.encode()), file=sys.stderr); return None
+    rc, kb, errs = box_compile([full], "16G", 1, "25m")[full]
     log = open(full + ".rlog").read(); t = re.search(r"Elapsed \(wall clock\) time \(h:mm:ss or m:ss\): (\S+)", log)
-    print("full: rc=%d %.1f GB %s errors=%d cube=%s" % (rc, kb / 1e6, t.group(1) if t else "?", len(errs), sorted(cube)), file=sys.stderr)
-    return (rt, gw, cube) if rc == 0 and not errs else (None, None, None)
+    print("full: rc=%d %.1f GB %s errors=%d cube=%s root cases=%d" % (rc, kb / 1e6, t.group(1) if t else "?", len(errs), sorted(cube), len(blocks)), file=sys.stderr)
+    return (rt, gw, cube, blocks) if rc == 0 and not errs else None
 
 def main():
     a = sys.argv[1:]; inp, outp = a[0], a[1]
@@ -274,10 +329,12 @@ def main():
     else:
         rt, gw = bounds(E), set(); json.dump(rt, open(outp + ".rt.json", "w"))
     cube = {int(x) for x in a[a.index("--cube") + 1].split(",")} if "--cube" in a else set()
+    blocks = blocks6()
     if "--fit" in a:
-        rt, gw, cube = fit(outp, lambda rt, gw, cube: render(tpl, E, lit, sid, gates, rt, gw, blocks6(), cube), E, rt, gw, cube)
-        if rt is None: sys.exit(2)
-    src = render(tpl, E, lit, sid, gates, rt, gw, blocks6(), cube)
+        r = fit(outp, lambda rt, gw, cube, blocks: render(tpl, E, lit, sid, gates, rt, gw, blocks, cube), E, rt, gw, cube, blocks)
+        if r is None: sys.exit(2)
+        rt, gw, cube, blocks = r
+    src = render(tpl, E, lit, sid, gates, rt, gw, blocks, cube)
     open(outp, "w", encoding="utf-8").write(src)
     print("wrote %s: %d bytes, %d restrictions" % (outp, len(src.encode()), len(rt)))
 
