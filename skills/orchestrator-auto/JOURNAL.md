@@ -414,3 +414,4 @@ PAUSED by the owner at 07:56 UTC on 2026-11-27 (collector off, lanes closed, lan
   - the orphan sweep spares a live refute compile;
   - rcompile ssh calls are time-bounded, and the box-side clone update is serialised under flock, with any stale lake.lock removed.
 - Master asked to restart the collector (`--restart 15`). The first live test waits for the next box start.
+- Master restarted the collector on 8589659 (START 16:26:21 UTC, same env, lanes.closed kept). The Owner session stopped the box at 16:18. Master watches the next rc 8.
