@@ -30,7 +30,7 @@ static int separated(const u64 *L, int n){
   for(int k=0;k<nT;k++){ int a=T[k]; u64 D=~0ULL; for(int i=0;i<n;i++) D &= ((L[i]>>a)&1) ? L[i] : ~L[i]; if(D & ~F) return 0; }
   return 1; }
 // transposition table: 128-bit key -> largest r that failed
-typedef struct { u64 k1,k2; } Key;
+typedef struct { u64 k1,k2; } Key; static unsigned long long wipes;
 static Key *tab; static uint8_t *tabr; static u64 TABMASK;
 static inline u64 mix(u64 x){ x^=x>>33; x*=0xff51afd7ed558ccdULL; x^=x>>33; x*=0xc4ceb9fe1a85ec53ULL; x^=x>>33; return x; }
 static inline Key hkey(const u64 *L, int n){ Key k; k.k1=0x9E3779B97F4A7C15ULL^n; k.k2=0xD1B54A32D192ED03ULL+n;
@@ -39,7 +39,7 @@ static inline Key hkey(const u64 *L, int n){ Key k; k.k1=0x9E3779B97F4A7C15ULL^n
 static int tt_failed(Key k, int r){ u64 i=k.k1&TABMASK; for(;;){ if(!tab[i].k1 && !tab[i].k2) return 0;
     if(tab[i].k1==k.k1 && tab[i].k2==k.k2) return tabr[i]>=r; i=(i+1)&TABMASK; } }
 static void tt_store(Key k, int r){ u64 i=k.k1&TABMASK; for(;;){ if(!tab[i].k1 && !tab[i].k2){ tab[i]=k; tabr[i]=r; stored++;
-      if(stored > (TABMASK>>1)+(TABMASK>>2)){ fprintf(stderr,"table full\n"); exit(2);} return; }
+      if(stored > (TABMASK>>1)+(TABMASK>>2)){ memset(tab,0,(TABMASK+1)*sizeof(Key)); memset(tabr,0,TABMASK+1); stored=0; wipes++; } return; }   // full: wipe (a cache of failures, sound), was exit 2 = M unknown (Harness4 2026-11-29)
     if(tab[i].k1==k.k1 && tab[i].k2==k.k2){ if(tabr[i]<r) tabr[i]=r; return; } i=(i+1)&TABMASK; } }
 typedef struct { u64 a,b,c; int op,keep; } Step;
 static Step path[64]; static int depth;
@@ -53,7 +53,7 @@ static int dfs(const u64 *L, int n, int r){
       int dup=0; for(int t=0;t<n;t++) if(L[t]==c){dup=1;break;} if(dup) continue;
       for(int keep=0;keep<4;keep++){ int n2=n-2+(keep&1)+((keep>>1)&1)+1;
         path[depth]=(Step){a,b,c,op,keep};
-        if(n2==1){ if(c==F){ depth++; return 1; } continue; }
+        if(n2==1){ if(c==F || (MODE==1 && c==~F)){ depth++; return 1; } if(MODE!=2) continue; }   // mode 1: output NOT is free; mode 2: a last NOT may still finish (Harness4 2026-11-28)
         if(r-1<=0 || n2>r) continue;
         u64 L2[MAXL]; int m=0; for(int t=0;t<n;t++){ if(t==i && !(keep&1)) continue; if(t==j && !(keep&2)) continue; L2[m++]=L[t]; } L2[m++]=c;
         if(!separated(L2,m)) continue;
@@ -78,7 +78,7 @@ int main(int argc, char **argv){
   if(!separated(L,n)){ printf("inputs do not determine the target\n"); return 1; }
   canon(L,n);
   for(int N=lo;N<=hi;N++){ depth=0; nodes=hits=0; int ok=dfs(L,n,N);
-    printf("N=%d %s nodes=%llu tt-hits=%llu stored=%llu\n",N,ok?"FOUND":"none",(unsigned long long)nodes,(unsigned long long)hits,(unsigned long long)stored); fflush(stdout);
+    printf("N=%d %s nodes=%llu tt-hits=%llu stored=%llu wipes=%llu\n",N,ok?"FOUND":"none",(unsigned long long)nodes,(unsigned long long)hits,(unsigned long long)stored,wipes); fflush(stdout);
     if(ok){ static const char *nm[5]={"and","or","andnot","notand","not"};
       for(int d=0;d<depth;d++) printf("  %s %016llx %016llx -> %016llx keep=%d\n",nm[path[d].op],(unsigned long long)path[d].a,(unsigned long long)path[d].b,(unsigned long long)path[d].c,path[d].keep);
       break; } }

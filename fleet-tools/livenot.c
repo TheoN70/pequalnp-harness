@@ -54,14 +54,14 @@ static int dfs(const u64 *L, int n, int r, int hn){
       int dup=0; for(int t=0;t<n;t++) if(L[t]==c){dup=1;break;} if(dup) continue;
       for(int keep=0;keep<4;keep++){ int n2=n-2+(keep&1)+((keep>>1)&1)+1;
         path[depth]=(Step){a,b,c,op,keep};
-        if(n2==1){ if(c==F && hn){ depth++; return 1; } continue; }
+        if(n2==1){ if(c==F && hn){ depth++; return 1; } if(MODE!=2) continue; }   // mode 2: a last NOT may still finish (Harness4 2026-11-28)
         if(r-1<=0 || n2>r) continue;
         u64 L2[MAXL]; int m=0; for(int t=0;t<n;t++){ if(t==i && !(keep&1)) continue; if(t==j && !(keep&2)) continue; L2[m++]=L[t]; } L2[m++]=c;
         if(!separated(L2,m)) continue;
         canon(L2,m); depth++; if(dfs(L2,m,r-1,hn)) return 1; depth--; } } }
   if(MODE==2) for(int i=0;i<n;i++){ u64 a=L[i], c=~a; if(isin(a)) continue; int dup=0; for(int t=0;t<n;t++) if(L[t]==c){dup=1;break;} if(dup) continue;
       for(int keep=0;keep<2;keep++){ int n2=n-1+keep+1; path[depth]=(Step){a,0,c,4,keep};
-        if(n2==1) continue;
+        if(n2==1){ if(c==F){ depth++; return 1; } continue; }   // a final NOT on a gate finishes the circuit
         if(r-1<=0 || n2>r) continue;
         u64 L2[MAXL]; int m=0; for(int t=0;t<n;t++){ if(t==i && !keep) continue; L2[m++]=L[t]; } L2[m++]=c;
         if(!separated(L2,m)) continue;
