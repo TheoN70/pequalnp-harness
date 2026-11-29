@@ -226,12 +226,38 @@ SIDE = re.compile(r"∃ C : PEqualNP\.CircuitLowerBounds\.Circuit,\s*PEqualNP\.M
                   r"\(fun \(i : Fin (\d+)\) \(j : Fin (\d+)\) => Nat\.testBit (\d+) \((\d+) \* i\.val \+ j\.val\)\) C", re.S)
 
 
+def top_and(s):   # split on top-level ∧ (outside parentheses / brackets)
+    out, d, cur = [], 0, ""
+    for ch in s:
+        d += ch in "([{⟨"; d -= ch in ")]}⟩"
+        if ch == "∧" and d == 0: out.append(cur.strip()); cur = ""
+        else: cur += ch
+    return out + [cur.strip()]
+
+REP_CORE = re.compile(r"PEqualNP\.Represents\.Represents \(fun \((\w+) : Fin (\d+)\) \((\w+) : Fin (\d+)\) => "
+                      r"(?:Nat\.testBit (\d+)|\((\d+) : ℕ\)\.testBit) \((\d+) \* \1\.val \+ \3\.val\)\) C")
+
+def conj_parts(st):
+    """Generic one-a-side core (Orchestrator 2026-11-29, after the Side-table wave hid behind one extra conjunct):
+    `∃ C : Circuit, c1 ∧ ... ∧ cr` with Monotone2 C or FanInTwo C, C.size ≤ k, Represents (fun (i : Fin n) (j : Fin m) =>
+    testBit T (m * i + j)) C, any other conjunct an extra proved `by decide`. Returns (pred, k, n, m, T, conjuncts) or None."""
+    m = re.fullmatch(r"∃ C : PEqualNP\.CircuitLowerBounds\.Circuit,\s*(.*)", st.strip(), re.S)
+    if not m: return None
+    cs = [re.sub(r"\s+", " ", c) for c in top_and(m.group(1))]
+    pr = [re.fullmatch(r"PEqualNP\.MetaComplexity\.(Monotone2|FanInTwo) C", c) for c in cs]
+    sz = [re.fullmatch(r"C\.size ≤ (\d+)", c) for c in cs]
+    rp = [REP_CORE.fullmatch(c) for c in cs]
+    if sum(map(bool, pr)) != 1 or sum(map(bool, sz)) != 1 or sum(map(bool, rp)) != 1: return None
+    p, z, r = next(x for x in pr if x), next(x for x in sz if x), next(x for x in rp if x)
+    if int(r[7]) != int(r[4]): return None
+    return p[1], int(z[1]), int(r[2]), int(r[4]), int(r[5] or r[6]), cs
+
 def rep_parts(st):
     """(n, m, graph body, s) of a RepSizeAtMost statement, binders `(u : Fin n) (v : Fin m)` or `u v : Fin n`, or of the
     Side-table statement (SIDE, body rewritten to the mask form); or None."""
-    sd = SIDE.fullmatch(st.strip())
-    if sd and int(sd[7]) == int(sd[5]) and int(sd[2]) == int(sd[4]) + int(sd[5]):
-        return int(sd[4]), int(sd[5]), "(%s : ℕ).testBit (%s * u.val + v.val)" % (sd[6], sd[5]), int(sd[3])
+    cp = conj_parts(st)
+    if cp:
+        return cp[2], cp[3], "(%d : ℕ).testBit (%d * u.val + v.val)" % (cp[4], cp[3]), cp[1]
     mt = REP.fullmatch(st.strip())
     if not mt:
         return None
@@ -287,10 +313,13 @@ def lean_mono(gap, c, parts):
 def lean_monotone(gap, c, doc):
     """⟨C0, Monotone2 by cases, size by decide, values by decide +kernel⟩ (Side-table: + ReadsBack by decide)."""
     mod, g = gap["module"], len(c["gates"])
-    sd = SIDE.fullmatch(unwrap(gap["statement"]))
-    pred = sd[1] if sd else "Monotone2"
-    if sd and any(x >= c["n"] + j for j, (_, a) in enumerate(c["gates"]) for x in a):
+    cp = conj_parts(unwrap(gap["statement"]))   # generic core: proofs in conjunct order, extras by decide
+    pred = cp[0] if cp else "Monotone2"
+    if cp and any("ReadsBack" in x for x in cp[5]) and any(x >= c["n"] + j for j, (_, a) in enumerate(c["gates"]) for x in a):
         sys.exit("ReadsBack: a gate reads a later wire")
+    pf = lambda x: (f"{mod}.ok0" if re.fullmatch(r"PEqualNP\.MetaComplexity\.(Monotone2|FanInTwo) C", x) else "by decide +kernel"
+                    if REP_CORE.fullmatch(x) else "by decide")
+    term = ", ".join([f"{mod}.C0"] + [pf(x) for x in cp[5]]) if cp else f"{mod}.C0, {mod}.ok0, by decide, by decide +kernel"
     gl = ", ".join(f"⟨GateOp.{op}, [{', '.join(map(str, a))}]⟩" for op, a in c["gates"])
     ok = ("  intro g hg\n  simp only [C0, List.mem_cons, List.not_mem_nil, or_false] at hg\n"
           f"  rcases hg with {' | '.join(['rfl'] * g)} <;> simp") if g else "  intro g hg\n  simp [C0] at hg"
@@ -309,7 +338,7 @@ theorem ok0 : {pred} C0 := by
 end {mod}
 
 theorem {mod} : {gap['statement'].strip()} :=
-  ⟨{mod}.C0, {mod}.ok0, by decide, {"by decide, " if sd else ""}by decide +kernel⟩
+  ⟨{term}⟩
 """
     if len(text.encode()) > MAX_BYTES:
         sys.exit(f"file is {len(text.encode())} bytes > 512 KiB")
