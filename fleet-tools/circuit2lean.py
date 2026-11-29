@@ -219,8 +219,19 @@ MONO = re.compile(r"∃ C : PEqualNP\.CircuitLowerBounds\.Circuit, PEqualNP\.Met
                   r"\(∑ i : Fin \2, if x i then 2 \^ \(i : ℕ\) else 0\)")
 
 
+# "Side-five / Side-six table T" wave (2026-11-29, ~3,000 units): RepSizeAtMost spelled out, plus NestedCover.ReadsBack (n+m)
+# (every gate reads only earlier wires: our circuits do), Monotone2 or FanInTwo (an AND/OR circuit is both); merged L_meta_61784
+SIDE = re.compile(r"∃ C : PEqualNP\.CircuitLowerBounds\.Circuit,\s*PEqualNP\.MetaComplexity\.(Monotone2|FanInTwo) C ∧\s*"
+                  r"PEqualNP\.MetaComplexity\.NestedCover\.ReadsBack (\d+) C ∧\s*C\.size ≤ (\d+) ∧\s*PEqualNP\.Represents\.Represents "
+                  r"\(fun \(i : Fin (\d+)\) \(j : Fin (\d+)\) => Nat\.testBit (\d+) \((\d+) \* i\.val \+ j\.val\)\) C", re.S)
+
+
 def rep_parts(st):
-    """(n, m, graph body, s) of a RepSizeAtMost statement, binders `(u : Fin n) (v : Fin m)` or `u v : Fin n`; or None."""
+    """(n, m, graph body, s) of a RepSizeAtMost statement, binders `(u : Fin n) (v : Fin m)` or `u v : Fin n`, or of the
+    Side-table statement (SIDE, body rewritten to the mask form); or None."""
+    sd = SIDE.fullmatch(st.strip())
+    if sd and int(sd[7]) == int(sd[5]) and int(sd[2]) == int(sd[4]) + int(sd[5]):
+        return int(sd[4]), int(sd[5]), "(%s : ℕ).testBit (%s * u.val + v.val)" % (sd[6], sd[5]), int(sd[3])
     mt = REP.fullmatch(st.strip())
     if not mt:
         return None
@@ -274,8 +285,12 @@ def lean_mono(gap, c, parts):
 
 
 def lean_monotone(gap, c, doc):
-    """⟨C0, Monotone2 by cases, size by decide, values by decide +kernel⟩."""
+    """⟨C0, Monotone2 by cases, size by decide, values by decide +kernel⟩ (Side-table: + ReadsBack by decide)."""
     mod, g = gap["module"], len(c["gates"])
+    sd = SIDE.fullmatch(unwrap(gap["statement"]))
+    pred = sd[1] if sd else "Monotone2"
+    if sd and any(x >= c["n"] + j for j, (_, a) in enumerate(c["gates"]) for x in a):
+        sys.exit("ReadsBack: a gate reads a later wire")
     gl = ", ".join(f"⟨GateOp.{op}, [{', '.join(map(str, a))}]⟩" for op, a in c["gates"])
     ok = ("  intro g hg\n  simp only [C0, List.mem_cons, List.not_mem_nil, or_false] at hg\n"
           f"  rcases hg with {' | '.join(['rfl'] * g)} <;> simp") if g else "  intro g hg\n  simp [C0] at hg"
@@ -288,13 +303,13 @@ open PEqualNP.CircuitLowerBounds PEqualNP.MetaComplexity
 /-- {g} gates; {doc}. -/
 def C0 : Circuit := ⟨[{gl}], {c['output']}⟩
 
-theorem ok0 : Monotone2 C0 := by
+theorem ok0 : {pred} C0 := by
 {ok}
 
 end {mod}
 
 theorem {mod} : {gap['statement'].strip()} :=
-  ⟨{mod}.C0, {mod}.ok0, by decide, by decide +kernel⟩
+  ⟨{mod}.C0, {mod}.ok0, by decide, {"by decide, " if sd else ""}by decide +kernel⟩
 """
     if len(text.encode()) > MAX_BYTES:
         sys.exit(f"file is {len(text.encode())} bytes > 512 KiB")
