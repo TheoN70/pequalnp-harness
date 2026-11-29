@@ -15,10 +15,13 @@ lease, out = sys.argv[1:3]
 clone = arg("--clone", os.path.join(PENP, "pequalnp-proofs"))
 tries = int(arg("--tries", "6"))
 
+KMAX = [0]   # value: the k sol_gen reports; M = 12 value files peak at ~11 GB (78118, roots cut in 8 parts)
+def cap(): return os.environ.get("SOL_FIT_M") or ("12G" if KMAX[0] >= 12 else "6G")
+
 def compile_(path):
     # remote box when it answers (Orchestrator 2026-11-28: 86 Table 2 units, ~2 compiles each, ~3 h on the local heavy.lock)
     if not os.environ.get("LOCAL_ONLY"):
-        r = subprocess.run([os.path.join(HERE, "rcompile.sh"), "-m", os.environ.get("SOL_FIT_M", "6G"), "-p", "1", "-t", os.environ.get("SOL_FIT_T", "25m"), os.path.abspath(path)],
+        r = subprocess.run([os.path.join(HERE, "rcompile.sh"), "-m", cap(), "-p", "1", "-t", os.environ.get("SOL_FIT_T", "25m"), os.path.abspath(path)],
                            capture_output=True, text=True, env={**os.environ, "PNP_BOX": os.environ.get("PNP_BOX") or open(os.path.join(PENP, "master", "leases", "box")).read().strip()}) \
             if os.path.exists(os.path.join(PENP, "master", "leases", "box")) else None
         m = r and re.search(r" rc=(\d+)", r.stdout)
@@ -29,7 +32,7 @@ def compile_(path):
     core = arg("--core", None) or subprocess.run([os.path.join(HERE, "slots"), "1", "--range", "8-13"],
                                                  capture_output=True, text=True).stdout.strip() or "13"
     r = subprocess.run(["flock", os.path.join(PENP, "master", "heavy.lock"), "taskset", "-c", core,
-                        os.path.join(HERE, "capmem"), "-m", os.environ.get("SOL_FIT_M", "6G"), "-t", os.environ.get("SOL_FIT_T", "25m"), "lake", "env", "lean", os.path.abspath(path)],
+                        os.path.join(HERE, "capmem"), "-m", cap(), "-t", os.environ.get("SOL_FIT_T", "25m"), "lake", "env", "lean", os.path.abspath(path)],
                        cwd=os.path.join(clone, "lean"), capture_output=True, text=True)
     errs = [int(m) for m in re.findall(r"^\S+?:(\d+):\d+: error", r.stdout + r.stderr, re.M)]
     return r.returncode, errs, (r.stdout + r.stderr)[-2000:]
@@ -38,6 +41,8 @@ def gen(extra):
     cmd = [sys.executable, "-I", os.path.join(HERE, arg("--gen", "sol_gen.py")), lease, out, "--clone", clone] + extra + (["--value"] if "--value" in sys.argv else [])
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode: print(r.stderr or r.stdout, file=sys.stderr); sys.exit(r.returncode)
+    m = re.search(r"^k=(\d+) ", r.stdout, re.M)
+    if m: KMAX[0] = int(m.group(1))
     print(r.stdout.strip(), flush=True)
 
 fix = {}

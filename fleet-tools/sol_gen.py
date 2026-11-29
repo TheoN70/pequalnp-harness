@@ -87,9 +87,28 @@ def value_tail(src, sid, T, M, ng, stmt):
     a = src.index(pre + "theorem root_1 :")
     end = "lemma iroot_m1 : Imp [] 0 10 := imp_okE (Or.inl rfl) root_m1_ok ir\n"
     b = src.index(end) + len(end)
-    roots = "".join(pre + "theorem root_%d : chk [] rt 0 %d %d FF 1 = false := by decide +kernel\n" % (t, M - 1, t) for t in range(M))
+    # VALUE_ROOT_PARTS (default 1 below M = 12, 8 at 12): each root's chk cut over a cover of the MM = 214 row buckets
+    # (mFull: every bucket in some part's mask, one part of phase 1), as sol13_gen's uniform split: smaller kernel checks
+    G = int(os.environ.get("VALUE_ROOT_PARTS", "8" if M >= 12 else "1"))
+    if G <= 1:
+        roots = "".join(pre + "theorem root_%d : chk [] rt 0 %d %d FF 1 = false := by decide +kernel\n" % (t, M - 1, t) for t in range(M))
+        use = "one root_%d"
+    else:
+        MMv = int(re.search(r"^def MM : ℕ := (\d+)$", src, re.M).group(1)); c = -(-MMv // G)
+        P = [(sum(1 << r for r in range(a, min(a + c, MMv))), 0) for a in range(0, MMv, c)] + [(0, 1)]
+        ps = ", ".join("((0x%x), %d)" % q for q in P)
+        roots = ""
+        for t in range(M):
+            n = "root_%d" % t
+            roots += "".join(pre + "theorem %sc%d : chk [] rt 0 %d %d (0x%x) %d = false := by decide +kernel\n" % (n, i, M - 1, t, h, ph) for i, (h, ph) in enumerate(P))
+            roots += (pre + "theorem %sfull : mFull [%s] = true := by decide +kernel\n" % (n, ps)
+                      + "lemma %s : ∃ M : List (ℕ × ℕ), mFull M = true ∧ ∀ p ∈ M, chk [] rt 0 %d %d p.1 p.2 = false := by\n" % (n, M - 1, t)
+                      + "  refine ⟨[%s], %sfull, fun p hp => ?_⟩\n" % (ps, n)
+                      + "  simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hp\n"
+                      + "  rcases hp with " + " | ".join(["h"] * len(P)) + "\n" + "".join("  · subst h; exact %sc%d\n" % (n, i) for i in range(len(P))))
+        use = "root_%d"
     roots += ("lemma iroot : Imp [] 0 %d := imp_ts (Or.inl rfl) root_p (by norm_num) ir (fun t ht => by\n  interval_cases t\n" % M
-              + "".join("  · exact one root_%d\n" % t for t in range(M)) + "  )\n")
+              + "".join(("  · exact " + use + "\n") % t for t in range(M)) + "  )\n")
     src = src[:a] + roots + src[b:]
     bn = src[src.index("theorem bridge_not"):src.index("def onWit")]
     bv = bn.replace("theorem bridge_not", "theorem bridgeV").replace(" (hnot : ∃ g ∈ gates, g.op = GateOp.not)", "")
@@ -131,7 +150,7 @@ def main():
             print("table %d is not monotone: no Sol route" % T, file=sys.stderr); sys.exit(3)
         M, gates = live(T, hi=12)
         if M is None or gates is None: print("AND/OR size > 12 or unknown: no Sol value route", file=sys.stderr); sys.exit(3)
-        if M > int(os.environ.get("VALUE_SOL_MAX", "11")): print("M = %d: the value roots need > 12 GB at M = 12 (78118)" % M, file=sys.stderr); sys.exit(3)
+        if M > int(os.environ.get("VALUE_SOL_MAX", "12")): print("M = %d: above VALUE_SOL_MAX" % M, file=sys.stderr); sys.exit(3)
         if M < int(os.environ.get("VALUE_SOL_MIN", "9")): print("M = %d: value6_gen's route (k <= 8)" % M, file=sys.stderr); sys.exit(3)
         sid = "V_%s__k%d" % (gap["id"][2:].replace("-", "_"), M)
     else:

@@ -49,7 +49,7 @@ def measure(T):
     k = live(T, 2, 12)
     if k is None: return ["big", "-", "-"]   # no circuit of <= 12 gates found (or LIVE2_S passed)
     if k >= 9:
-        return ["sol", str(k), "-"] if k <= 11 and monotone(T) and live(T, 0, k) == k else ["big", str(k), "-"]   # M = 12: > 12 GB (78118)
+        return ["sol", str(k), "-"] if monotone(T) and live(T, 0, k) == k else ["big", str(k), "-"]   # M = 12: roots cut in 8 parts, ~11 GB (78118)
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, VALUE_BUDGET_S=os.environ.get("VALUE_BUDGET_S", "150"))
         r = run([PY, "-I", os.path.join(HERE, "value6_gen.py"), "--table", str(T), "--id", "L-meta-0", os.path.join(tmp, "x.lean")], 240, env)
@@ -83,7 +83,7 @@ def main(a):
     j = int(a[a.index("-j") + 1]) if "-j" in a else 1
     mx = int(a[a.index("--max") + 1]) if "--max" in a else 10 ** 9
     board = json.load(open(a[a.index("--board") + 1] if "--board" in a else os.path.join(L, "board.json")))
-    have = {t: v for t, v in load().items() if v[0] in ("ok", "nofit", "sol", "big")}   # err and v1's gt8: measured again
+    have = {t: v for t, v in load().items() if v[0] in ("ok", "nofit", "sol", "big") and v[:2] != ["big", "12"]}   # err, v1's gt8 and the M = 12 "big" of 86e860a: measured again
     todo = [T for T in tables(board) if str(T) not in have][:mx]
     print("%d tables to measure (%d cached)" % (len(todo), len(have)), file=sys.stderr, flush=True)
     def one(T):
