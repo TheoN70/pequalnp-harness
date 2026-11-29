@@ -431,3 +431,4 @@ PAUSED by the owner at 07:56 UTC on 2026-11-27 (collector off, lanes closed, lan
 - The board loop is fine: board.cand is empty because none of the 569 offerable units are covered. The throttle (8 PRs waiting) holds anyway.
 - Harness2 was given value6_gen + autosolve + board_watch, ahead of six_cert_gen. A new Harness5 session was refused: it can't start from a Remote Control turn. Master leases 1 sample by name, before any side-table unit, once the desk lets us.
 - Measure: the first value PR within 1 h of the sample lease; then points per lease ≥ 100 while throttled.
+- 17:45 UTC Owner: "You choose". The value route stays with Harness2. It owns autosolve/grab, so a second writer would risk clashing edits; and while we're throttled one route is enough. Harness5 only if Harness2 has no compiled 70576 by ~20:00 UTC. Master's value_sample.sh retries L-meta-76837 every 10 min.
