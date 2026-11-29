@@ -13,6 +13,8 @@ def install(src, root):
             or not re.fullmatch(r"PEqualNP\.Outside\.[A-Za-z0-9_]+", module)
             or not re.fullmatch(r"[0-9a-f-]{36}", str(lease.get("id", "")))):
         sys.exit("the answer has an unexpected shape; nothing written")
+    if os.path.isfile(os.path.join(root, ".git")):   # a worktree (not the shared clone): sparse, unit file + its imports (owner 2026-11-29)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import sparse_wt; sparse_wt.apply(root, [src])
     full = os.path.join(root, path)
     existed = os.path.exists(full)   # an existing file usually means: already merged upstream
     os.makedirs(os.path.join(root, ".pnp"), exist_ok=True)
