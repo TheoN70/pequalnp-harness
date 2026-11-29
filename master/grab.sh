@@ -58,10 +58,15 @@ recent_oot() { # <verdicts.txt> <id>: 0 when its verdict is out_of_time, stamped
   # Master hand-released 5 re-offers a lane had released out_of_time that day); unstamped (older) verdicts: 1, today's behaviour
   local t; t=$(awk -v i="$2" '$1==i && $2=="out_of_time" {for (k=3;k<=NF;k++) if ($k ~ /^@[0-9]+$/) print substr($k,2)}' "$1" 2>/dev/null | tail -1)
   [ -n "$t" ] && [ $(( $(date +%s) - t )) -lt 86400 ]; }
-lean_refute() { # <leases dir> <id>: 0 when refutable.sh writes its negation and it compiles on the box (no error, <= 20 min, 14G; 4x6 k = 11 sharded: ~9 min)
-  local t=${REFUTE_TOOLS:-$1/../../fleet-tools} r=$1/../backup-proofs/refutes/$2.lean; mkdir -p "$(dirname "$r")"
+lean_refute() { # <leases dir> <id>: 0 when refutable.sh writes its negation and it compiles on the box (no error, <= 12 min, 14G; 4x6 k = 11 sharded: ~9 min)
+  # 1 at once when box.up is missing or > 3 min old, and the whole compile is bounded by REFUTE_COMPILE_S (840 s) (Orchestrator 2026-11-29:
+  # 72535 / 72539 sat 27 min in rcompile until AUTO-ORPHAN released them "other"); the rcompile line goes to the unit's auto log
+  local t=${REFUTE_TOOLS:-$1/../../fleet-tools} r=$1/../backup-proofs/refutes/$2.lean out rc; mkdir -p "$(dirname "$r")"
+  [ -n "$(find "$1/box.up" -mmin -3 2>/dev/null)" ] || { echo "lean_refute: box down, no compile" >> "$1/auto-$2.log"; return 1; }
   "$t/refutable.sh" "$1/$2.json" "$r" >/dev/null 2>&1 || return 1
-  timeout 1500 "$t/rcompile.sh" -m 14G -p 1 -t 20m "$r" 2>/dev/null | grep -qE " rc=0 .*errors=0$"; }
+  out=$(timeout "${REFUTE_COMPILE_S:-840}" "$t/rcompile.sh" -m 14G -p 1 -t 12m "$r" 2>&1); rc=$?
+  echo "lean_refute: rcompile rc=$rc $(echo "$out" | tail -1)" >> "$1/auto-$2.log"
+  echo "$out" | grep -qE " rc=0 .*errors=0$"; }
 open_lanes() { # <leases dir> <lanes>: the lanes a unit may move to; none while <leases dir>/lanes.closed exists (Orchestrator
   # 2026-11-29: Master's lanes_closed.sh keeps empty busy-normal* files, and AUTO-HANDOFF took them for free lanes: 57754 at 11:59)
   [ -e "$1/lanes.closed" ] || echo "$2"; }
@@ -79,8 +84,13 @@ if [ "${1:-}" = --refute-demo ]; then   # self-check of lean_refute with fake to
   d=$(mktemp -d); mkdir -p "$d/leases" "$d/tools"; echo "{}" > "$d/leases/U-1.json"; echo "{}" > "$d/leases/U-2.json"
   printf '#!/bin/sh\ncase $1 in *U-2*) exit 1;; esac; echo x > "$2"\n' > "$d/tools/refutable.sh"
   printf '#!/bin/sh\nfor f; do :; done; echo "$(basename $f) rc=${FAKE_RC:-0} peak_kb=1 errors=0"\n' > "$d/tools/rcompile.sh"; chmod +x "$d"/tools/*
-  ok=1; REFUTE_TOOLS=$d/tools lean_refute "$d/leases" U-1 || ok=0; REFUTE_TOOLS=$d/tools lean_refute "$d/leases" U-2 && ok=0
+  touch "$d/leases/box.up"; ok=1; REFUTE_TOOLS=$d/tools lean_refute "$d/leases" U-1 || ok=0; REFUTE_TOOLS=$d/tools lean_refute "$d/leases" U-2 && ok=0
   FAKE_RC=137 REFUTE_TOOLS=$d/tools lean_refute "$d/leases" U-1 && ok=0
+  printf '#!/bin/sh\nsleep 30\n' > "$d/tools/rcompile.sh"; t0=$(date +%s)   # a hung compile: cut at REFUTE_COMPILE_S
+  REFUTE_COMPILE_S=2 REFUTE_TOOLS=$d/tools lean_refute "$d/leases" U-1 && ok=0; [ $(( $(date +%s) - t0 )) -le 5 ] || ok=0
+  rm -f "$d/backup-proofs/refutes/U-1.lean"; touch -d "-5 min" "$d/leases/box.up"; t0=$(date +%s)   # box down: no refutable.sh, no rcompile
+  REFUTE_TOOLS=$d/tools lean_refute "$d/leases" U-1 && ok=0; [ $(( $(date +%s) - t0 )) -le 1 ] && [ ! -e "$d/backup-proofs/refutes/U-1.lean" ] || ok=0
+  rm -f "$d/leases/box.up"; REFUTE_TOOLS=$d/tools lean_refute "$d/leases" U-1 && ok=0; grep -q "box down" "$d/leases/auto-U-1.log" || ok=0
   rm -rf "$d"; [ $ok = 1 ] && { echo "refute demo ok"; exit 0; }; echo "refute demo FAILED"; exit 1
 fi
 if [ "${1:-}" = --oot-demo ]; then   # self-check of recent_oot
@@ -449,7 +459,7 @@ orphans_unlocked() { # an auto slot whose autosolve died (killed at 04:50 on 202
   done
   for s in $AUTO_LANES; do b=$OUT/busy-$s; [ -s "$b" ] || continue; id=$(cat "$b")
     keep_unit "$id" && ! pgrep -f "autosolve.sh .*$id\.json" >/dev/null && hold_move "$OUT" "$s" "$id" && continue   # also held before this change
-    [ -n "$(find "$b" -mmin +10)" ] && ! pgrep -f "autosolve.sh .*$id\.json" >/dev/null || continue
+    [ -n "$(find "$b" -mmin +10)" ] && ! pgrep -f "autosolve.sh .*$id\.json" >/dev/null && ! pgrep -f "rcompile.sh .*refutes/$id\.lean" >/dev/null || continue   # lean_refute compiling: not an orphan
     keep_unit "$id" || log "AUTO-ORPHAN $s $id"   # a held L-lib / L-pcx unit (AUTO-HOLD) comes here at every beat, quietly
     for n in $(open_lanes "$OUT" "$NORMAL_LANES"); do [ -s "$OUT/busy-$n" ] && continue
       echo "$id" > "$OUT/busy-$n"; rm -f "$b"; log "AUTO-HANDOFF $s $n $id (orphan)"; log "LEASED $n $id $OUT/$id.json"; continue 2; done
