@@ -156,7 +156,13 @@ if [ -n "$dry" ]; then
 fi
 (cd "$wt" && pin "$T/capmem" -m "$chk_m" tools/pnp.sh check "$id") || exit 1
 sleep $(( RANDOM % 8 ))   # spread the submits of parallel slots (Orchestrator 2026-11-29: 8 desk calls got 429 at once)
-if ! (cd "$wt" && tools/pnp.sh submit "$id"); then
+# a push GitHub rejects transiently ("! [remote rejected] ... (failed)", 70944 / 70948 at 14:14, no branch left on the fork) gets
+# up to 2 more tries, 20 and 60 s apart; pnp.sh submit reruns cleanly (checkout -b || checkout, commit only if needed); its
+# output, git push's stderr included, goes to this log
+sub_ok=; for w in 0 20 60; do sleep $w; out=$(cd "$wt" && tools/pnp.sh submit "$id" 2>&1); r=$?; echo "$out" >&2
+  [ $r = 0 ] && { sub_ok=1; break; }
+  case $out in *"remote rejected"*|*"impossible de pousser"*|*"failed to push"*|*"Could not resolve host"*|*"returned error: 5"*) echo "submit: push failed (try after ${w}s), retrying" >&2;; *) break;; esac; done
+if [ -z "$sub_ok" ]; then
   # once the PR is open the unit is submitted: only pnp.sh's last desk call (release reason=submitted) may have failed (429).
   # Redo it with backoff and exit 0; never rc 1 with an open PR (grab released 8 such units `other`, 2026-11-29)
   pr=$(gh pr list --repo open-goat/pequalnp-proofs --author TheoN70 --search "$id in:title" --state open --json number,title --jq ".[] | select(.title==\"$id\") | .number" 2>/dev/null | head -1)
