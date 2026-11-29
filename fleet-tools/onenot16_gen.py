@@ -232,7 +232,7 @@ HEAVY_KB = 7_500_000   # a check over this alone is cut into cubes (52298: Z=16 
 
 SNAME = r"(p_|g_|p0P|gP|pT|strong)(%s)(_\d+|Cover|All)?$"
 
-def fit(outp, mk, E, rt, gw, cube, blocks, rounds=8):
+def fit(outp, mk, E, rt, gw, cube, blocks, rounds=int(os.environ.get("FIT_ROUNDS", "8"))):
     """box loop, every piece in its own file (all other kernel checks sorry), all of a round at once:
       single vertex z (when its bound beats its supersets): tried as is, in cubes and one less; the first that passes stays;
       levels 2-4 (+ the root cover): an error lowers that Z;  baseFloor: too heavy or slow -> NlkIas9's cube form;
@@ -309,7 +309,7 @@ def fit(outp, mk, E, rt, gw, cube, blocks, rounds=8):
         print("fit did not settle in %d rounds" % rounds, file=sys.stderr); return None
     full = os.path.join(d, "full.lean"); src = mk(rt, gw, cube, blocks); open(full, "w").write(src)
     if len(src.encode()) > 512 * 1024: print("over 512 KiB: %d bytes" % len(src.encode()), file=sys.stderr); return None
-    rc, kb, errs = box_compile([full], "16G", 1, "25m")[full]
+    rc, kb, errs = box_compile([full], "16G", 1, os.environ.get("FIT_FULL_T", "25m"))[full]   # autosolve: FIT_FULL_T=15m (checker: 20 min)
     log = open(full + ".rlog").read(); t = re.search(r"Elapsed \(wall clock\) time \(h:mm:ss or m:ss\): (\S+)", log)
     print("full: rc=%d %.1f GB %s errors=%d cube=%s root cases=%d" % (rc, kb / 1e6, t.group(1) if t else "?", len(errs), sorted(cube), len(blocks)), file=sys.stderr)
     return (rt, gw, cube, blocks) if rc == 0 and not errs else None
