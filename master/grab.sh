@@ -138,6 +138,19 @@ auto() { # $1 = lane, $2 = id
     [[ "$lease" =~ ^[0-9a-f-]{36}$ ]] && curl -sS --max-time 20 -X POST "$desk/release?lease=$lease&reason=$why" >/dev/null 2>&1
     rm -f "$o/busy-$l"; lg "AUTO-RELEASED $l $i $why (level $lvl, rc=$rc)"' _ "$OUT" "$1" "$2" "$mode" "$DESK" "$NORMAL_LANES" 9>&- 8>&- </dev/null >/dev/null 2>&1 &
 }
+# Another handle's open PR on the unit, or on its positive twin (id - 1) for a negation: we cannot submit it (Scout
+# 2026-11-29: 3 of 4 closed two-lit PRs came through --unit, which skipped this screen). $1 = id, $2 = lease JSON.
+pr_open() { [ "$(gh pr list -R open-goat/pequalnp-proofs --state open --search "$1 in:title" --json title,author --jq "[.[]|select(.title==\"$1\" and .author.login!=\"$H\")]|length" 2>/dev/null)" -gt 0 ] 2>/dev/null; }
+taken() { pr_open "$1" && return 0
+  python3 -I -c 'import json,sys; t=json.load(open(sys.argv[1]))["gap"]["title"]; sys.exit(0 if t.startswith(("False:","It is false that")) else 1)' "$2" 2>/dev/null && pr_open "${1%-*}-$(( ${1##*-} - 1 ))"; }
+if [ "${1:-}" = --pr-demo ]; then   # fake gh: an open PR by someone else on L-meta-11 only
+  d=$(mktemp -d); printf '#!/bin/sh
+case "$*" in *"L-meta-11 in:title"*) echo 1;; *) echo 0;; esac
+' > "$d/gh"; chmod +x "$d/gh"; PATH="$d:$PATH"
+  echo '{"gap":{"title":"False: x"}}' > "$d/n.json"; echo '{"gap":{"title":"x"}}' > "$d/p.json"; ok=1
+  taken L-meta-11 "$d/p.json" || ok=0; taken L-meta-12 "$d/n.json" || ok=0; taken L-meta-12 "$d/p.json" && ok=0; taken L-meta-13 "$d/n.json" && ok=0
+  rm -rf "$d"; [ $ok = 1 ] && { echo "pr demo ok"; exit 0; }; echo "pr demo FAILED"; exit 1
+fi
 if [ "${1:-}" = --unit ]; then
   id=${2:-}; shift 2 2>/dev/null; q="&gap=$id"; how=unit
   [ "${1:-}" = --proof ] && { q="$q&have=proof"; how=proof; shift; }
@@ -157,6 +170,11 @@ if [ "${1:-}" = --unit ]; then
     fi
     why=$(python3 -I -c 'import json,re,sys; d=json.load(open(sys.argv[1])); print(re.sub(r"[^ -~]"," ",str(d.get("note") or d.get("error") or "no reason given"))[:300])' "$f" 2>/dev/null)
     log "UNIT-REFUSED $lane $id ($how)"; echo "not leased: $id: $why" >&2; exit 4
+  fi
+  if taken "$id" "$f"; then
+    lease=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["lease"]["id"])' "$f" 2>/dev/null)
+    curl -sS --max-time 20 -X POST "$DESK/release?lease=$lease&reason=other" >/dev/null 2>&1
+    log "RELEASED $lane $id other (open PR by another handle, --unit)"; echo "$id: another handle's PR is open: released" >&2; exit 4
   fi
   mv "$f" "$OUT/$id.json"; echo "$id" > "$OUT/busy-$lane"
   log "LEASED $lane $id $OUT/$id.json (Master, --unit $how)"; auto "$lane" "$id"
@@ -188,6 +206,11 @@ if [ "${1:-}" = --next ]; then
       log "UNIT-HELD $lane $got (--next)"; echo "desk answered $got, already held: nothing new" >&2; exit 6
     fi
     lease=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["lease"]["id"])' "$f" 2>/dev/null)
+    if taken "$got" "$f"; then   # another handle's PR already open: hand back, ask again
+      curl -sS --max-time 20 -X POST "$DESK/release?lease=$lease&reason=other" >/dev/null 2>&1
+      log "RELEASED $lane $got other (open PR by another handle, --next)"
+      [ $attempt = 5 ] && { echo "5 taken units in a row: try again later" >&2; exit 7; }; continue
+    fi
     # --skip-families: a unit whose title matches SKIP_FAMILIES (the owner, 2026-11-26: One-a-side is never worth it)
     if [ $skipfam = 1 ] && python3 -I -c 'import json,re,sys; sys.exit(0 if re.search(sys.argv[2], str(json.load(open(sys.argv[1]))["gap"].get("title",""))) else 1)' \
         "$f" "${SKIP_FAMILIES:-One-a-side promise}" 2>/dev/null; then
