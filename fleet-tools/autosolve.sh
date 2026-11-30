@@ -32,7 +32,8 @@ export SLOTS_RANGE=${SLOTS_RANGE:-0-13}   # Orchestrator 2026-11-27: all 14 core
 if [ -n "$wt" ]; then exec 7>"$wt.lock"; flock -w 1800 7 || { echo "worktree busy for 30 min" >&2; exit 2; }
 else
   box=; [ -z "${LOCAL_ONLY:-}" ] && RRUN_NOSYNC=1 "$T/rrun.sh" -- true 2>/dev/null && box=1   # searches on the box: 12 runs, else 7
-  for i in $(seq 1 "${AUTO_PAR:-$([ -n "$box" ] && echo 20 || echo 7)}"); do wt=$PENP/pequalnp-auto$i; exec 7>"$wt.lock"; flock -n 7 && break; wt=; done
+  # box up: 24 worktrees = auto1-20 + hold1-4 (Master 2026-11-30 15:38: 2 hold-slot leases lost, no worktree); box down: 7
+  for i in $(seq 1 "${AUTO_PAR:-$([ -n "$box" ] && echo 24 || echo 7)}"); do wt=$PENP/pequalnp-auto$i; exec 7>"$wt.lock"; flock -n 7 && break; wt=; done
   [ -n "$wt" ] || { echo "all autosolve worktrees busy" >&2; exit 2; }
 fi
 if [ ! -d "$wt" ]; then
