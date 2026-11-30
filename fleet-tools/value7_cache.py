@@ -8,6 +8,7 @@ locally on `slots` cores; then every file of the batch is compiled on the box by
 sample: k = 9-11 all compiled, 3.7-4.1 GB, ~2 min; VALUE7_CACHE_COMPILE=0 skips it). Offerable tables first, best points first. Lines in
 master/leases/value7_k.tsv: `<table> <status> <k> <bytes> <peak_kb> <utc>`:
   ok      the file compiled on the box (rc 0, no error; VALUE7_CACHE_COMPILE=0: as soon as value7_gen wrote it): witness kept in master/leases/value7/<table>.json, autosolve rebuilds the same file;
+  heavy   it compiled, but its box peak passed V7_LOCAL_MAX_KB (11 GB): the local check (12G) would be OOM-killed; never offered
   fail    it did not compile (k above the true value, or the engine needs restriction bounds there), or past the cap;
   nomono  table not monotone (35 of 2,470 titles) and VALUE7_COLE=0 (default 1: measured once more by cole_gen.py, Cole's engine, NOT free; witness
           and rows kept in master/leases/value7/<table>.cole.json; autosolve picks the engine by the witness file kept);  nocole  cole_gen made no file;  nowit  lst found no AND/OR circuit;  err  measured again.
@@ -119,8 +120,11 @@ def main(a):
             if f not in comp: fo.write("%d err %d %d - %s\n" % (T, k, sz, now())); continue   # box down / no result: again next run
             rc, peak, errs = comp[f]
             ok = rc == 0 and errs == 0
-            if ok: os.replace(w, os.path.join(WD, ("%d.cole.json" if w.endswith(".cole.json") else "%d.json") % T))
-            fo.write("%d %s %d %d %s %s\n" % (T, "ok" if ok else "fail", k, sz, peak, now()))
+            # Harness4 2026-11-30: the local check runs at 12G (owner), and 104825 (k = 12) was OOM-killed there at 12.3 GB
+            # private: a file whose box peak passes V7_LOCAL_MAX_KB (11 GB) is "heavy", never offered, never measured again
+            st = "fail" if not ok else "heavy" if peak.isdigit() and int(peak) > int(os.environ.get("V7_LOCAL_MAX_KB", 11 * 1048576)) else "ok"
+            if st == "ok": os.replace(w, os.path.join(WD, ("%d.cole.json" if w.endswith(".cole.json") else "%d.json") % T))
+            fo.write("%d %s %d %d %s %s\n" % (T, st, k, sz, peak, now()))
     ok = sum(1 for f, c in comp.items() if c[0] == 0 and c[2] == 0) if gate else len(files)
     log("ok %d (%s), %d tables" % (ok, "compiled on the box" if gate else "files written", len(todo)))
     subprocess.run(["rm", "-rf", d])

@@ -168,7 +168,7 @@ def demo():
     assert [(x[0], x[1]) for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={T10: "ok"}) if x[2] == "value7"] == [(1102, "L-meta-10")]   # ok first
     assert [(x[0], x[1]) for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={}) if x[2] == "value7"] == [(102, "L-meta-10")]   # monotone, not judged: offered
     assert [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={T10: "err"}) if x[2] == "value7"] == ["L-meta-10"]
-    for st in ("fail", "nomono", "nocole", "nowit", "big"):
+    for st in ("fail", "nomono", "nocole", "nowit", "big", "heavy"):
         assert not [x for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={T10: st}) if x[2] == "value7"], st
     b2 = {"gaps": [{"id": "L-meta-11", "title": "The 7-input function with table 3 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 172, "offerable": True}]}
     assert not pick(b2, set(), vok=set(), t2ok=set(), v7ok={})   # table 3 = x0 AND NOT ... not monotone, not judged: not offered

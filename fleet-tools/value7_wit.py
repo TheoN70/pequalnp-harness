@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, HERE)
 from value7_gen import monotone, TITLE
 L = os.path.join(HERE, "..", "master", "leases"); WD = os.path.join(L, "value7")
-BAD = ("fail", "nomono", "nocole", "nowit", "big")
+BAD = ("fail", "nomono", "nocole", "nowit", "big", "heavy")
 
 def log(*a): print(*a, file=sys.stderr, flush=True)
 
