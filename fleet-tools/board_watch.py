@@ -30,6 +30,7 @@ FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from
     ("side-prog", r"^Side-five table \d+: no program of at most 6 union and intersection gates"),   # side_prog_gen: k = 6 only
     ("side-table", r"^Side-(five|six) table \d+: an AND/OR circuit of at most \d+ gates"),   # 2026-11-29 wave: prove side
     ("side-table-no", r"^Side-(five|six) table \d+: no AND/OR circuit of at most \d+ gates"),
+    ("value7", r"^The 7-input function with table \d+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller"),   # only tables value7_cache.py compiled on the box ("ok")
     ("value6", r"^The six-input function with table \d+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller"),   # kind value: only tables value6_cache.py measured "ok" (k <= 8, file fits)   # a circuit = false (exit 4, the "an" twin is leased); none at k on 5x5 = proved by side_refute
 ]
 
@@ -63,6 +64,15 @@ def value6_ok():   # tables whose file value6_gen.py writes (value6_cache.py, le
     except OSError: return set()
     return {t for t, (v, k) in last.items() if v == "ok" or (v == "sol" and k.isdigit() and int(k) <= 12)}   # sol M = 12: roots in 8 parts, ~11 GB   # ok: value6_gen (k <= 8); sol: sol_gen --value (monotone, k = M <= 12)
 
+def value7_ok():   # tables whose value7_gen.py file compiled on the box (value7_cache.py; last line of a table wins)
+    last = {}
+    try:
+        for l in open(os.path.join(LEASES, "value7_k.tsv")):
+            t = l.split()
+            if len(t) >= 2: last[t[0]] = t[1]
+    except OSError: return set()
+    return {t for t, v in last.items() if v == "ok"}
+
 T2_TSV = os.path.join(LEASES, "table2_m.tsv")
 def t2_table(title):
     m = re.search(r"table (\d+) \* 2\^32 \+ (\d+)", title or "")
@@ -92,13 +102,14 @@ def table2_ok(board, lo=None, hi=None):
         except OSError: pass
     return {t for t, v in last.items() if v.isdigit() and lo <= int(v) <= hi}
 
-def pick(board, skip, soon=False, now=None, vok=None, t2ok=None):
-    now = now or time.time(); out = []; vok = value6_ok() if vok is None else vok
+def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None):
+    now = now or time.time(); out = []; vok = value6_ok() if vok is None else vok; v7ok = value7_ok() if v7ok is None else v7ok
     t2ok = table2_ok(board) if t2ok is None else t2ok
     for g in board.get("gaps") or []:
         f = family(g.get("title")); gid = g.get("id", "")
         if not f or gid in skip or not re.fullmatch(r"L-[a-z]+-\d+", gid): continue
         if f == "value6" and re.search(r"table (\d+)", g["title"])[1] not in vok: continue
+        if f == "value7" and re.search(r"table (\d+)", g["title"])[1] not in v7ok: continue
         if f == "table2" and t2_table(g["title"]) not in t2ok: continue
         if g.get("offerable") is True: tag = f
         elif soon and epoch(g.get("frees_at")) is not None and 0 <= epoch(g.get("frees_at")) - now <= 600: tag = f + " soon"
@@ -116,12 +127,15 @@ def demo():
         {"id": "L-meta-6", "title": "The 5 by 5 graph with mask 7 is represented on the one-a-side promise by an AND/OR/NOT circuit of fan-in two with at most 8 gates", "points": 70, "offerable": True},
         {"id": "L-meta-8", "title": "The six-input function with table 12885295103 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 105, "offerable": True},
         {"id": "L-meta-9", "title": "The six-input function with table 16755827685242472576 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 134, "offerable": True},
+        {"id": "L-meta-10", "title": "The 7-input function with table 340282365574059700407286202046028447744 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 102, "offerable": True},
         {"id": "L-meta-7", "title": "Table 2: for the monotone six-input f with table 1 * 2^32 + 3: each AND/OR/NOT circuit ...", "points": 80, "offerable": True}]}
-    r = pick(b, {"L-meta-5"}, soon=True, now=1000, vok={"12885295103"}, t2ok={str(2 ** 32 + 3)})   # 77161's table (k >= 9) not in the cache: never offered
+    r = pick(b, {"L-meta-5"}, soon=True, now=1000, vok={"12885295103"}, t2ok={str(2 ** 32 + 3)}, v7ok=set())   # 77161's table (k >= 9) not in the cache: never offered
     assert [x[1] for x in r] == ["L-meta-8", "L-meta-7", "L-meta-2", "L-meta-1", "L-meta-4"], r
     assert r[4][2] == "onenot-pos soon" and r[1][2] == "table2" and r[0][2] == "value6"
     assert "L-meta-9" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set())] and "L-meta-8" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set())]
     assert "L-meta-7" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set())]   # Table 2 with M unmeasured or out of 9..13: never offered
+    assert [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={"340282365574059700407286202046028447744"}) if x[2] == "value7"] == ["L-meta-10"]
+    assert not [x for x in pick(b, set(), vok=set(), t2ok=set(), v7ok=set()) if x[2] == "value7"]   # not compiled on the box: never offered
     print("board_watch demo ok")
 
 if __name__ == "__main__":

@@ -44,7 +44,7 @@ python3 -I "$T/sparse_wt.py" "$wt" "$lease" || { echo "sparse checkout of $wt fa
 vstep=$(python3 -I -c 'import json,sys; g=json.load(open(sys.argv[1]))["gap"]; print(g["id"] if g.get("kind") == "value" else "")' "$lease")
 if [ -n "$vstep" ]; then
   id=$vstep
-  python3 -I -c 'import json,re,sys; g=json.load(open(sys.argv[1]))["gap"]; sys.exit(0 if re.fullmatch(r"The six-input function with table [0-9]+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", g.get("title", "")) else 3)' "$lease" || { echo "$id: value step of another family" >&2; exit 3; }
+  python3 -I -c 'import json,re,sys; g=json.load(open(sys.argv[1]))["gap"]; sys.exit(0 if re.fullmatch(r"The (six|7)-input function with table [0-9]+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", g.get("title", "")) else 3)' "$lease" || { echo "$id: value step of another family" >&2; exit 3; }
   mkdir -p "$wt/.pnp"; python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); [d["gap"].pop(k, None) for k in ("file", "module", "value")]; json.dump(d, open(sys.argv[2], "w"), indent=1)' "$lease" "$wt/.pnp/$id.json"
 else
 read -r id file mod < <(python3 -I -c 'import json,sys; g=json.load(open(sys.argv[1]))["gap"]; print(g["id"], g["file"], g["module"])' "$lease") || { echo "lease JSON unreadable: $lease" >&2; exit 3; }
@@ -56,12 +56,20 @@ w=0; until core=$("$T/slots" 1 2>/dev/null) || [ -n "${box:-}" ]; do   # box up:
 if [ -n "$vstep" ]; then   # value family (Orchestrator 2026-11-29): a monotone table with AND/OR size M in 9..12 goes to the Sol
   # engine (sol_fit.py --value, VALUE_SOL_S 3000: M = 12 takes 3-4 compiles of ~7 min (78405: 1456 s); k = M proved for every AND/OR/NOT circuit), anything else to value6_gen.py (exact k by CEGAR,
   # gate-elimination chain + LRAT leaf, k <= 8); sol_gen exits 3 at once when the table is not monotone, M <= 8 or M > 12
+  v7t=$(python3 -I -c 'import json,re,sys; m=re.match(r"The 7-input function with table (\d+) ", json.load(open(sys.argv[1]))["gap"].get("title", "")); print(m[1] if m else "")' "$lease")
+  if [ -n "$v7t" ]; then   # seven inputs (owner's order 2026-11-30, ~2,500 units): value7_gen.py on PR 101717's live-set engine, monotone tables,
+    # k = AND/OR size; the witness value7_cache.py kept for this table (master/leases/value7/<T>.json, whose file compiled on the box) first
+    w7=$PENP/master/leases/value7/$v7t.json; [ -f "$w7" ] || w7=
+    vo=$(timeout "${VALUE7_S:-300}" ${core:+taskset -c $core} python3 -I "$T/value7_gen.py" "$lease" ${w7:+--witness "$w7"} "$wt/.pnp/$id.value.lean"); rc=$?
+    [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc
+  else
   rc=3; [ "${VALUE_SOL:-1}" = 1 ] && { so=$(timeout "${VALUE_SOL_S:-3000}" python3 -I "$T/sol_fit.py" "$lease" "$wt/.pnp/$id.value.lean" --value 2>&1); rc=$?
     echo "$so" | tail -4 >&2; vo=$(echo "$so" | grep -oE "^k=[0-9]+ module=[A-Za-z0-9_.]+" | tail -1); [ $rc = 0 ] && [ -z "$vo" ] && rc=1; }
   [ $rc = 124 ] && exit 2; [ $rc = 3 ] || [ $rc = 0 ] || exit 2   # Sol fit failed (k < M, or a bound the fit cannot lower): out_of_time
   if [ $rc = 3 ]; then
   vo=$(timeout "${VALUE_S:-300}" ${core:+taskset -c $core} "$T/capmem" -m 2G "$T/sat-venv/bin/python" -I "$T/value6_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?
   [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc
+  fi
   fi
   k=${vo#k=}; k=${k%% *}; echo "value6_gen: $vo" >&2
   vo=$(cd "$wt" && tools/pnp.sh value "$id" "$k" 2>&1) || { echo "pnp.sh value $id $k: $vo" >&2; exit 1; }
