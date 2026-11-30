@@ -559,3 +559,8 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - an adaptive desk/step precheck, when ≥ 30% of the last 10 attempts hit an open PR;
   - SKIP-PR / SKIP-NEG logged in board.log.
   - Measure: 429s/h and open-PR releases/h, against 10:00-11:00 today.
+- 10:50 Harness2 wave sample 09:42-10:42, the first full hour with 5 mid slots and the k ≥ 12 / heavy gates:
+  - **125 leased, 120 submitted (119/h, against 33/h the hour before)**; 9 AUTO-FAIL.
+  - Slice peak 9.4 GB, MemAvailable min 13.0 GB, 0 OOMs. 96 units waited 77-164 s for a mid slot.
+  - Decided: Harness4 goes to 6 mid slots now, and to 7 after another clean hour if units still wait.
+  - Submit fixes: 56a7236 (retry on a GitHub 5xx at pr create; 107399 had been lost), 4d843c4 (PR number from pnp.sh's output after a desk 429; 4 units had needed linking by hand).
