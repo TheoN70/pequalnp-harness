@@ -18,6 +18,10 @@ heavy() { local m=$1 t=$2 i=$3 o=$4; shift 4
   if [ -z "${LOCAL_ONLY:-}" ]; then "$T/rrun.sh" -m "$m" -t "$t" -i "$i" -o "$o" -- "$@"; local r=$?; [ $r = 76 ] || return $r; fi
   if [ -n "${core:-}" ]; then taskset -c "$core" "$T/capmem" -m "$m" -t "$t" "$@"; else "$T/capmem" -m "$m" -t "$t" "$@"; fi; }
 T=$(dirname "$(readlink -f "$0")"); PENP=$(dirname "$(dirname "$T")")
+# box_need <route>: a route that only runs on the box found it down: box_wait.sh writes master/leases/box.need (box_auto.sh
+# starts the box) and waits up to BOX_NEED_WAIT_S (360) s; up: PNP_BOX set (Orchestrator 2026-11-30: 49225 released rc 2, box off)
+box_need() { [ -s "$PENP/master/leases/box" ] && [ -z "${PNP_BOX:-}" ] && [ -z "${LOCAL_ONLY:-}" ] || return 1
+  "$T/box_wait.sh" "$id" "$1" && "$T/rrun.sh" -- true && export PNP_BOX=$(cat "$PENP/master/leases/box"); }
 lease=${1:?usage: autosolve.sh <lease.json> [worktree] [--dry]}; wt=${2:-}; dry=${3:-}
 [ "$wt" = --dry ] && { wt=; dry=--dry; }
 lease=$(readlink -f "$lease")   # absolute: rrun.sh runs it from the same path on the box
@@ -142,6 +146,7 @@ elif [ "${ONENOT_SOL:-1}" = 1 ] && { [ "$route" = onenot ] || grep -qE '"title":
   # a hard root like 51890 runs > 40 min: exit 2, out_of_time). No 16-gate witness: M >= 17, out of reach.
   m16=; case $tri in *"lsg 15 False"*)
     [ -s "$PENP/master/leases/box" ] && [ -z "${PNP_BOX:-}" ] && [ -z "${LOCAL_ONLY:-}" ] && "$T/rrun.sh" -- true && export PNP_BOX=$(cat "$PENP/master/leases/box")
+    [ -n "${PNP_BOX:-}" ] || [ "${ONENOT16_FIT:-1}" != 1 ] || box_need onenot16   # box off: ask for it (box.need), wait <= 6 min
     [ -n "${PNP_BOX:-}" ] && [ "${ONENOT16_FIT:-1}" = 1 ] || { echo "onenot gate: M >= 16 (no 15-gate AND/OR circuit by lsg in 90 s), box down or ONENOT16_FIT=0: out of reach" >&2; exit 2; }
     # at most ONENOT16_PAR (2) units in this path (Orchestrator 2026-11-29: 20 auto slots sat waiting on one fit lock); none free:
     # exit 2 at once ("m16 busy", grab releases out_of_time). Each fit at FIT_PAR=3 (2 jobs x 3 x 9 GB) so two fit in the 115G slice
@@ -161,6 +166,7 @@ elif [ "${ONENOT_SOL:-1}" = 1 ] && { [ "$route" = onenot ] || grep -qE '"title":
   elif [ $trc != 0 ]; then cs8
   else
   [ -s "$PENP/master/leases/box" ] && [ -z "${PNP_BOX:-}" ] && [ -z "${LOCAL_ONLY:-}" ] && "$T/rrun.sh" -- true && export PNP_BOX=$(cat "$PENP/master/leases/box")   # box down: local limits (1 check, <= 5 s)   # M = 15 compiles on the remote box (gitignored address; first proof 34228, PR #59441)
+  [ -n "${PNP_BOX:-}" ] || case $tri in *"lsg 15 True, 14 False"*) box_need onenot15;; esac   # M = 15: no local compile fits 8G (SOL_NO_LOCAL15), the box fit is the route
   ot=3000 ct=30m om=5G; [ -n "${PNP_BOX:-}" ] && ot=6000 ct=100m om=1G   # remote fit + full compile took 52 min on 34228
   nl=1; [ -n "${PNP_BOX:-}" ] && nl=${ONENOT_PAR:-6}   # compiles on the box: 6 one-NOT runs at once (onenot.1-6.lock; 3 on the 16-core box), else 1
   lk=; for i in $(seq 1 "$nl"); do exec 5>"$PENP/master/onenot.$i.lock"; flock -n 5 && { lk=$i; break; }; done

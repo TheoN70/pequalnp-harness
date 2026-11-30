@@ -6,7 +6,7 @@ usage: python3 -I sol_fit.py <lease.json> <out.lean> [--clone DIR] [--tries N] [
 Each compile: `lake env lean` in <clone>/lean (default $PENP/pequalnp-proofs), under capmem -m $SOL_FIT_M (6G; value M = 12 > 6G) and master/heavy.lock,
 pinned to one core (default: fleet-tools/slots 1 --range 8-13). Exit 0 when the final file compiles with no error.
 """
-import os, re, subprocess, sys
+import json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 PENP = os.path.join(HERE, "..", "..")
@@ -20,9 +20,17 @@ KMAX = [0]   # value: the k sol_gen reports. M = 12: roots in 8 parts peaked at 
 # 16G on the box (its rt-lowering rounds peak higher than the final file), 12G locally, as the local check
 def cap(remote=False): return os.environ.get("SOL_FIT_M") or (("16G" if remote else "12G") if KMAX[0] >= 12 else "6G")
 
+WAITED = [False]
 def compile_(path):
     # remote box when it answers (Orchestrator 2026-11-28: 86 Table 2 units, ~2 compiles each, ~3 h on the local heavy.lock)
     if not os.environ.get("LOCAL_ONLY"):
+        up = os.path.join(PENP, "master", "leases", "box.up")
+        if KMAX[0] >= 12 and not WAITED[0] and os.path.exists(os.path.join(PENP, "master", "leases", "box")) and \
+                (not os.path.exists(up) or time.time() - os.path.getmtime(up) > 180):
+            # M / k >= 12 (16G fit rounds; locally 12G alone under heavy.lock): ask box_auto for the box (box.need), wait <= 6 min once,
+            # then the local fallback below as before (Orchestrator 2026-11-30: routes that need the box ask for it)
+            WAITED[0] = True
+            subprocess.run([os.path.join(HERE, "box_wait.sh"), json.load(open(lease))["gap"].get("id") or "?", "sol_fit"])
         r = subprocess.run([os.path.join(HERE, "rcompile.sh"), "-m", cap(True), "-p", "1", "-t", os.environ.get("SOL_FIT_T", "25m"), os.path.abspath(path)],
                            capture_output=True, text=True, env={**os.environ, "PNP_BOX": os.environ.get("PNP_BOX") or open(os.path.join(PENP, "master", "leases", "box")).read().strip()}) \
             if os.path.exists(os.path.join(PENP, "master", "leases", "box")) else None
