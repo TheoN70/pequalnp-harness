@@ -2,7 +2,7 @@
 # Local Lean check locks (Orchestrator 2026-11-29, wave #3: Table 2 checks ran 2 at a time, ~48 units/h locally).
 # Sourced by autosolve.sh; `bash heavy_lock.sh --demo` is the self-check.
 #
-#   heavy_mid_acquire   a 100-300 KB check (Table 2, value M <= 11; 3.6-4.5 GB): one of heavy.c1..c<HEAVY_MID_MAX> (5),
+#   heavy_mid_acquire   a 100-300 KB check (Table 2, value M <= 11; 3.6-4.5 GB): one of heavy.c1..c<HEAVY_MID_MAX> (6),
 #                       c2 and up only while MemAvailable >= HEAVY_RESERVE_G (4) + HEAVY_MID_G (4) GB and pnpfleet.slice
 #                       has HEAVY_MID_G of room under CAPMEM_FLEET_MAX (20G); then heavy.lock SHARED.
 #   heavy_big_acquire   a > 300 KB check (value M = 12, one-NOT M = 15: 7-11 GB): heavy.gate then heavy.lock EXCLUSIVE,
@@ -17,7 +17,7 @@
 # could run beside two Table 2 checks and fill the 20G slice).
 # Charges (Harness4 2026-11-30, measured on live checks, RssAnon vs RssFile per lean at 1 s): ~2.66 GB of a check's RSS is
 # mapped oleans (page cache, shared, counted once in the slice); the private part is 1.07 GB (value7 k = 10), 1.33-1.39 GB
-# (k = 11), box peaks minus 2.66 GB <= 2.6 GB for k <= 11: HEAVY_MID_G 4 (was 6), HEAVY_MID_MAX 5 (was 3). autosolve still
+# (k = 11), box peaks minus 2.66 GB <= 2.6 GB for k <= 11: HEAVY_MID_G 4 (was 6), HEAVY_MID_MAX 5 (was 3), 6 after a clean hour (20 min at 5: slice <= 10.0 GB). autosolve still
 # charges a k = 11 value file 7 (HEAVY_MID_G=7, chk_m 7G); k = 12 stays big and alone (private 4.9-12.3 GB measured).
 # Fds: 12 = c-slot, 13 = heavy.lock, 14 = heavy.gate (autosolve uses 4-7).
 HEAVY_DIR=${HEAVY_DIR:-$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")/master}
@@ -34,7 +34,7 @@ heavy_room() {   # 0 when one more mid check fits in memory
 }
 
 heavy_mid_acquire() {
-  local c n=${HEAVY_MID_MAX:-5} w=0 t0=$SECONDS
+  local c n=${HEAVY_MID_MAX:-6} w=0 t0=$SECONDS
   while :; do
     for c in $(seq 1 "$n"); do
       [ "$c" -gt 1 ] && ! heavy_room && break
@@ -58,7 +58,7 @@ heavy_big_acquire() {
 heavy_quiet() {   # 0 when no mid check slot is held and the board offers < 5 covered units
   local c f=${HEAVY_CAND:-$HEAVY_DIR/leases/board/board.cand}
   [ -f "$f" ] && [ "$(wc -l < "$f")" -ge 5 ] && return 1
-  for c in $(seq 1 "${HEAVY_MID_MAX:-5}"); do
+  for c in $(seq 1 "${HEAVY_MID_MAX:-6}"); do
     exec 15>"$HEAVY_DIR/heavy.c$c.lock"; flock -n 15 || { exec 15>&-; return 1; }; flock -u 15; exec 15>&-
   done
 }
@@ -83,10 +83,10 @@ if [ "${BASH_SOURCE[0]}" = "$0" ] && [ "$1" = "--demo" ]; then
     case $2 in big) heavy_big_acquire 2>/dev/null;; polite) heavy_polite_acquire 2>/dev/null;; *) heavy_mid_acquire 2>/dev/null;; esac
     echo "$(date +%s.%N) start $1" >> "$L"; sleep "$3"; echo "$(date +%s.%N) end $1" >> "$L"; heavy_release ) & }
   peak() { sort -n "$L" | awk '{n += ($2 == "start") ? 1 : -1; if (n > m) m = n} END {print m + 0}'; }
-  # 1) plenty of memory: 6 mid checks, at most 5 at once
+  # 1) plenty of memory: 7 mid checks, at most 6 at once
   export HEAVY_FAKE_AVAIL_KB=$((20 * 1048576)); : > "$L"
-  for i in 1 2 3 4 5 6; do job m$i mid 1; done; wait
-  p=$(peak); [ "$p" = 5 ] && echo "ok   6 mid checks, 20 GB free: $p at once" || { echo "FAIL mid peak $p (want 5)"; fail=1; }
+  for i in 1 2 3 4 5 6 7; do job m$i mid 1; done; wait
+  p=$(peak); [ "$p" = 6 ] && echo "ok   7 mid checks, 20 GB free: $p at once" || { echo "FAIL mid peak $p (want 6)"; fail=1; }
   # 2) 7 GB free (< reserve 4 + charge 4): c2.. closed, one at a time
   export HEAVY_FAKE_AVAIL_KB=$((7 * 1048576)); : > "$L"
   for i in 1 2 3; do job m$i mid 0.5; done; wait
