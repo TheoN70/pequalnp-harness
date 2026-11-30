@@ -510,3 +510,6 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
 - 08:05 Harness2: route (a), the chain, covers only k = 8 on value7. 104509 gives 39 KB and compiles in 15.6 s / 3.2 GB. Of 12 random tables: 4 at k = 9, 4 at 10, 4 at 11 (lst bound), and 0 have a chain that fits (k = 10 leaf at 2.8 MB).
   - Orders: ship k ≤ 8 now, gated by a value7 cache of `ok` tables (~30 min).
   - Then Harness2 takes the live-set engine (101717, from Zigler #94173 / willakone #94225, Sol-like); Harness4 takes Cole's bound_from_search. New ETA from Harness2 at 08:45.
+- 08:15 Harness2 found the value7 route.
+  - 2,435 of 2,470 tables are monotone, so k = M. 101717 is willakone's Sol variant at 7 inputs (0/1 restrictions, 14 cut masks, no rt fit). value7_gen.py regenerates it byte for byte. 4 tables (k = 9-11, ~250 KB) are compiling on the box. ETA 09:30 holds.
+  - Decided: value7 first in board_filter, by points. Cap by measured peak: ≤ 6 GB mid lock, > 6 GB big lock one at a time. The cache marks `ok` once the file is written, without a compile; VALUE7_CACHE_COMPILE=1 if > 20% of the first 20 fail at check. The hold samples become the first live units.
