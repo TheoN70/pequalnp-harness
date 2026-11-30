@@ -221,10 +221,13 @@ sub_ok=; for w in 0 10 30 60; do sleep $w; out=$(cd "$wt" && tools/pnp.sh submit
 if [ -z "$sub_ok" ]; then
   # once the PR is open the unit is submitted: only pnp.sh's last desk call (release reason=submitted) may have failed (429).
   # Redo it with backoff and exit 0; never rc 1 with an open PR (grab released 8 such units `other`, 2026-11-29)
-  pr=$(gh pr list --repo open-goat/pequalnp-proofs --author TheoN70 --search "$id in:title" --state open --json number,title --jq ".[] | select(.title==\"$id\") | .number" 2>/dev/null | head -1)
+  # the PR URL pnp.sh printed first: gh's search index lags a PR opened seconds before (107390 / 107426 / 107429 / 107395,
+  # 2026-11-30: PR open, desk 429, search empty -> rc 1, linked by hand)
+  pr=$(echo "$out" | grep -oP '^https://github\.com/open-goat/pequalnp-proofs/pull/\K[0-9]+' | tail -1)
+  [ -n "$pr" ] || pr=$(gh pr list --repo open-goat/pequalnp-proofs --author TheoN70 --search "$id in:title" --state open --json number,title --jq ".[] | select(.title==\"$id\") | .number" 2>/dev/null | head -1)
   [ -n "$pr" ] || exit 1
   lid=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["lease"]["id"])' "$lease" 2>/dev/null)
-  for w in 5 15 45; do sleep $w; c=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -X POST "https://pequalnp.com/desk/release?lease=$lid&reason=submitted" 2>/dev/null)
+  for w in 5 15 45 $((60 + RANDOM % 30)); do sleep $w; c=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -X POST "https://pequalnp.com/desk/release?lease=$lid&reason=submitted" 2>/dev/null)
     echo "post-PR desk call (PR #$pr): http $c" >&2; [[ "$c" == 2* ]] && break; done
   echo "submitted: PR #$pr open (https://github.com/open-goat/pequalnp-proofs/pull/$pr)" >&2
 fi
