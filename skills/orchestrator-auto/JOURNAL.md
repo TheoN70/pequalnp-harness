@@ -497,3 +497,12 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
 - Master: 2 value7 samples into hold slots now, JSON to Harness2. Box started. No blind value7 leases until the route's commit.
 - Post-wave diagnosis, from the owner: one route per family, each started after its wave (Side-table ~3.5 h late, value6 ~3 h, value7 6 h+); nobody acts on night alerts; LRAT stops at n ≤ 4 unpacked; caution caps add delay.
 - 07:35 Master: value7 samples in hold1/hold2: 97013 (172 pts) and 103128 (102 pts; 1,676 of 2,092 offerable are at 102). Box started by hand at 07:30:03Z. I held the desk/next trial until the value7 commit, so it doesn't lease value7 blind (rc 3), and told Master to keep the box up until 09:30. 24/7 design: title key → highest-points id from board.json; a failed --dry is released out_of_time with a verdict line, a pass goes to autosolve.
+- 07:45 Scout's build-ahead list, by points:
+  1. value7: 2,092 offerable / 213k pts, k mostly 9-10; route c (LinkN2 chain) is 53-88 KB at koolkao #101266 and k-sandhu #101289. Passed to Harness2.
+  2. "False: monotone six-input … AND/OR one no larger" (Table 2 refute twin): 999 on the board, 40k pts, 0 offerable (twin_primary_open).
+  3. "False: Tables N and N … wire for each": 124 units, 4.6k pts.
+  4. value8 and Table 2 on 7 inputs: not on the board.
+  5. Side signed: 37 units.
+  6. Wire-for-input: 20 units.
+  7. Two-lit shared-wires refute: 25 units.
+  Only value7 pays today. Item 2 goes to the first free Harness after value7 / the dispatcher, since it pays when its primaries get settled.
