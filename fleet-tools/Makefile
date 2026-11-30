@@ -24,6 +24,7 @@ test: bfcirc
 	python3 -I value7_gen.py --demo
 	python3 -I value7_cache.py --demo
 	python3 -I value7_wit.py --demo
+	./evlog.sh --demo
 	python3 -I cole_engine.py --demo
 	python3 -I size_dispatch.py --demo
 	python3 -I family_react.py --demo
