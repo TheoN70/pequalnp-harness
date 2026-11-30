@@ -530,3 +530,4 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - There is no separate --dry: autosolve's check before submit is that test.
   - My session cron stays as a backup.
   - value7 so far: 4 submitted, 1 skipped (k = 13), 19 held.
+- 08:45 Harness4: the Table 2 refute twin (Scout's item 2) is dropped. 67 units / 3.6k pts, none offerable; on the 18 tables measured, signed size = AND/OR size every time; 0 merged refutes against 12,867 positives. family_react has no real alert yet (the 14 old ones are marked done). Next for Harness4: value7 throughput. Measure the real marginal slice memory per concurrent check (the mapped oleans are shared); if ≤ ~3.5 GB with MemAvailable ≥ 6 GB, raise the mid slots from 3 to 4-5. Roll back on any OOM.
