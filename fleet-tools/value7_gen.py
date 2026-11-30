@@ -100,9 +100,7 @@ def witness(T, vmax):
     secs = int(os.environ.get("LST_S", "8")); best = None
     for G in range(min(vmax, 16), 0, -1):
         g = lst_mono(T, G, secs, 1) or lst_mono(T, G, secs, 2)
-        if g is None:
-            if best: break
-            continue
+        if g is None: break   # none at the top size: none below either (107388 spent ~3 min going down from value_max 10)
         best = g
     return best
 
@@ -153,6 +151,7 @@ def generate(gid, T, k=None, gates=None, vmax=16):
         if gates is None: log("lst: no AND/OR circuit within", vmax); sys.exit(2)
     k = k or len(gates)
     if len(gates) != k: log("witness has %d gates, k = %d" % (len(gates), k)); sys.exit(2)
+    if k > vmax: log("AND/OR size %d > value_max %d: NOT saves gates, no route" % (k, vmax)); sys.exit(2)
     if k > int(os.environ.get("VALUE7_KMAX", "11")) and not cached:   # k = 13 peaked at 17 GB and failed; k = 12 2 ok / 2 fail on the box and 104797 failed at check (08:53): only with a cached ok witness
         log("k = %d > VALUE7_KMAX (no cached ok witness): not tried" % k); sys.exit(2)
     ident = "V_%s__k%d" % (gid[2:].replace("-", "_"), k)

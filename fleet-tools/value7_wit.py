@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, HERE)
 from value7_gen import monotone, TITLE
 L = os.path.join(HERE, "..", "master", "leases"); WD = os.path.join(L, "value7")
-BAD = ("fail", "nomono", "nocole", "nowit", "big", "heavy")
+BAD = ("fail", "nomono", "nocole", "nowit", "big", "heavy", "gtmax")
 
 def log(*a): print(*a, file=sys.stderr, flush=True)
 
@@ -33,13 +33,14 @@ def todo(board, v, have):
         if not m or x.get("offerable") is not True: continue
         T = int(m[1])
         if str(T) in have or v.get(str(T)) in BAD or not monotone(T): continue
-        out.append((-(x.get("points") or 0), T))
+        out.append((-(x.get("points") or 0), T, x.get("value_max") if type(x.get("value_max")) is int else 16))
     seen, res = set(), []
-    for _, T in sorted(out):
-        if T not in seen: seen.add(T); res.append(T)
+    for _, T, vm in sorted(out):
+        if T not in seen: seen.add(T); res.append((T, vm))
     return res
 
-def one(T, d):
+def one(Tv, d):
+    T, vm = Tv
     out, wit = os.path.join(d, "%d.lean" % T), os.path.join(d, "%d.json" % T)
     r = subprocess.run([os.path.join(HERE, "rrun.sh"), "-m", "2G", "-t", "6m", "-o", wit, "--", sys.executable, "-I",
                         os.path.join(HERE, "value7_gen.py"), "--table", str(T), "--id", "L-meta-1", "--witness-out", wit, out],
@@ -47,6 +48,10 @@ def one(T, d):
     if r.returncode == 76: return "box"
     if r.returncode or not os.path.exists(wit): return "none"
     g = json.load(open(wit))
+    if len(g) > vm:   # AND/OR size above the desk's value_max: NOT saves gates, k = AND/OR size is false (107388: 11 > 10)
+        with open(os.path.join(L, "value7_k.tsv"), "a") as f:
+            f.write("%d gtmax %d - - %s\n" % (T, len(g), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
+        return "gtmax%d" % len(g)
     if len(g) > int(os.environ.get("VALUE7_KMAX", "11")):   # Orchestrator 2026-11-30: never leased only to be released; value7_cache
         with open(os.path.join(L, "value7_k.tsv"), "a") as f:   # measures "big" again (a compiled ok overrides it)
             f.write("%d big %d - - %s\n" % (T, len(g), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
@@ -61,7 +66,7 @@ def main(a):
                       {"title": "The 7-input function with table 340282224389164615305844989632758939648 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "offerable": True, "points": 130},
                       {"title": "The 7-input function with table 340282366920920324872160086248258535424 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "offerable": False, "points": 200}]}
         r = todo(b, {"340282224389164615305844989632758939648": "fail"}, {"340282365574059700407286202046028447744"})
-        assert r == [340282366920938363131533567160894881792], r   # non-monotone, judged bad, witness kept, not offerable: skipped
+        assert r == [(340282366920938363131533567160894881792, 16)], r   # non-monotone, judged bad, witness kept, not offerable: skipped
         print("value7_wit demo ok"); return
     j = int(a[a.index("-j") + 1]) if "-j" in a else 8
     mx = int(a[a.index("--max") + 1]) if "--max" in a else 200
