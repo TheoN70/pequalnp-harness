@@ -31,6 +31,7 @@ FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from
     ("side-table", r"^Side-(five|six) table \d+: an AND/OR circuit of at most \d+ gates"),   # 2026-11-29 wave: prove side
     ("side-table-no", r"^Side-(five|six) table \d+: no AND/OR circuit of at most \d+ gates"),
     ("value7", r"^The 7-input function with table \d+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller"),   # only tables value7_cache.py compiled on the box ("ok")
+    ("table2-7", r"^Increasing seven-input function with table \d+: each fan-in-two AND/OR/NOT circuit for it has an AND/OR one no larger"),   # table2_7_gen: a kept value7 witness (<= 11) or a compiled ok only
     ("value6", r"^The six-input function with table \d+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller"),   # kind value: only tables value6_cache.py measured "ok" (k <= 8, file fits)   # a circuit = false (exit 4, the "an" twin is leased); none at k on 5x5 = proved by side_refute
 ]
 
@@ -109,6 +110,14 @@ def value7_offer(T, v7, vmax=None, wits=None):
         return 0
     return None
 
+def table2_7_offer(T, v7, wits):
+    """Table 2 on seven inputs (Harness4 2026-11-30): value7_gen's engine, so the same verdicts apply, except gtmax (a value
+    unit's value_max, not this family's: Harness2); offered only with a witness kept (value7_wit: <= VALUE7_KMAX) or an ok"""
+    st = v7.get(str(T))
+    if st == "ok": return 1000
+    if st in (None, "err", "gtmax") and str(T) in wits and mono7(T): return 0
+    return None
+
 T2_TSV = os.path.join(LEASES, "table2_m.tsv")
 def t2_table(title):
     m = re.search(r"table (\d+) \* 2\^32 \+ (\d+)", title or "")
@@ -151,6 +160,10 @@ def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits
             if v7w is None: v7w = value7_wits() if wits7 is None else wits7
             boost = value7_offer(int(re.search(r"table (\d+)", g["title"])[1]), v7ok, g.get("value_max") if type(g.get("value_max")) is int else None, v7w)
             if boost is None: continue
+        if f == "table2-7":
+            if v7w is None: v7w = value7_wits() if wits7 is None else wits7
+            boost = table2_7_offer(int(re.search(r"table (\d+)", g["title"])[1]), v7ok, v7w)
+            if boost is None: continue
         if f == "table2" and t2_table(g["title"]) not in t2ok: continue
         if g.get("offerable") is True: tag = f
         elif soon and epoch(g.get("frees_at")) is not None and 0 <= epoch(g.get("frees_at")) - now <= 600: tag = f + " soon"
@@ -189,6 +202,14 @@ def demo():
     b3 = {"gaps": [{"id": "L-meta-12", "title": "Fresh family 3 of 4", "points": 33, "offerable": True}]}
     assert not pick(b3, set(), vok=set(), t2ok=set(), v7ok={}, shapes=set())   # an uncovered title: never offered
     assert [(x[1], x[2]) for x in pick(b3, set(), vok=set(), t2ok=set(), v7ok={}, shapes={"Fresh family N of N"})] == [("L-meta-12", "shape")]
+    T7 = "311916375787268083700097033990675417224"   # 114407's table (k = 11)
+    b4 = {"gaps": [{"id": "L-meta-114407", "title": "Increasing seven-input function with table %s: each fan-in-two AND/OR/NOT circuit for it has an AND/OR one no larger" % T7, "points": 39, "offerable": True}]}
+    assert [(x[0], x[2]) for x in pick(b4, set(), vok=set(), t2ok=set(), v7ok={}, wits7={T7})] == [(39, "table2-7")]   # witness kept: offered
+    assert not pick(b4, set(), vok=set(), t2ok=set(), v7ok={}, wits7=set())                                    # no witness: not offered
+    assert [x[0] for x in pick(b4, set(), vok=set(), t2ok=set(), v7ok={T7: "ok"}, wits7=set())] == [1039]          # compiled ok: first
+    assert [x[0] for x in pick(b4, set(), vok=set(), t2ok=set(), v7ok={T7: "gtmax"}, wits7={T7})] == [39]          # a value unit's gtmax: not this family's
+    for st in ("fail", "nomono", "nocole", "nowit", "nowit11", "big", "heavy"):
+        assert not pick(b4, set(), vok=set(), t2ok=set(), v7ok={T7: st}, wits7={T7}), st
     print("board_watch demo ok")
 
 if __name__ == "__main__":

@@ -22,6 +22,7 @@ test: bfcirc
 	sat-venv/bin/python -I value6_gen.py --demo
 	bash heavy_lock.sh --demo
 	python3 -I value7_gen.py --demo
+	python3 -I table2_7_gen.py --demo
 	python3 -I value7_cache.py --demo
 	python3 -I value7_wit.py --demo
 	./evlog.sh --demo

@@ -4,7 +4,7 @@
   python3 -I size_dispatch.py --demo               the shapes of merged / leased units of every family below
 Routes (autosolve.sh maps each to its branch; "unknown" = rc 3, the parsed shape still printed):
   value       HasCircuitSize n f VALUE ∧ ∀ t, HasCircuitSize n f t → VALUE ≤ t, f a table      sol_fit --value / value6_gen / cole_gen (n = 6), value7 (n = 7)
-  table2      ∀ s, HasCircuitSize 6 f s → ∃ C, Monotone2 C ∧ C.size ≤ s ∧ ...                  sol_fit.py (M 5-13) / dek_fit.py (M = 14)
+  table2      (table2-7 at n = 7: table2_7_gen.py) ∀ s, HasCircuitSize 6 f s → ∃ C, Monotone2 C ∧ C.size ≤ s ∧ ...                  sol_fit.py (M 5-13) / dek_fit.py (M = 14)
   lower       ¬ HasCircuitSize n f k / ∀ t, HasCircuitSize n f t → k ≤ t                        lrat/lower.sh (n <= 4), cole_gen (n = 6, 7)
   upper       HasCircuitSize n f k (f a table or an x i && || ! formula)                        autosolve.py + circuit2lean.py
   two-lit     ∃ C, FanInTwo|Monotone2 C ∧ C.size ≤ k ∧ ∀ i j : Fin n, ... testBit (n*min+max)   autosolve.py (circsat / livetl)
@@ -17,7 +17,7 @@ basis: andor (Monotone2 / AND/OR only), andornot (FanInTwo / HasCircuitSize); ex
 import json, re, sys
 
 FN_TB = r"\(fun x : Fin (\d+) → Bool => \((\d+) : ℕ\)\.testBit \(PEqualNP\.MetaComplexity\.tableIndex x\)\)"
-FN_SUM = r"\(fun x : Fin (\d+) → Bool => Nat\.testBit \(([0-9 *^+]+)\) \(∑ i : Fin \d+, if x i then 2 \^ \(i : ℕ\) else 0\)\)"
+FN_SUM = r"\(fun x : Fin (\d+) → Bool => Nat\.testBit \(?([0-9 *^+]+?)\)? \(∑ i : Fin \d+, if x i then 2 \^ \(i : ℕ\) else 0\)\)"
 HCS = r"(?:PEqualNP\.MetaComplexity\.)?HasCircuitSize \d+ "
 
 def num(e):   # "A * B ^ C + D" (Table 2 titles) or a plain number
@@ -54,7 +54,7 @@ def route(g):
     if m and m[1] == m[3] and m[2] == m[4] and not isneg: return R("value", int(m[1]), int(m[2]), "value", b="andornot")
     # Table 2: every AND/OR/NOT circuit has an AND/OR one no larger
     m = re.match(r"∀ s : ℕ, " + HCS + FN_SUM + r" s → ∃ C : PEqualNP\.CircuitLowerBounds\.Circuit, PEqualNP\.MetaComplexity\.Monotone2 C ∧ C\.size ≤ s", body)
-    if m: return R("table2" if not isneg else "table2-no", int(m[1]), num(m[2]), "andor-no-larger", b="andor")
+    if m: return R(("table2" if m[1] != "7" else "table2-7") + ("-no" if isneg else ""), int(m[1]), num(m[2]), "andor-no-larger", b="andor")
     # lower: ∀ t, HasCircuitSize n f t → k ≤ t, or ¬ HasCircuitSize n f k
     m = re.fullmatch(r"∀ t : ℕ, " + HCS + FN_TB + r" t → (\d+) ≤ t", body)
     if m and not isneg: return R("lower", int(m[1]), int(m[2]), "ge", int(m[3]))
@@ -80,6 +80,7 @@ def line(d): return "ROUTE %(route)s n=%(n)s table=%(table)s bound=%(bound)s k=%
 
 DEMO = [   # (expected route, statement)
     ("value", "PEqualNP.MetaComplexity.HasCircuitSize 6 (fun x : Fin 6 → Bool => (16909548206361200768 : ℕ).testBit (PEqualNP.MetaComplexity.tableIndex x)) @@VALUE@@ ∧\n  ∀ t : ℕ, PEqualNP.MetaComplexity.HasCircuitSize 6 (fun x : Fin 6 → Bool => (16909548206361200768 : ℕ).testBit (PEqualNP.MetaComplexity.tableIndex x)) t → @@VALUE@@ ≤ t"),
+    ("table2-7", "∀ s : ℕ, PEqualNP.MetaComplexity.HasCircuitSize 7 (fun x : Fin 7 → Bool => Nat.testBit 311916375787268083700097033990675417224 (∑ i : Fin 7, if x i then 2 ^ (i : ℕ) else 0)) s → ∃ C : PEqualNP.CircuitLowerBounds.Circuit, PEqualNP.MetaComplexity.Monotone2 C ∧ C.size ≤ s ∧ ∀ x : Fin 7 → Bool, C.eval (List.ofFn x) = Nat.testBit 311916375787268083700097033990675417224 (∑ i : Fin 7, if x i then 2 ^ (i : ℕ) else 0)"),
     ("table2", "∀ s : ℕ, PEqualNP.MetaComplexity.HasCircuitSize 6 (fun x : Fin 6 → Bool => Nat.testBit (12 * 2 ^ 32 + 5) (∑ i : Fin 6, if x i then 2 ^ (i : ℕ) else 0)) s → ∃ C : PEqualNP.CircuitLowerBounds.Circuit, PEqualNP.MetaComplexity.Monotone2 C ∧ C.size ≤ s ∧ ∀ x : Fin 6 → Bool, C.eval (List.ofFn x) = true"),
     ("lower", "¬ PEqualNP.MetaComplexity.HasCircuitSize 4 (fun x : Fin 4 → Bool => (27030 : ℕ).testBit (PEqualNP.MetaComplexity.tableIndex x)) 6"),
     ("upper", "PEqualNP.MetaComplexity.HasCircuitSize 3 (fun x : Fin 3 → Bool => (x 0 && x 1) || (x 1 && x 2) || (x 0 && x 2)) 4"),

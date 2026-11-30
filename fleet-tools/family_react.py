@@ -73,10 +73,19 @@ def tried():
     except OSError: pass
     return ids
 
-def sample(key):
+def neg_cache():   # board_loop's "<id> <until epoch, 0 = for good>": units known to be taken
+    out = set()
+    try:
+        for l in open(P("board", "neg_cache.tsv")):
+            f = l.split()
+            if len(f) >= 2 and (f[1] == "0" or float(f[1]) > time.time()): out.add(f[0])
+    except (OSError, ValueError): pass
+    return out
+
+def sample(key, also=()):
     try: gaps = json.load(open(P("board.json"))).get("gaps") or []
     except (OSError, ValueError): return None
-    skip = tried()
+    skip = tried() | neg_cache() | set(also)
     c = [(int(g.get("points") or 0), g["id"]) for g in gaps if g.get("offerable") is True and title_key(g.get("title") or "") == key
          and g.get("id") not in skip and re.fullmatch(r"L-[a-z]+-\d+", g.get("id") or "")]
     return max(c)[1] if c else None
@@ -164,23 +173,28 @@ def tick():
         s["done"].append(line); save_state(s)
         f = line.split("\t")
         if len(f) < 3: continue
-        key = f[2].strip(); i = sample(key)
-        if not i: alert("react-none", "%s: no offerable untried unit on the board" % key); continue
-        try: nlines = sum(1 for _ in open(P("events.log"), errors="replace"))
-        except OSError: nlines = 0
-        r = subprocess.run(["bash", GRAB, "--unit", i, SLOT], capture_output=True, text=True)
-        out = (r.stdout + r.stderr).strip().splitlines()[-1:] or ["?"]
-        if r.returncode == 0 and "leased" in out[0]:
-            s["cur"] = {"key": key, "id": i, "t0": time.time(), "since": nlines}; save_state(s)
-            alert("react-sample", "%s: %s leased into slot react, autosolve running" % (key, i)); return
-        alert("react-none", "%s: %s not leased (%s)" % (key, i, out[0][:160]))
+        key = f[2].strip(); refused = []; rids = []
+        for _ in range(int(os.environ.get("REACT_TRIES", "5"))):   # a PR already open / passed: try the next id (Master 2026-11-30, 114369)
+            i = sample(key, rids)
+            if not i: break
+            try: nlines = sum(1 for _ in open(P("events.log"), errors="replace"))
+            except OSError: nlines = 0
+            r = subprocess.run(["bash", GRAB, "--unit", i, SLOT], capture_output=True, text=True)
+            out = (r.stdout + r.stderr).strip().splitlines()[-1:] or ["?"]
+            if r.returncode == 0 and "leased" in out[0]:
+                s["cur"] = {"key": key, "id": i, "t0": time.time(), "since": nlines}; save_state(s)
+                alert("react-sample", "%s: %s leased into slot react, autosolve running" % (key, i)); return
+            refused.append("%s (%s)" % (i, out[0][:100])); rids.append(i)
+            if os.path.exists(P("busy-" + SLOT)) and open(P("busy-" + SLOT)).read().strip(): break
+        if not refused: alert("react-none", "%s: no offerable untried unit on the board" % key); continue
+        alert("react-none", "%s: %d tried, none leased: %s" % (key, len(refused), "; ".join(refused)[:400]))
     save_state(s)
 
 def demo():
     import tempfile, shutil
     d = tempfile.mkdtemp(); os.makedirs(os.path.join(d, "leases")); Ld = os.path.join(d, "leases")
     g = os.path.join(d, "grab.sh")   # fake grab: lease = write busy-react + LEASED; the "autosolve" outcome is written by the demo
-    open(g, "w").write('#!/bin/bash\nL=%s; echo "$2" > $L/busy-$3; echo \'{"gap":{"title":"Fresh family 7 of 9"},"lease":{"id":"x"}}\' > $L/$2.json\n'
+    open(g, "w").write('#!/bin/bash\nL=%s; [ "$2" = L-meta-70 ] && { echo "$2: another handle\'s PR is open: released"; exit 4; }; echo "$2" > $L/busy-$3; echo \'{"gap":{"title":"Fresh family 7 of 9"},"lease":{"id":"x"}}\' > $L/$2.json\n'
                        'echo "$(date -u +%%T) LEASED $3 $2 $L/$2.json" >> $L/events.log; echo "leased $2 for $3"\n' % Ld)
     os.environ.update(REACT_LEASES=Ld, REACT_GRAB=g, DESK="http://127.0.0.1:9")
     global L, GRAB, DESK; L, GRAB, DESK = Ld, g, "http://127.0.0.1:9"
@@ -207,6 +221,12 @@ def demo():
         json.dump({"gap": {"title": "Fresh family %d of 2" % j}}, open(P("L-meta-6%d.json" % j), "w"))
         open(P("events.log"), "a").write("11:0%d:00 AUTO-FAIL auto1 L-meta-6%d rc=2\n" % (j, j))
     tick(); assert shape_rows()[-1][2] == "bad"
+    board["gaps"] += [{"id": "L-meta-70", "title": "Other family 1", "points": 80, "offerable": True},   # refused (PR open): the next id
+                      {"id": "L-meta-71", "title": "Other family 2", "points": 70, "offerable": True},
+                      {"id": "L-meta-72", "title": "Other family 3", "points": 75, "offerable": True}]
+    json.dump(board, open(P("board.json"), "w")); os.makedirs(P("board")); open(P("board", "neg_cache.tsv"), "w").write("L-meta-72 0\n")
+    open(P("family-alerts.log"), "a").write("2026-11-30T12:00:00Z\tboard: 3\tOther family N\te.g. L-meta-70\n")
+    tick(); assert load_state()["cur"]["id"] == "L-meta-71", load_state()["cur"]   # 70 refused, 72 in neg_cache
     shutil.rmtree(d); print("family_react demo ok")
 
 if __name__ == "__main__":

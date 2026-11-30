@@ -10,7 +10,12 @@ value7_gen's k guard): the table gets a `big` line instead, so board_watch never
 """
 import json, os, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, HERE)
+import re
 from value7_gen import monotone, TITLE
+# Table 2 on seven inputs (Harness4 2026-11-30, ~1,100 units, table2_7_gen.py on the same engine): its tables get the same
+# witness; no value_max there, so vm = 16 and no gtmax line (value7_k.tsv is keyed by table only: Harness2)
+TITLE27 = re.compile(r"^Increasing seven-input function with table (\d+): each fan-in-two AND/OR/NOT circuit for it has an AND/OR one no larger$")
+def tmatch(title): return TITLE.match(title) or TITLE27.match(title)
 L = os.path.join(HERE, "..", "master", "leases"); WD = os.path.join(L, "value7")
 BAD = ("fail", "nomono", "nocole", "nowit", "nowit11q", "nowit11", "nowit11b", "big", "heavy", "gtmax")
 # Two tiers (Orchestrator 2026-11-30: a pass of the 4 x 30 s race took 841 s for 200 tables, 8 % hits, while fresh tables waited):
@@ -34,7 +39,7 @@ def verdicts(when=False):
 def by_verdict(board, have, states, min_age=0, now=None):   # offerable monotone tables whose last verdict is in states, older than min_age s
     now = now or time.time(); v = verdicts(True); out = []
     for x in board.get("gaps", []):
-        m = TITLE.match(x.get("title", ""))
+        m = tmatch(x.get("title", ""))
         if not m or x.get("offerable") is not True: continue
         T = int(m[1]); st = v.get(str(T))
         if not st or st[0] not in states or str(T) in have or not monotone(T): continue
@@ -50,7 +55,7 @@ def retries(board, have, now=None): return by_verdict(board, have, ("nowit11",),
 def todo(board, v, have):
     out = []
     for x in board.get("gaps", []):
-        m = TITLE.match(x.get("title", ""))
+        m = tmatch(x.get("title", ""))
         if not m or x.get("offerable") is not True: continue
         T = int(m[1])
         if str(T) in have or v.get(str(T)) in BAD or not monotone(T): continue

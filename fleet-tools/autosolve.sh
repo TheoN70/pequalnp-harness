@@ -101,6 +101,15 @@ elif { [ "$route" = rep-no ] && case ${rex:-} in *ReadsBack*) true;; *) false;; 
   [ $rc = 0 ] && { echo "a circuit of <= k gates exists: the unit is false; its 'an' twin $(echo "$id" | awk -F- '{print $1"-"$2"-"$3-1}') holds" >&2; exit 4; }
   [ $rc = 8 ] || [ $rc = 2 ] || { echo "no circuit in the time (rc=$rc): no claim" >&2; exit 2; }
   python3 -I "$T/side_refute.py" "$lease" -o "$wt/$file" || { echo "no circuit by lsr, and no proof generator (6x6, or k > |R| + 1)" >&2; exit 2; }
+elif [ "$route" = table2-7 ] || grep -q '"title": "Increasing seven-input function with table [0-9]*: each fan-in-two AND/OR/NOT circuit for it has an AND/OR one no larger"' "$lease"; then
+  # Table 2 on seven inputs (Harness4 2026-11-30, ~1,100 units): value7_gen's file for k = M (PR 101717's live-set engine: every
+  # AND/OR/NOT circuit has >= M gates) + solveT2 and the unit's theorem (table2_7_gen.py, the shape of #117504); witness from
+  # value7_wit / value7_cache (master/leases/value7/<T>.json) when kept, else lst (k <= 11). 114407 / 114511 (k = 11): 251 KB, 4.4-4.6 GB on the box
+  t27t=$(python3 -I -c 'import json,re,sys; m=re.search(r"with table (\d+):", json.load(open(sys.argv[1]))["gap"].get("title", "")); print(m[1] if m else "")' "$lease")
+  w7=$PENP/master/leases/value7/$t27t.json; [ -n "$t27t" ] && [ -f "$w7" ] || w7=
+  mkdir -p "$wt/.pnp"; vo=$(timeout "${VALUE7_S:-300}" ${core:+taskset -c $core} "$T/sat-venv/bin/python" -I "$T/table2_7_gen.py" "$lease" "$wt/$file" ${w7:+--witness "$w7"}); rc=$?
+  [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc; echo "table2_7_gen: $vo" >&2
+  t27k=${vo#k=}; t27k=${t27k%% *}
 elif [ "$route" = table2 ] || grep -q '"title": "Table 2: for the monotone six-input' "$lease"; then   # Sol engine, M = 5-13 (sol_fit.py); M = 14: dek_fit.py
   mkdir -p "$wt/.pnp"; timeout "${SOL_S:-900}" python3 -I "$T/sol_fit.py" "$lease" "$wt/$file" 2>&1 | tee "$wt/.pnp/$id.solfit.log"; rc=${PIPESTATUS[0]}
   # M >= 14 (sol_gen's live: none <= 13): Dekelsb's engine through dek_gen regen + one box compile (dek_fit.py, Harness4
@@ -200,6 +209,7 @@ if [ -n "$bp" ]; then g=$(( bp / 1048576 + 3 )); [ $g -lt 8 ] && g=8; [ $g -gt 1
 sz=$(stat -c %s "$wt/$file" 2>/dev/null || echo 0)
 case $file in *V_*__k1[2-9].lean) sz=400000; chk_m=12G;; esac   # value Sol M = 12 (~274 KB) peaks at ~11 GB: 12G, alone
 case $file in *V_*__k11.lean) chk_m=7G; export HEAVY_MID_G=7;; esac   # value7 k = 11 peaks at 3.8-5.4 GB on the box (value7_k.tsv): 7G cap, counted as 7 GB in heavy_room
+case ${t27k:-} in 11) chk_m=7G; export HEAVY_MID_G=7;; 1[2-9]) sz=400000; chk_m=12G;; esac   # Table 2 on 7 inputs: the value7 file plus a few lines, charged the same
 [ "${t2m:-0}" -ge 12 ] 2>/dev/null && { sz=400000; chk_m=12G; }
 . "$T/heavy_lock.sh"; hk=; [ "$sz" -gt 102400 ] && hk=mid; [ "$sz" -gt 307200 ] && hk=big; [ -n "${t2polite:-}" ] && hk=polite   # Table 2 M = 14: after the mid queue
 [ -n "$hk" ] && "heavy_${hk}_acquire"
