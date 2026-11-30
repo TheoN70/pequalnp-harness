@@ -15,7 +15,7 @@ around; the harness repo is public (no secrets); `capmem` on every heavy command
 
 1. Read `JOURNAL.md` (this folder), newest entries last: current strategy, what worked, what did not, open bets.
 2. `list_sessions` + `ListAgents`: which lanes / Research sessions are alive; `ls master/leases/busy-*`; tail of
-   `master/leases/events.log`; `pgrep -af master/grab.sh` (collector running?).
+   `master/leases/events.log` (count only through `fleet-tools/evlog.sh --since 'YYYY-MM-DD HH:MM'`: the log has no dates, and a time-of-day filter mixes days); `pgrep -af master/grab.sh` (collector running?).
 3. Score: https://pequalnp.com/a/TheoN70 (read the text in the built-in browser; points, rank, last proof).
 4. Append a journal entry "Reprise" with what you found, then carry on with the strategy or change it.
 
