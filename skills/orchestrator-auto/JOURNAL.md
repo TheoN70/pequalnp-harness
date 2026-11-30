@@ -484,3 +484,15 @@ PAUSED by the owner at 07:56 UTC on 2026-11-27 (collector off, lanes closed, lan
 - My conditions: (2) heavy_polite_acquire, which takes the gate only with no mid slot held and board.cand < 5, at most 30 min (demo, make test pass). (4) table2_m14.py re-measured the "big" tables: 106 at 14, 13 at ≥ 15 (kept out). (5) CLAUDE.md rows. (1) Master's board_filter change was sent; Master has not confirmed it yet.
 - 106 tables at 14, more than the 29 estimated. Measure on the first live leases: AUTO-SUBMITTED per M = 14 unit, and lease → PR time (target < 45 min). Off switch: T2_M14=0.
 - Master confirmed: board_filter counts M = 14 like M = 12 (one M ≥ 12 unit held at a time, box up only, last in order). table2_m14.py runs every 10 min. Fleet idle since ~01:00 UTC; desk/next trial armed for the next BURST.
+
+### 2026-11-30 07:30 UTC — Owner's order: generic engine, 24/7 reaction, build ahead
+The value7 wave ("The 7-input function with table … VALUE gates, and none smaller") is uncovered: 2,530 offerable, ~256,000 pts. family_watch flagged it at 01:50 and board-blind fired at 07:10; we have leased nothing since 01:08. Other handles opened ~991 PRs. The owner ordered three priorities, assigned as follows.
+1. **Generic engine**
+   - Harness2: value7 route (a), value6_gen extended to n = 7. Milestone: `--dry` on a real 7-input lease compiles, ETA 09:30 UTC; cache + board_watch value7 in the same commit, ~11:00.
+   - Harness4: `size_dispatch.py`, keyed on the statement shape, plus packed direct LRAT for n = 6-7 (bigNat, as koolkao / grayboywilliams). Milestone: one value6 "nofit" table under 512 KiB compiling at 12G, ETA 13:00. Then the dispatcher in autosolve.
+2. **24/7 reaction**
+   - My session cron 149d3626 reads family-alerts / alerts / board / events at :07/:22/:37/:52 and applies the runbook. It is session-only: it dies with this session.
+   - The durable path (to build after value7): on a family alert the board loop leases 1 sample, runs the dispatcher's `--dry`, and bursts on rc 0 with no session turn.
+3. **Build ahead:** Scout lists the next forms (value8, Table 2 on 7 inputs, "False: Tables N and N … wire for each", refute twins) within 1 h. Harness builds them after value7.
+- Master: 2 value7 samples into hold slots now, JSON to Harness2. Box started. No blind value7 leases until the route's commit.
+- Post-wave diagnosis, from the owner: one route per family, each started after its wave (Side-table ~3.5 h late, value6 ~3 h, value7 6 h+); nobody acts on night alerts; LRAT stops at n ≤ 4 unpacked; caution caps add delay.
