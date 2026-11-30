@@ -2,14 +2,13 @@
 """value7_wit.py: witness-only pre-pass for the seven-input value family (Orchestrator 2026-11-30 08:3x: lst took ~1/3 of
 each leased unit's time). For every OFFERABLE monotone 7-input table of the saved board, best points first, with no
 witness yet (master/leases/value7/<T>.json) and no bad verdict in value7_k.tsv, value7_gen.py runs on the remote box
-through rrun.sh (-j jobs, default 8: 24 tripped the box sshd) and its AND/OR witness is kept as master/leases/value7/<T>.json,
+in ONE rrun.sh --here job per pass (xargs -P j, default 28) and its AND/OR witness is kept as master/leases/value7/<T>.json,
 which autosolve's value7 branch passes to value7_gen (--witness): the same file, no lst at lease time. No compile and no
 value7_k.tsv line (value7_cache.py keeps judging); a witness of k > VALUE7_KMAX (11) is not kept (it would skip
 value7_gen's k guard): the table gets a `big` line instead, so board_watch never offers it unless value7_cache compiles it ok. Box down: nothing (local cores belong to the checks).
-  python3 -I fleet-tools/value7_wit.py [-j 8] [--max 200] [--board FILE]        python3 -I fleet-tools/value7_wit.py --demo
+  python3 -I fleet-tools/value7_wit.py [-j 28] [--max 200] [--board FILE]        python3 -I fleet-tools/value7_wit.py --demo
 """
 import json, os, subprocess, sys, tempfile, time
-from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, HERE)
 from value7_gen import monotone, TITLE
 L = os.path.join(HERE, "..", "master", "leases"); WD = os.path.join(L, "value7")
@@ -39,15 +38,11 @@ def todo(board, v, have):
         if T not in seen: seen.add(T); res.append((T, vm))
     return res
 
-def one(Tv, d):
-    T, vm = Tv
-    out, wit = os.path.join(d, "%d.lean" % T), os.path.join(d, "%d.json" % T)
-    r = subprocess.run([os.path.join(HERE, "rrun.sh"), "-m", "2G", "-t", "6m", "-o", wit, "--", sys.executable, "-I",
-                        os.path.join(HERE, "value7_gen.py"), "--table", str(T), "--id", "L-meta-1", "--witness-out", wit, out],
-                       capture_output=True, text=True, env=dict(os.environ, RRUN_NOSYNC="1"))
-    if r.returncode == 76: return "box"
-    if r.returncode or not os.path.exists(wit): return "none"
-    g = json.load(open(wit))
+def judge(T, vm, wit):
+    """verdict for one witness file: kept as master/leases/value7/<T>.json, or a gtmax / big line"""
+    if not os.path.exists(wit): return "none"
+    try: g = json.load(open(wit))
+    except ValueError: return "none"
     if len(g) > vm:   # AND/OR size above the desk's value_max: NOT saves gates, k = AND/OR size is false (107388: 11 > 10)
         with open(os.path.join(L, "value7_k.tsv"), "a") as f:
             f.write("%d gtmax %d - - %s\n" % (T, len(g), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
@@ -57,6 +52,17 @@ def one(Tv, d):
             f.write("%d big %d - - %s\n" % (T, len(g), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
         return "big%d" % len(g)
     os.replace(wit, os.path.join(WD, "%d.json" % T)); return "k%d" % len(g)
+
+def batch(ts, d, par):
+    """one rrun --here job for the whole batch (Master 2026-11-30 09:45: 733 offered, 34 with a witness; one rrun per
+    table, -j 8, made ~21 tables/min): xargs -P par value7_gen runs on the box, the witnesses come back in d"""
+    open(os.path.join(d, "tables.txt"), "w").write("".join("%d\n" % T for T, _ in ts))
+    gen = os.path.join(HERE, "value7_gen.py")
+    sh = ("xargs -a tables.txt -P %d -I{} sh -c '%s -I %s --table {} --id L-meta-1 --witness-out {}.json /tmp/v7w_{}.lean"
+          " >/dev/null 2>&1; rm -f /tmp/v7w_{}.lean'" % (par, sys.executable, gen))
+    r = subprocess.run([os.path.join(HERE, "rrun.sh"), "--here", "-m", "16G", "-t", "30m", "--", "sh", "-c", sh],
+                       cwd=d, capture_output=True, text=True, env=dict(os.environ, RRUN_NOSYNC="1"))
+    return r.returncode
 
 def main(a):
     if a == ["--demo"]:
@@ -68,7 +74,7 @@ def main(a):
         r = todo(b, {"340282224389164615305844989632758939648": "fail"}, {"340282365574059700407286202046028447744"})
         assert r == [(340282366920938363131533567160894881792, 16)], r   # non-monotone, judged bad, witness kept, not offerable: skipped
         print("value7_wit demo ok"); return
-    j = int(a[a.index("-j") + 1]) if "-j" in a else 8
+    j = int(a[a.index("-j") + 1]) if "-j" in a else 28   # value7_gen runs at once on the box (32 cores), one ssh job
     mx = int(a[a.index("--max") + 1]) if "--max" in a else 200
     board = json.load(open(a[a.index("--board") + 1] if "--board" in a else os.path.join(L, "board.json")))
     os.makedirs(WD, exist_ok=True)
@@ -79,8 +85,10 @@ def main(a):
     if not ts or not up: return
     subprocess.run([os.path.join(HERE, "rrun.sh"), "--sync"], capture_output=True)
     t0 = time.time()
-    with tempfile.TemporaryDirectory(prefix="v7w.") as d, ThreadPoolExecutor(j) as ex:
-        res = list(ex.map(lambda T: one(T, d), ts))
+    with tempfile.TemporaryDirectory(prefix="v7w.") as d:
+        rc = batch(ts, d, j)
+        if rc == 76: log("box unreachable"); return
+        res = [judge(T, vm, os.path.join(d, "%d.json" % T)) for T, vm in ts]
     from collections import Counter
     log("witnesses in %.0f s: %s" % (time.time() - t0, dict(Counter(res))))
 
