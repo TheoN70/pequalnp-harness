@@ -1,8 +1,8 @@
 #!/bin/bash
 # Measure one wave on the local machine (Orchestrator 2026-11-30, after the heavy_lock.sh install):
 #   wave_sample.sh [--wait-burst] [minutes (60)] [interval s (15)]
-# --wait-burst: first wait for a new BURST line in master/leases/board/board.log (the board loop writes one when >= 5
-# covered units are offerable), then sample. Every interval: local Lean checks running (tools/pnp.sh check), units held,
+# --wait-burst: first wait until the board loop really has candidates (a new FAMILY-WARM new-id line, or a new BURST
+# line while board.cand is non-empty: see fired() below), then sample. Every interval: local Lean checks running (tools/pnp.sh check), units held,
 # pnpfleet.slice memory, MemAvailable, oom_kill, load. Report on stdout and in master/leases/wave-<UTC start>.txt:
 # checks at once (max, and samples per count), slice peak, MemAvailable min, oom_kill delta, AUTO-SUBMITTED / AUTO-FAIL /
 # AUTO-RELEASED in events.log during the window (units/h), and the heavy_lock wait lines of the units started in it.
@@ -11,9 +11,23 @@ set -u
 T=$(dirname "$(readlink -f "$0")"); L=$(dirname "$T")/master/leases
 wait=; [ "${1:-}" = --wait-burst ] && { wait=1; shift; }
 if [ "${1:-}" = --demo ]; then mins=0; iv=1; n=3; else mins=${1:-60}; iv=${2:-15}; n=$(( mins * 60 / iv )); fi
+# Trigger (Orchestrator 2026-11-30 17:4x: 16:42-17:42 sampled an idle hour, BURST lines print every minute while every
+# family is cold): a new "FAMILY-WARM ... new-id" line, or a new BURST line while board.cand is non-empty (rr_sort.py
+# empties it when every family is cold). fired <board dir> <line offset>: exit 0 when the wave started.
+fired() { local new; new=$(tail -n +"$(( $2 + 1 ))" "$1/board.log" 2>/dev/null)
+  echo "$new" | grep -q "^FAMILY-WARM .* new-id" && return 0
+  echo "$new" | grep -q "^BURST" && [ -s "$1/board.cand" ] && return 0; return 1; }
+if [ "${1:-}" = --demo ]; then   # trigger check on a fake board dir, then the 3-sample run below
+  d=$(mktemp -d); ok=1; printf 'BURST 10:00:00 330 offerable\n' > "$d/board.log"; : > "$d/board.cand"
+  echo "BURST 10:01:00 330 offerable" >> "$d/board.log"; fired "$d" 1 && ok=0                          # burst, cand empty: wait
+  echo "L-meta-1 40 value7" > "$d/board.cand"; fired "$d" 1 || ok=0                                    # burst, cand non-empty: go
+  : > "$d/board.cand"; echo "FAMILY-WARM 10:02:00 value7 timeout" >> "$d/board.log"; fired "$d" 2 && ok=0  # timeout warm: wait
+  echo "FAMILY-WARM 10:03:00 value7 new-id (115600 > 115503)" >> "$d/board.log"; fired "$d" 2 || ok=0  # new-id warm: go
+  rm -rf "$d"; [ $ok = 1 ] && echo "trigger demo ok" || { echo "trigger demo FAILED"; exit 1; }
+fi
 if [ -n "$wait" ]; then
-  b0=$(grep -c "^BURST" "$L/board/board.log" 2>/dev/null || echo 0)
-  until [ "$(grep -c "^BURST" "$L/board/board.log" 2>/dev/null || echo 0)" -gt "$b0" ]; do sleep 20; done
+  w0=$(wc -l < "$L/board/board.log" 2>/dev/null || echo 0)
+  until fired "$L/board" "$w0"; do sleep 20; done
 fi
 B=/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/pnpfleet.slice
 oom() { awk '/^oom_kill /{print $2}' "$B/memory.events" 2>/dev/null || echo 0; }
