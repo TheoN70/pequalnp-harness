@@ -587,3 +587,4 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - board_watch family table2-7, gated on witnesses.
   - family_react now tries up to 5 ids per alert.
   - Asked: value7_wit tier 1 newest id first across both families; Master adds table2-7 to the board loop and hands over the 2 samples.
+- 16:05 **First table2-7 PR**: L-meta-115332 (k = 10), leased 15:35:40 → open-goat/pequalnp-proofs#118498 at 15:38:43 (3 min, no wait for a check slot). Sample 114511 submitted by hand at 15:38:50. 2 leases released rc 2 "all autosolve worktrees busy", because the hand-run hold samples used 2 of the 20 worktrees. Asked Master for AUTO_PAR=24 (more worktrees than auto slots).
