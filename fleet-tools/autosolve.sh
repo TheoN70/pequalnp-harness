@@ -213,9 +213,11 @@ sleep $(( RANDOM % 8 ))   # spread the submits of parallel slots (Orchestrator 2
 # a push GitHub rejects transiently ("! [remote rejected] ... (failed)", 70944 / 70948 at 14:14, no branch left on the fork) gets
 # up to 2 more tries, 20 and 60 s apart; pnp.sh submit reruns cleanly (checkout -b || checkout, commit only if needed); its
 # output, git push's stderr included, goes to this log
-sub_ok=; for w in 0 20 60; do sleep $w; out=$(cd "$wt" && tools/pnp.sh submit "$id" 2>&1); r=$?; echo "$out" >&2
+# gh pr create's GitHub 5xx ("HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)": 107399 lost on 2026-11-30 09:50,
+# branch pushed, no PR, released other, never re-leasable) retries too: a PR GitHub made despite the 5xx is found below
+sub_ok=; for w in 0 10 30 60; do sleep $w; out=$(cd "$wt" && tools/pnp.sh submit "$id" 2>&1); r=$?; echo "$out" >&2
   [ $r = 0 ] && { sub_ok=1; break; }
-  case $out in *"remote rejected"*|*"impossible de pousser"*|*"failed to push"*|*"Could not resolve host"*|*"returned error: 5"*) echo "submit: push failed (try after ${w}s), retrying" >&2;; *) break;; esac; done
+  case $out in *"remote rejected"*|*"impossible de pousser"*|*"failed to push"*|*"Could not resolve host"*|*"returned error: 5"*|*"HTTP 5"[0-9][0-9]*|*"Gateway Time"*|*"Bad Gateway"*|*"Service Unavailable"*) echo "submit: push or PR creation failed transiently (try after ${w}s), retrying" >&2;; *) break;; esac; done
 if [ -z "$sub_ok" ]; then
   # once the PR is open the unit is submitted: only pnp.sh's last desk call (release reason=submitted) may have failed (429).
   # Redo it with backoff and exit 0; never rc 1 with an open PR (grab released 8 such units `other`, 2026-11-29)
