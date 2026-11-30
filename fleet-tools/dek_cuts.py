@@ -94,19 +94,20 @@ def main(a):
     mgm = re.search(r"^def %s : List \(ℕ × ℕ\) := \[(.*)\]$" % gm, src, re.M)
     ents = re.findall(r"\((0x[0-9a-f]+),(\d)\)", mgm.group(1)); idx = next(i for i, (h, p) in enumerate(ents) if int(h, 16) >> key & 1)
     Hold = int(ents[idx][0], 16); Hrest = Hold & ~H; grade = gm[2:]
-    gname = "gcheck%sp%d" % (grade, idx)
-    mline = re.search(r"^lemma %s : BinarySearch\.chk \[\] (\S+) 0 (\d+) (\d+) 0x%x 0 = false := .*$" % (gname, Hold), src, re.M)
-    assert mline, gname
-    tab, KK, tt = mline.group(1), mline.group(2), mline.group(3)
-    newl = ("lemma %sr : BinarySearch.chk [] %s 0 %s %s 0x%x 0 = false := by decide +kernel\n" % (gname, tab, KK, tt, Hrest) + block + "\n" + OPT +
+    # the entry's lemma is found by its mask (an earlier cut in the same file shifts the entry positions)
+    mline = re.search(r"^(?:set_option maxRecDepth 100000 in\nset_option maxHeartbeats 0 in\n)?lemma (gcheck%sp\w+) : BinarySearch\.chk \[\] (\S+) 0 (\d+) (\d+) 0x%x 0 = false := by decide \+kernel$" % (grade, Hold), src, re.M)
+    assert mline, "no gcheck%s lemma for 0x%x" % (grade, Hold)
+    gname, tab, KK, tt = mline.group(1), mline.group(2), mline.group(3), mline.group(4)
+    newl = ((OPT + "lemma %sr : BinarySearch.chk [] %s 0 %s %s 0x%x 0 = false := by decide +kernel\n" % (gname, tab, KK, tt, Hrest) if Hrest else "") + block + "\n" + OPT +
             "lemma %sz : BinarySearch.chk [] %s 0 %s %s 0x%x 0 = false := (BinarySearch.hzrun_eq 0x%x 0).symm.trans (by decide +kernel)" % (gname, tab, KK, tt, H, H))
     # names per key (hk<key>...), so several keys can be cut in one file; only generated names carry a suffix after "hz"
     newl = re.sub(r"\bhz(?=[A-Za-z0-9_])", "hk%d" % key, newl)
     src = src[:mline.start()] + newl + src[mline.end():]
-    ents2 = ents[:idx] + [("0x%x" % Hrest, "0"), ("0x%x" % H, "0")] + ents[idx + 1:]
+    ents2 = ents[:idx] + ([("0x%x" % Hrest, "0")] if Hrest else []) + [("0x%x" % H, "0")] + ents[idx + 1:]   # a key alone: no empty rest
     src = src.replace(mgm.group(0), "def %s : List (ℕ × ℕ) := [%s]" % (gm, ", ".join("(%s,%s)" % e for e in ents2)))
     mc = re.search(r"(lemma checked%s : .*?\n  rcases hp with )([h |]+)\n((?:  · subst h; exact \S+\n)+)" % grade, src, re.S)
-    lines = mc.group(3).splitlines(); lines[idx:idx + 1] = ["  · subst h; exact %sr" % gname, "  · subst h; exact %sz" % gname]
+    lines = mc.group(3).splitlines(); assert lines[idx] == "  · subst h; exact %s" % gname, (lines[idx], gname)
+    lines[idx:idx + 1] = (["  · subst h; exact %sr" % gname] if Hrest else []) + ["  · subst h; exact %sz" % gname]
     src = src[:mc.start()] + mc.group(1) + " | ".join(["h"] * len(lines)) + "\n" + "\n".join(lines) + "\n" + src[mc.end():]
     open(outp, "w", encoding="utf-8").write(src)
     print("%s: %d bytes; key %d: %d top cuts, %d plain + %d first leaves, %d wires" % (outp, len(src.encode()), key, len(topcuts), len(cutsP), len(cutsQ), len(wires)))
