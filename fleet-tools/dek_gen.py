@@ -95,6 +95,8 @@ def replace_instance(src, gap, gates):
     sub(r"^def EF : ℕ := .*$", "def EF : ℕ := " + " ||| ".join(sg.mono(m, lambda i: "rawP.getD %d 0" % i).replace("&&", "&&&") for m in I["mins"]))
     sub(r"^  ⟨\[⟨\.(or|and), .*\], \d+⟩$", "  ⟨[%s], %d⟩" % (", ".join("⟨.%s, [%d, %d]⟩" % g for g in gates), 6 + len(gates) - 1))
     src = re.sub(r"^def (csig\d+ : ℕ|cwire\d+ : W) := .*\n", "", src, flags=re.M)
+    if "set_option Elab.async false" not in src:   # one declaration at a time: async elaboration let heavy kernel checks overlap
+        src = src.replace("import PEqualNP.Defs\n", "import PEqualNP.Defs\nset_option Elab.async false\n", 1)   # (47447: OOM at 12G with it on)
     return src
 
 def replace_floor(src, split=None):
@@ -109,6 +111,8 @@ PC = lambda z: bin(z).count("1")
 COST = {}   # (t, Z, b) -> dek_engine seconds of its gradeUpTest: one kernel check holds its entries' terms together, so chunks are cut by
             # cost (48533 grade 3: (128,8), (256,8) at 2.3 s each in one 12-entry chunk took the file from 10.0 to 17.0 GB)
 CHUNK_S = float(os.environ.get("DEK_CHUNK_S", "0.5"))
+UP_SKIP_S = float(os.environ.get("DEK_UP_SKIP_S", "0.25"))   # Dekelsb leaves out the raises that cost >= 0.3 s (48533: exactly his 5;
+                                                             # 47447: (32,8) 5.6 s alone took the file to 14.2 GB RSS)
 
 def chunks(t, g, chunk=12):
     out, cur, c = [], [], 0.0
@@ -132,7 +136,7 @@ def raise_lists(D, tmax=3, log=None):
                     if PC(z) != d or not any(x[0] == z and x[1] >= b + 1 for x in prev) or b + t + 1 > 15: continue
                     t0 = time.time(); r = R.chk(prz(cur, z), z, b + t, t, FF, 1); COST[(t, z, b)] = time.time() - t0
                     if log: log("t%d s%d d%d z=%d b=%d chk=%s %.1fs" % (t, s, d, z, b, r, time.time() - t0))
-                    if r is False: grp.append((z, b))
+                    if r is False and COST[(t, z, b)] <= UP_SKIP_S: grp.append((z, b))   # a costly raise is left out (sound: weaker table)
                 out[(t, s, d)] = grp; zs = {z for z, _ in grp}
                 cur = [(z, b + 1) for z, b in grp] + [x for x in cur if x[0] not in zs]
         prev = cur
