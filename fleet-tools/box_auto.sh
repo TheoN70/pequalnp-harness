@@ -2,7 +2,8 @@
 # Start / stop the remote compile box by the Orchestrator's rule (owner's OK, 2026-11-28). Master's board loop calls it each minute.
 #   box_auto.sh            one decision now        box_auto.sh --demo   self-check with a fake scw on PATH
 # Start: box stopped and board.cand (covered offerable units) > 12, or >= 5 for over 5 min, or >= 12 offerable monotone 7-input value
-# tables with no value7_k.tsv verdict (the witness pre-pass runs on the box); at most 2 starts per hour.
+# tables with no value7_k.tsv verdict (the witness pre-pass runs on the box); at most 2 starts per hour; never while
+# master/leases/board/deskhold.until holds a future epoch (desk paused, written by the board loop).
 # Stop: box running, no unit in busy-auto8..20 (box-only slots), no rrun / rcompile job for BOX_IDLE_MIN (30) min and none running,
 # started > BOX_IDLE_MIN min ago; jobs
 # tagged RRUN_BG=1 (logged rrun-bg / rcompile-bg: value7_wit, value7_cache) count for neither, while < 12 value7 tables wait
@@ -47,6 +48,9 @@ if [ "${1:-}" = --demo ]; then
   run() { BOX_EVENTS=$d/events.log BOX_LOAD=${BOX_LOAD:-0} BOX_WORK=${BOX_WORK:-$d/nowork} BOX_DEMO=1 PATH="$d/bin:$PATH" BOX_LEASES="$d" BOX_BOARD="$d/board/board.cand" "$0"; }
   ok=1; echo stopped > "$d/state"
   seq 3 > "$d/board/board.cand"; run; grep -q start "$d/scw.calls" 2>/dev/null && ok=0             # 3: no start
+  echo $(( $(date +%s) + 600 )) > "$d/board/deskhold.until"; seq 13 > "$d/board/board.cand"; run; BOX_V7=20 run   # desk paused: no start
+  [ "$(cat "$d/state")" = stopped ] && [ "$(grep -c DESKHOLD "$d/box-auto.log")" = 1 ] || ok=0          # ... logged once
+  echo $(( $(date +%s) - 1 )) > "$d/board/deskhold.until"                                             # hold over
   seq 13 > "$d/board/board.cand"; run; [ "$(cat "$d/state")" = running ] || ok=0                     # 13: start
   run; [ "$(grep -c start "$d/scw.calls")" = 1 ] || ok=0                                              # running: no second start
   touch -d '-2 hours' "$d/box-auto.log"; sed -i 's/^[^ ]*/2000-01-01T00:00:00Z/' "$d/box-auto.log"   # started long ago, no job
@@ -136,6 +140,9 @@ if [ "$st" = stopped ] || [ "$st" = stopped_in_place ]; then
   [ "$n" != queue ] && [ "$n" -le 12 ] && [ $long = 0 ] && n="v7:$v7"
   starts=0; while read -r ts what _; do [ "$what" = START ] && [ "$(ago "$ts")" -lt 3600 ] && starts=$((starts + 1)); done < <(cat "$L/box-auto.log" 2>/dev/null)
   [ $starts -ge 2 ] && exit 0   # no flapping: at most 2 starts an hour
+  # desk paused ("Handing out new steps is paused", Master / Orchestrator 2026-11-30): the board loop writes the epoch it ends at
+  # to board/deskhold.until; no START of any kind before it (stops and held units unaffected); logged once per hold
+  dh=$(cat "$L/board/deskhold.until" 2>/dev/null); [ -n "$dh" ] && [ "$dh" -gt "$now" ] 2>/dev/null && { tail -1 "$L/box-auto.log" 2>/dev/null | grep -q " DESKHOLD " || echo "$(date -u +%FT%TZ) DESKHOLD no start ($n): desk not handing out steps until $(date -u -d "@$dh" +%T)" >> "$L/box-auto.log"; exit 0; }
   [ $thr = 1 ] && { tail -1 "$L/box-auto.log" 2>/dev/null | grep -q " THROTTLED " || echo "$(date -u +%FT%TZ) THROTTLED no start ($n): the desk refuses leases while our PRs wait for the check" >> "$L/box-auto.log"; exit 0; }
   scw instance server start "$id" zone="$zone" -w >/dev/null 2>&1 && { rm -f "$L/box-auto.since" "$L/box.down"; note START "$(case $n in queue) echo "local heavy queue for 3 min";; v7:*) echo "${n#v7:} offerable value7 tables with no verdict (witness pre-pass)";; *) echo "$n covered offerable units on the board";; esac)"; rm -f "$L/box-auto.qsince"; }
 elif [ "$st" = running ]; then
