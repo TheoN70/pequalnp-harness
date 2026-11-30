@@ -118,6 +118,11 @@ def table2_7_offer(T, v7, wits):
     if st in (None, "err", "gtmax") and str(T) in wits and mono7(T): return 0
     return None
 
+def box_up(max_age=180):
+    """leases/box.up fresh (grab.sh probes the box once a minute), as dek_fit.py requires"""
+    try: return time.time() - os.path.getmtime(os.path.join(LEASES, "box.up")) <= max_age
+    except OSError: return False
+
 T2_TSV = os.path.join(LEASES, "table2_m.tsv")
 def t2_table(title):
     m = re.search(r"table (\d+) \* 2\^32 \+ (\d+)", title or "")
@@ -127,6 +132,7 @@ def table2_ok(board, lo=None, hi=None):
     """tables of offerable Table 2 titles whose AND/OR size M is in lo..hi; new tables measured by live (cached)"""
     lo = lo or int(os.environ.get("TABLE2_SOL_MIN", "5")); last = {}
     hi = hi or int(os.environ.get("TABLE2_SOL_MAX", "14"))   # 14: dek_fit.py, only for tables table2_m14.py marked "14" (">= 15" kept out)
+    if hi >= 14 and not box_up(): hi = 13   # dek_fit compiles on the box only: 49225 leased 18:36 with the box off, rc 2 in 2 min
     try:
         for l in open(T2_TSV):
             t = l.split()
@@ -187,6 +193,16 @@ def demo():
     assert [x[1] for x in r] == ["L-meta-8", "L-meta-7", "L-meta-2", "L-meta-1", "L-meta-4"], r
     assert r[4][2] == "onenot-pos soon" and r[1][2] == "table2" and r[0][2] == "value6"
     assert "L-meta-9" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={})] and "L-meta-8" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={})]
+    import tempfile
+    global T2_TSV, LEASES
+    o_tsv, o_le = T2_TSV, LEASES
+    with tempfile.TemporaryDirectory() as d:   # M = 14 only while box.up is fresh (dek_fit compiles on the box)
+        T2_TSV, LEASES = os.path.join(d, "t.tsv"), d
+        open(T2_TSV, "w").write("111 14 x\n222 13 x\n")
+        assert table2_ok({}) == {"222"}
+        open(os.path.join(d, "box.up"), "w").close()
+        assert table2_ok({}) == {"111", "222"}
+    T2_TSV, LEASES = o_tsv, o_le
     assert "L-meta-7" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={})]   # Table 2 with M unmeasured or out of 9..13: never offered
     T10 = "340282365574059700407286202046028447744"
     assert [(x[0], x[1]) for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={T10: "ok"}) if x[2] == "value7"] == [(1102, "L-meta-10")]   # ok first
