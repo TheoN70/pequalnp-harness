@@ -93,6 +93,8 @@ if [ "${1:-}" = --demo ]; then
   BOX_V7=0 run; [ "$(cat "$d/state")" = stopped ] || ok=0                                            # only bg jobs, none unjudged: stop
   echo running > "$d/state"; echo "$(date -u +%FT%TZ) START z" >> "$d/box-auto.log"; sed -i 's/^[^ ]*/2000-01-01T00:00:00Z/' "$d/box-auto.log"
   echo "$(date -u +%FT%TZ) rrun secs=30 rc=0 python3" >> "$d/remote-hours.log"; BOX_V7=0 run; [ "$(cat "$d/state")" = running ] || ok=0   # a unit's rrun: kept
+  grep -q "UNJUDGED 20 box=down" "$d/box-auto-unjudged.log" && grep -q "UNJUDGED 20 box=up" "$d/box-auto-unjudged.log" || ok=0   # per-minute UNJUDGED lines
+  grep -q UNJUDGED "$d/box-auto.log" && ok=0                                                          # never in box-auto.log
   rm -rf "$d"; [ $ok = 1 ] && { echo "box_auto demo ok"; exit 0; }; echo "box_auto demo FAILED"; exit 1
 fi
 [ -s "$L/box.scw" ] || exit 0
@@ -109,6 +111,10 @@ idle=${BOX_IDLE_MIN:-30}; thr=0; throttled && { thr=1; idle=$(( idle < 15 ? idle
 now=$(date +%s); ago() { echo $(( now - $(date -d "$1" +%s 2>/dev/null || echo 0) )); }
 note() { echo "$(date -u +%FT%TZ) $1 $2" >> "$L/box-auto.log"; echo "- $(date -u +%H:%M) UTC: BOX $1 (auto): $2" >> "$L/box-journal.txt"; }
 n=$(grep -c . "${BOX_BOARD:-$L/board/board.cand}" 2>/dev/null); n=${n:-0}
+v7=$(v7unjudged); v7=${v7:-0}
+# Orchestrator 2026-11-30: one line a minute while value7 tables wait for a verdict, to time alert -> start; its own file, since
+# box-auto.log's last line is read by the SEEN / THROTTLED checks
+[ "$v7" -gt 0 ] && echo "$(date -u +%FT%TZ) UNJUDGED $v7 box=$([ "$st" = running ] && echo up || echo down)" >> "$L/box-auto-unjudged.log"
 if [ "$st" = stopped ] || [ "$st" = stopped_in_place ]; then
   if [ "$n" -ge 5 ]; then [ -e "$L/box-auto.since" ] || date +%s > "$L/box-auto.since"; else rm -f "$L/box-auto.since"; fi
   # local queue (Orchestrator 2026-11-29): >= 3 full one-NOT runs (one holds the lock, >= 2 wait) or load > 17 (> 3 runs past the 14 cores)
@@ -118,7 +124,6 @@ if [ "$st" = stopped ] || [ "$st" = stopped_in_place ]; then
   if [ "$q" = 1 ]; then [ -e "$L/box-auto.qsince" ] || date +%s > "$L/box-auto.qsince"; else rm -f "$L/box-auto.qsince"; fi
   [ -e "$L/box-auto.qsince" ] && [ $(( now - $(cat "$L/box-auto.qsince") )) -ge 180 ] && { n="queue"; long=1; }
   [ "${long:-0}" = 1 ] || long=0; [ -e "$L/box-auto.since" ] && [ $(( now - $(cat "$L/box-auto.since") )) -ge 300 ] && long=1
-  v7=$(v7unjudged); v7=${v7:-0}
   [ "$n" = queue ] || [ "$n" -gt 12 ] || [ $long = 1 ] || [ "$v7" -ge 12 ] || exit 0
   [ "$n" != queue ] && [ "$n" -le 12 ] && [ $long = 0 ] && n="v7:$v7"
   starts=0; while read -r ts what _; do [ "$what" = START ] && [ "$(ago "$ts")" -lt 3600 ] && starts=$((starts + 1)); done < <(cat "$L/box-auto.log" 2>/dev/null)
@@ -132,7 +137,7 @@ elif [ "$st" = running ]; then
   [ -z "${BOX_DEMO:-}" ] && [ -z "$(find "$L/box.warm" -mmin -"${BOX_WARM_MIN:-3}" 2>/dev/null)" ] && { touch "$L/box.warm"; "$T/rcompile.sh" --warm >> "$L/box-warm.log" 2>&1 & }
   [ -z "${BOX_DEMO:-}" ] && fg_jobs && exit 0
   held && exit 0; research && exit 0   # owner 2026-11-29: never stop while a lane holds a unit or a Research session works
-  [ "$(v7unjudged)" -ge 12 ] && exit 0   # the witness pre-pass still has fresh tables: no stop (else stop / start flapping)
+  [ "$v7" -ge 12 ] && exit 0   # the witness pre-pass still has fresh tables: no stop (else stop / start flapping)
   last=$(grep -E " (rrun|rcompile) " "$L/remote-hours.log" 2>/dev/null | grep -v " true$" | tail -1 | cut -d' ' -f1)
   grep -E " (START|SEEN|STOP) " "$L/box-auto.log" 2>/dev/null | tail -1 | grep -q " STOP " && { echo "$(date -u +%FT%TZ) SEEN running after our STOP (started by hand): stop not before $idle min idle" >> "$L/box-auto.log"; exit 0; }   # Master 2026-11-29
   started=$(grep -E " (START|SEEN) " "$L/box-auto.log" 2>/dev/null | tail -1 | cut -d' ' -f1)
