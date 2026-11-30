@@ -7,6 +7,10 @@ Sections done so far (each replaces the matching block of a Dekelsb file, so it 
          by t - 1, then t - 1 rounds, each over |Z| = 3, 2, 1: every entry (Z, b) whose grade t - 1 value is >= b + 1 and whose
          gradeUpTest (BinarySearch.chk [] (pr cur Z) Z (b + t) t FF 1 = false, in dek_engine) passes is raised by one.
          48533: 8 of 9 groups equal Dekelsb's, the last raises 5 more (all 5 checked by the kernel on the box, 9.6 GB).
+  instance: the unit's data in a plain Dekelsb template (a Table 2 M = 14 file without its bs* cuts, e.g. 48533's): id, table,
+         NN / AA / HX / HY / TG / rawP / segs (sol_gen.instance: 48533's bit for bit), f / EF (minimal true points), a 14-gate
+         AND/OR witness (lst, seeds raced on SLOTS cores), csig / cwire dropped (used only by Dekelsb's cuts); MM kept.
+  floor auto: a piece per t, split into 4 key blocks for t = 0 and when its okS chk costs more than FLOOR_S (3) s in dek_engine (48533, 47447: t = 1).
   faces: every restriction candidate (sol13_gen.zs: 12-bit Z, |Z| <= 3, not constant, not one input) with bound
          live(restr) - |Z| - 1 >= DEK_FACE_MIN (4): exactly Dekelsb's kept faces in 48533 (56 of 212) and 48111; parts of 8 per level (face1 = |Z| = 3, face2 = 2, face3 = 1), okE-checked;
          kz rebuilt over them (slot (Z % 64 + a (Z / 64)) % mod, smallest collision-free mod, then a; value = OR of the cut masks
@@ -15,7 +19,8 @@ Sections done so far (each replaces the matching block of a Dekelsb file, so it 
          chk <= COVER_S (2.5) s in dek_engine (48533: grade 2 whole 6.5 s -> 4 blocks <= 2.0 s; grade 3 whole 0.0 s -> 1).
          Grade 1 (48533: 78.6 s over 39 keys + phase 1): phase 1 alone, keys packed by cost up to DEK_PACK_S (7) s, a key above
          DEK_KEY_CUT_S (8) s alone and cut by dek_cuts (two-level memo cuts; key 19: 13.8 s).
-usage: python3 -I dek_gen.py floor <in.lean> <out.lean> [t:blocks,...]
+usage: python3 -I dek_gen.py regen <template.lean> <lease.json> <out.lean>   (instance -> faces -> floor auto -> grades -> covers)
+       python3 -I dek_gen.py floor <in.lean> <out.lean> [t:blocks,...|auto]
        python3 -I dek_gen.py faces <in.lean> <out.lean>
        python3 -I dek_gen.py covers <in.lean> <out.lean>   (after grades: reads the file's own raise lists through raise_lists)
        python3 -I dek_gen.py grades <in.lean> <out.lean>   (in.lean: a Dekelsb file, its faces / cut3 in place)   (48533: 0:4,1:4 -> whole file 10:28 / 9.98 GB on the box,
@@ -45,6 +50,52 @@ def floor_block(MM, L=13, K=12, split=None):
     for nm in reversed(names[:-1]): oks = "appS %sOk (%s)" % (nm, oks)
     o.append(OPT + "lemma iroot : Imp [] 0 %d := imp_run floorPieces bounds3 (by decide +kernel) (%s)" % (L, oks))
     return "\n".join(o)
+
+FLOOR_S = float(os.environ.get("DEK_FLOOR_S", "3"))
+def floor_split(D, L=13, K=12, log=None):
+    import dek_engine as de
+    R = de.Root(D, D["MM"]); Q = [e for e in D["cut3"] if e[0] != 0]; FF = (1 << D["MM"]) - 1
+    sp = {0: 4}   # t = 0 always split: 1.2 s in dek_engine but the heaviest whole piece in Lean (48533: 10.7 GB alone)
+    for t in range(L):
+        t0 = time.time(); r = R.chk(Q, 0, K, t, FF, 1, glob=True); dt = time.time() - t0
+        assert r is False, "floor piece t = %d not false in dek_engine" % t
+        if log: log("floor t=%d %.1fs" % (t, dt))
+        if dt > FLOOR_S: sp[t] = 4
+    return sp
+
+def witness14(T, M=14, seeds=8, secs=120):
+    """a monotone M-gate circuit (lst mode 0, seeds raced): [(op, a, b)] on wires 0..5 then 6.."""
+    import subprocess
+    here = os.path.dirname(os.path.realpath(__file__))
+    for rnd in range(3):
+        ps = [subprocess.Popen([os.path.join(here, "lst"), "0", str(M), str(rnd * seeds + s + 1), str(secs), "6", "0", str(T)],
+                               stdout=subprocess.PIPE, text=True) for s in range(seeds)]
+        outs = [q.communicate()[0] for q in ps]
+        for o in outs:
+            if o.startswith("FOUND"):
+                return [(op.lower(), int(a), int(b)) for op, a, b in re.findall(r"^w\d+ = (AND|OR)\(w(\d+),w(\d+)\)$", o, re.M)]
+    return None
+
+def replace_instance(src, gap, gates):
+    import sol_gen as sg
+    sid = gap["id"].replace("-", "_")
+    tstr = re.search(r"Nat\.testBit \((\d+ \* 2 \^ 32 \+ \d+)\)", gap["statement"]).group(1)
+    T = int(tstr.split("*")[0]) * 2 ** 32 + int(tstr.split("+")[1]); I = sg.instance(T)
+    old = re.search(r"theorem PEqualNP\.Outside\.(L_meta_\d+) :", src).group(1)
+    otstr = re.search(r"Nat\.testBit \((\d+ \* 2 \^ 32 \+ \d+)\)", src).group(1)
+    src = src.replace(old, sid).replace(otstr, tstr)
+    def sub(pat, new):
+        nonlocal src
+        assert len(re.findall(pat, src, re.M)) == 1, pat
+        src = re.sub(pat, lambda _: new, src, flags=re.M)
+    for n in ("NN", "AA", "HX", "HY", "TG"): sub(r"^def %s : (Nat|ℕ) := 0x[0-9a-f]+$" % n, "def %s : %s := 0x%x" % (n, "Nat" if n != "TG" else "ℕ", I[n]))
+    sub(r"^def rawP : List ℕ := \[.*\]$", "def rawP : List ℕ := [%s]" % ", ".join("0x%x" % x for x in I["raw"]))
+    for n, k in (("segsX", "segX"), ("segsY", "segY")): sub(r"^def %s : List \(ℕ × ℕ\) := .*$" % n, "def %s : List (ℕ × ℕ) := [%s]" % (n, ", ".join("(%d,%d)" % e for e in I[k])))
+    sub(r"^def f \(x : Fin 6 → Bool\) : Bool := .*$", "def f (x : Fin 6 → Bool) : Bool := " + " || ".join(sg.mono(m, lambda i: "x %d" % i) for m in I["mins"]))
+    sub(r"^def EF : ℕ := .*$", "def EF : ℕ := " + " ||| ".join(sg.mono(m, lambda i: "rawP.getD %d 0" % i).replace("&&", "&&&") for m in I["mins"]))
+    sub(r"^  ⟨\[⟨\.(or|and), .*\], \d+⟩$", "  ⟨[%s], %d⟩" % (", ".join("⟨.%s, [%d, %d]⟩" % g for g in gates), 6 + len(gates) - 1))
+    src = re.sub(r"^def (csig\d+ : ℕ|cwire\d+ : W) := .*\n", "", src, flags=re.M)
+    return src
 
 def replace_floor(src, split=None):
     MM = int(re.search(r"^def MM : ℕ := (\d+)$", src, re.M).group(1))
@@ -255,6 +306,29 @@ def replace_grades(src, ups, tmax=3):
     return src
 
 if __name__ == "__main__":
+    cmd = sys.argv[1]
+    if cmd == "regen":   # template lease out
+        import json, dek_engine as de
+        tpl, leasep, outp = sys.argv[2:5]; gap = json.load(open(leasep))["gap"]; lg = lambda m: print(m, file=sys.stderr, flush=True)
+        tstr = re.search(r"Nat\.testBit \((\d+ \* 2 \^ 32 \+ \d+)\)", gap["statement"]).group(1); T = int(tstr.split("*")[0]) * 2 ** 32 + int(tstr.split("+")[1])
+        gates = witness14(T)
+        if not gates: print("no 14-gate AND/OR witness found by lst", file=sys.stderr); sys.exit(2)
+        src = replace_instance(open(tpl, encoding="utf-8").read(), gap, gates)
+        F = face_lists(T); src, am = replace_faces(src, F); lg("faces %s kz %s" % ({l: len(v) for l, v in F.items()}, am))
+        step = outp + ".step.lean"
+        open(step, "w", encoding="utf-8").write(src); D = de.load(step)
+        sp = floor_split(D, log=lg); src = replace_floor(src, sp); lg("floor split %s" % sp)
+        open(step, "w", encoding="utf-8").write(src); D = de.load(step)
+        ups = raise_lists(D); src = replace_grades(src, ups); lg("raised %s" % {"%d.%d.%d" % k: len(v) for k, v in sorted(ups.items())})
+        open(step, "w", encoding="utf-8").write(src); D = de.load(step)
+        blocks = {t: pick_blocks(D, grade_table(D, ups, t), t, log=lg) for t in (2, 3)}
+        blocks[1], heavy = pack_keys(D, [e for e in D["cut3"] if e[0] != 0], 1, log=lg)
+        src = replace_covers(src, dict(sorted(blocks.items())))
+        open(outp, "w", encoding="utf-8").write(src); os.remove(step)
+        for k in heavy:
+            import dek_cuts; dek_cuts.main([outp, outp, "--gm", "gm1", "--key", str(k)])
+        print("%s: %d bytes; faces %s, floor %s, covers %s, cut keys %s" % (outp, os.path.getsize(outp), {l: len(v) for l, v in F.items()}, sp, {t: len(b) for t, b in blocks.items()}, heavy))
+        sys.exit(0)
     cmd, inp, outp = sys.argv[1:4]
     if cmd == "floor":
         sp = {int(x.split(":")[0]): int(x.split(":")[1]) for x in sys.argv[4].split(",")} if len(sys.argv) > 4 else None   # e.g. 1:4

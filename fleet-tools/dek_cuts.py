@@ -100,6 +100,8 @@ def main(a):
     tab, KK, tt = mline.group(1), mline.group(2), mline.group(3)
     newl = ("lemma %sr : BinarySearch.chk [] %s 0 %s %s 0x%x 0 = false := by decide +kernel\n" % (gname, tab, KK, tt, Hrest) + block + "\n" + OPT +
             "lemma %sz : BinarySearch.chk [] %s 0 %s %s 0x%x 0 = false := (BinarySearch.hzrun_eq 0x%x 0).symm.trans (by decide +kernel)" % (gname, tab, KK, tt, H, H))
+    # names per key (hk<key>...), so several keys can be cut in one file; only generated names carry a suffix after "hz"
+    newl = re.sub(r"\bhz(?=[A-Za-z0-9_])", "hk%d" % key, newl)
     src = src[:mline.start()] + newl + src[mline.end():]
     ents2 = ents[:idx] + [("0x%x" % Hrest, "0"), ("0x%x" % H, "0")] + ents[idx + 1:]
     src = src.replace(mgm.group(0), "def %s : List (ℕ × ℕ) := [%s]" % (gm, ", ".join("(%s,%s)" % e for e in ents2)))
