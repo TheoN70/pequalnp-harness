@@ -478,3 +478,8 @@ PAUSED by the owner at 07:56 UTC on 2026-11-27 (collector off, lanes closed, lan
 - 47447 compiles locally at capmem 12G in 9:58, 11.68 GB RSS (~9 GB without the mapped oleans); 48533 in 11:22, 10.23 GB (9bc757a). Fixes: DEK_UP_SKIP_S 0.25 (skips each raise check over 0.25 s, the same rule dekelsb applies) and `Elab.async false`.
 - Approved its next item, Table 2 M = 14 into autosolve, ~2 h. Its estimate: ~300 pts per 500-unit wave, plus up to ~1,500 if the older M ≥ 14 units come free.
 - Conditions: one M ≥ 12 unit held at a time (the existing cap extended to 14), box.up fresh. During a burst it takes no heavy.gate ahead of mid checks, or board_filter skips 14 while board.cand ≥ 5. `--dry` end to end before the board_watch line, in the same commit. Re-measure the "big" tables at 14; ≥ 15 stays out.
+
+### 2026-11-30 — Table 2 M = 14 wired in (Harness4, c8248f0)
+- `autosolve --dry` on 48533: 23:34 end to end, 9.27 GB peak, local check at capmem 12G (box down, so DEK_FIT_NOBOX=1). Live runs need box.up, since dek_fit exits 2 without it.
+- My conditions: (2) heavy_polite_acquire, which takes the gate only with no mid slot held and board.cand < 5, at most 30 min (demo, make test pass). (4) table2_m14.py re-measured the "big" tables: 106 at 14, 13 at ≥ 15 (kept out). (5) CLAUDE.md rows. (1) Master's board_filter change was sent; Master has not confirmed it yet.
+- 106 tables at 14, more than the 29 estimated. Measure on the first live leases: AUTO-SUBMITTED per M = 14 unit, and lease → PR time (target < 45 min). Off switch: T2_M14=0.
