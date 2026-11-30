@@ -13,6 +13,8 @@ Sections done so far (each replaces the matching block of a Dekelsb file, so it 
          of Z's bits; groups of 15) and the grade 1-3 face tests sg<t>face* regenerated. Run grades, covers, floor after it.
   covers: the grade 2 / 3 root checks gm<t> as key blocks (key_blocks): the fewest of 1, 2, 4, 8 blocks with every block's
          chk <= COVER_S (2.5) s in dek_engine (48533: grade 2 whole 6.5 s -> 4 blocks <= 2.0 s; grade 3 whole 0.0 s -> 1).
+         Grade 1 (48533: 78.6 s over 39 keys + phase 1): phase 1 alone, keys packed by cost up to DEK_PACK_S (7) s, a key above
+         DEK_KEY_CUT_S (8) s alone and cut by dek_cuts (two-level memo cuts; key 19: 13.8 s).
 usage: python3 -I dek_gen.py floor <in.lean> <out.lean> [t:blocks,...]
        python3 -I dek_gen.py faces <in.lean> <out.lean>
        python3 -I dek_gen.py covers <in.lean> <out.lean>   (after grades: reads the file's own raise lists through raise_lists)
@@ -137,6 +139,24 @@ def pick_blocks(D, T, t, K=13, log=None):
         if ok: return bl
     return bl
 
+PACK_S = float(os.environ.get("DEK_PACK_S", "7"))     # grade 1: keys packed greedily by dek_engine cost up to this per block
+KEY_CUT_S = float(os.environ.get("DEK_KEY_CUT_S", "8"))   # a key costing more alone goes through dek_cuts (48533: key 19, 9.6-13.8 s; next key <= 6.5 s)
+def pack_keys(D, T, t, K=13, log=None):
+    """[(H, ph)]: phase 1 alone (H = 0), keys packed by cost; returns (blocks, heavy keys)"""
+    import dek_engine as de
+    R = de.Root(D, D["MM"]); cost = {}
+    for k in range(D["MM"]):
+        t0 = time.time(); r = R.chk(T, 0, K, t, 1 << k, 0); cost[k] = time.time() - t0
+        assert r is False, "key %d not false" % k
+    if log: log("grade %d key costs %s" % (t, sorted(((round(c, 1), k) for k, c in cost.items()), reverse=True)[:8]))
+    heavy = [k for k, c in cost.items() if c > KEY_CUT_S]; bl, cur, c = [], 0, 0.0
+    for k in sorted(cost, key=lambda k: -cost[k]):
+        if k in heavy: bl.append((1 << k, 0)); continue
+        if cur and c + cost[k] > PACK_S: bl.append((cur, 0)); cur, c = 0, 0.0
+        cur |= 1 << k; c += cost[k]
+    if cur: bl.append((cur, 0))
+    return bl + [(0, 1)], heavy
+
 def cover_block(t, bl, K=13):
     o = []
     for i, (H, ph) in enumerate(bl):
@@ -249,9 +269,12 @@ if __name__ == "__main__":
     elif cmd == "covers":
         import dek_engine as de
         D = de.load(inp); ups = raise_lists(D); lg = lambda m: print(m, file=sys.stderr, flush=True)
-        blocks = {t: pick_blocks(D, [e for e in D["cut3"] if e[0] != 0] if t == 1 else grade_table(D, ups, t), t, log=lg) for t in (1, 2, 3)}
-        src = replace_covers(D["src"], blocks)
+        blocks = {t: pick_blocks(D, grade_table(D, ups, t), t, log=lg) for t in (2, 3)}
+        blocks[1], heavy = pack_keys(D, [e for e in D["cut3"] if e[0] != 0], 1, log=lg)
+        src = replace_covers(D["src"], dict(sorted(blocks.items())))
         open(outp, "w", encoding="utf-8").write(src)
+        for k in heavy:   # two-level cuts on each heavy key (dek_cuts reads and rewrites outp)
+            import dek_cuts; dek_cuts.main([outp, outp, "--gm", "gm1", "--key", str(k)])
         print("%s: %d bytes; blocks %s" % (outp, len(src.encode()), {t: len(b) for t, b in blocks.items()}))
     elif cmd == "grades":
         import dek_engine as de
