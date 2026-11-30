@@ -2,7 +2,7 @@
 """value7_wit.py: witness-only pre-pass for the seven-input value family (Orchestrator 2026-11-30 08:3x: lst took ~1/3 of
 each leased unit's time). For every OFFERABLE monotone 7-input table of the saved board, best points first, with no
 witness yet (master/leases/value7/<T>.json) and no bad verdict in value7_k.tsv, value7_gen.py runs on the remote box
-in ONE rrun.sh --here job per pass (xargs -P j, default 28) and its AND/OR witness is kept as master/leases/value7/<T>.json,
+in ONE rrun.sh --here job per tier (xargs -P j, default 28) and its AND/OR witness is kept as master/leases/value7/<T>.json,
 which autosolve's value7 branch passes to value7_gen (--witness): the same file, no lst at lease time. No compile and no
 value7_k.tsv line (value7_cache.py keeps judging); a witness of k > VALUE7_KMAX (11) is not kept (it would skip
 value7_gen's k guard): the table gets a `big` line instead, so board_watch never offers it unless value7_cache compiles it ok. Box down: nothing (local cores belong to the checks).
@@ -12,7 +12,12 @@ import json, os, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, HERE)
 from value7_gen import monotone, TITLE
 L = os.path.join(HERE, "..", "master", "leases"); WD = os.path.join(L, "value7")
-BAD = ("fail", "nomono", "nocole", "nowit11", "nowit11b", "big", "heavy", "gtmax")   # old "nowit" lines: measured once more (Harness4 2026-11-30)
+BAD = ("fail", "nomono", "nocole", "nowit", "nowit11q", "nowit11", "nowit11b", "big", "heavy", "gtmax")
+# Two tiers (Orchestrator 2026-11-30: a pass of the 4 x 30 s race took 841 s for 200 tables, 8 % hits, while fresh tables waited):
+#   tier 1, every pass first: fresh tables (no verdict / err), quick sweep G = min(value_max, 11), 1 seed x 8 s, j at once; miss: nowit11q
+#   tier 2, only when tier 1 is empty: nowit11q and old nowit tables, 4 seeds x 30 s raced, j // 4 at once, at most SLOW_MAX (56); miss: nowit11
+#   retry, after tier 2, once: nowit11 older than V7_RETRY_MIN (30) min, 4 seeds x 90 s; miss: nowit11b for good
+SLOW_MAX = int(os.environ.get("V7_SLOW_MAX", "56"))
 RETRY_MIN = int(os.environ.get("V7_RETRY_MIN", "30"))   # a "nowit11" table is retried once, after this, with LST_TOP_S 90
 
 def log(*a): print(*a, file=sys.stderr, flush=True)
@@ -26,17 +31,21 @@ def verdicts(when=False):
     except OSError: pass
     return d
 
-def retries(board, have, now=None):   # "nowit11" tables older than RETRY_MIN, once, with the long budget
+def by_verdict(board, have, states, min_age=0, now=None):   # offerable monotone tables whose last verdict is in states, older than min_age s
     now = now or time.time(); v = verdicts(True); out = []
     for x in board.get("gaps", []):
         m = TITLE.match(x.get("title", ""))
         if not m or x.get("offerable") is not True: continue
         T = int(m[1]); st = v.get(str(T))
-        if not st or st[0] != "nowit11" or str(T) in have: continue
-        try: age = now - time.mktime(time.strptime(st[1], "%Y-%m-%dT%H:%M:%SZ")) + time.timezone
-        except ValueError: continue
-        if age >= RETRY_MIN * 60: out.append((-(x.get("points") or 0), T, x.get("value_max") if type(x.get("value_max")) is int else 16))
+        if not st or st[0] not in states or str(T) in have or not monotone(T): continue
+        if min_age:
+            try: age = now - time.mktime(time.strptime(st[1], "%Y-%m-%dT%H:%M:%SZ")) + time.timezone
+            except ValueError: continue
+            if age < min_age: continue
+        out.append((-(x.get("points") or 0), T, x.get("value_max") if type(x.get("value_max")) is int else 16))
     return [(T, vm) for _, T, vm in sorted(out)]
+
+def retries(board, have, now=None): return by_verdict(board, have, ("nowit11",), RETRY_MIN * 60, now)
 
 def todo(board, v, have):
     out = []
@@ -51,11 +60,11 @@ def todo(board, v, have):
         if T not in seen: seen.add(T); res.append((T, vm))
     return res
 
-def judge(T, vm, wit, retry=False):
-    """verdict for one witness file: kept as master/leases/value7/<T>.json, or a gtmax / big / nowit11 / nowit11b line"""
-    if not os.path.exists(wit):   # lst found no AND/OR circuit <= 11: nowit11 (retried once after RETRY_MIN with LST_TOP_S 90),
-        with open(os.path.join(L, "value7_k.tsv"), "a") as f:   # then nowit11b for good; board_watch offers neither
-            f.write("%d %s - - - %s\n" % (T, "nowit11b" if retry else "nowit11", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
+def judge(T, vm, wit, miss="nowit11"):
+    """verdict for one witness file: kept as master/leases/value7/<T>.json, or a gtmax / big / nowit11q / nowit11 / nowit11b line"""
+    if not os.path.exists(wit):   # lst found no AND/OR circuit <= 11 at this tier: the tier's miss verdict (board_watch offers none)
+        with open(os.path.join(L, "value7_k.tsv"), "a") as f:
+            f.write("%d %s - - - %s\n" % (T, miss, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
         return "none"
     try: g = json.load(open(wit))
     except ValueError: return "none"
@@ -89,8 +98,8 @@ def main(a):
                       {"title": "The 7-input function with table 340282366920920324872160086248258535424 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "offerable": False, "points": 200}]}
         r = todo(b, {"340282224389164615305844989632758939648": "fail"}, {"340282365574059700407286202046028447744"})
         assert r == [(340282366920938363131533567160894881792, 16)], r   # non-monotone, judged bad, witness kept, not offerable: skipped
-        assert (340282366920938363131533567160894881792, 16) in todo(b, {"340282366920938363131533567160894881792": "nowit"}, set())   # old nowit: once more
-        assert not [r for r in todo(b, {"340282366920938363131533567160894881792": "nowit11"}, set()) if r[0] == 340282366920938363131533567160894881792]
+        for st in ("nowit", "nowit11q", "nowit11", "nowit11b"):   # never tier 1
+            assert not [r for r in todo(b, {"340282366920938363131533567160894881792": st}, set()) if r[0] == 340282366920938363131533567160894881792], st
         global L
         with tempfile.TemporaryDirectory() as dd:
             L0, L = L, dd
@@ -99,6 +108,8 @@ def main(a):
             assert retries(b, set()) == [(int(T2), 16)]                                   # an hour old: retried
             open(os.path.join(dd, "value7_k.tsv"), "a").write("%s nowit11 - - - %s\n" % (T2, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
             assert retries(b, set()) == []                                                # fresh: not yet
+            open(os.path.join(dd, "value7_k.tsv"), "a").write("%s nowit11q - - - x\n" % T2)
+            assert by_verdict(b, set(), ("nowit11q", "nowit")) == [(int(T2), 16)] and retries(b, set()) == []   # quick miss: slow tier
             L = L0
         print("value7_wit demo ok"); return
     j = int(a[a.index("-j") + 1]) if "-j" in a else 28   # lst runs at once on the box (32 cores), one ssh job: value7_gen races 4 seeds, so j // 4 tables
@@ -106,21 +117,25 @@ def main(a):
     board = json.load(open(a[a.index("--board") + 1] if "--board" in a else os.path.join(L, "board.json")))
     os.makedirs(WD, exist_ok=True)
     have = {f[:-5] for f in os.listdir(WD) if f.endswith(".json") and not f.endswith(".cole.json")}
-    ts = todo(board, verdicts(), have)[:mx]; rt = retries(board, have)[:max(0, mx - len(ts))]
+    ts = todo(board, verdicts(), have)[:mx]
+    q2 = by_verdict(board, have, ("nowit11q", "nowit")); slow = [] if ts else q2[:SLOW_MAX]
+    rt = [] if ts else retries(board, have)[:max(0, SLOW_MAX - len(slow))]
     up = os.path.exists(os.path.join(L, "box.up")) and time.time() - os.path.getmtime(os.path.join(L, "box.up")) < 180
-    log("%d tables without a witness, %d to retry, box %s" % (len(ts), len(rt), "up" if up else "down"))
-    if not (ts or rt) or not up: return
+    log("%d fresh tables, %d slow, %d to retry, tier2 left %d, box %s" % (len(ts), len(slow), len(rt), len(q2) - len(slow), "up" if up else "down"))
+    if not (ts or slow or rt) or not up: return
     subprocess.run([os.path.join(HERE, "rrun.sh"), "--sync"], capture_output=True)
     from collections import Counter
-    for batch_ts, retry in ((ts, False), (rt, True)):
+    for name, batch_ts, par, env, miss in (("quick", ts, j, "LST_TOP_SEEDS=1 LST_TOP_S=8", "nowit11q"),
+                                           ("slow", slow, max(1, j // 4), "LST_TOP_SEEDS=4 LST_TOP_S=30", "nowit11"),
+                                           ("retry", rt, max(1, j // 4), "LST_TOP_SEEDS=4 LST_TOP_S=90", "nowit11b")):
         if not batch_ts: continue
         t0 = time.time()
         with tempfile.TemporaryDirectory(prefix="v7w.") as d:
-            rc = batch(batch_ts, d, max(1, j // 4), "LST_TOP_S=90" if retry else "")
+            rc = batch(batch_ts, d, par, env)
             if rc == 76: log("box unreachable"); return
             if rc != 0: log("batch rc=%d: no verdicts written" % rc); return
-            res = [judge(T, vm, os.path.join(d, "%d.json" % T), retry) for T, vm in batch_ts]
-        log("%s in %.0f s: %s" % ("retries" if retry else "witnesses", time.time() - t0, dict(Counter(res))))
+            res = [judge(T, vm, os.path.join(d, "%d.json" % T), miss) for T, vm in batch_ts]
+        log("%s witnesses in %.0f s: %s" % (name, time.time() - t0, dict(Counter(res))))
 
 if __name__ == "__main__":
     main(sys.argv[1:])
