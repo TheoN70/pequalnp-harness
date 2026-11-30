@@ -88,7 +88,7 @@ def main(a):
     j = int(a[a.index("-j") + 1]) if "-j" in a else 8   # 24 parallel rrun ssh connections tripped the box sshd (MaxStartups 10): box.down, rcompile refused 5 min
     mx = int(a[a.index("--max") + 1]) if "--max" in a else 10 ** 9
     board = json.load(open(a[a.index("--board") + 1] if "--board" in a else os.path.join(L, "board.json")))
-    have = {t for t, v in load().items() if v[0] != "err" and not (v[0] == "nomono" and os.environ.get("VALUE7_COLE", "1") == "1")}   # nomono: once more, by cole
+    have = {t for t, v in load().items() if v[0] not in ("err", "big") and not (v[0] == "nomono" and os.environ.get("VALUE7_COLE", "1") == "1")}   # nomono: once more, by cole
     todo = [T for T in tables(board) if str(T) not in have][:mx]
     box = box_up()
     if not box and os.environ.get("VALUE7_CACHE_COMPILE", "1") == "1":   # nothing can be marked ok without the box: no local witnesses

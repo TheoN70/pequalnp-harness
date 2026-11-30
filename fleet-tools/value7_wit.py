@@ -5,7 +5,7 @@ witness yet (master/leases/value7/<T>.json) and no bad verdict in value7_k.tsv, 
 through rrun.sh (-j jobs, default 8: 24 tripped the box sshd) and its AND/OR witness is kept as master/leases/value7/<T>.json,
 which autosolve's value7 branch passes to value7_gen (--witness): the same file, no lst at lease time. No compile and no
 value7_k.tsv line (value7_cache.py keeps judging); a witness of k > VALUE7_KMAX (11) is not kept (it would skip
-value7_gen's k guard). Box down: nothing (local cores belong to the checks).
+value7_gen's k guard): the table gets a `big` line instead, so board_watch never offers it unless value7_cache compiles it ok. Box down: nothing (local cores belong to the checks).
   python3 -I fleet-tools/value7_wit.py [-j 8] [--max 200] [--board FILE]        python3 -I fleet-tools/value7_wit.py --demo
 """
 import json, os, subprocess, sys, tempfile, time
@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, HERE)
 from value7_gen import monotone, TITLE
 L = os.path.join(HERE, "..", "master", "leases"); WD = os.path.join(L, "value7")
-BAD = ("fail", "nomono", "nocole", "nowit")
+BAD = ("fail", "nomono", "nocole", "nowit", "big")
 
 def log(*a): print(*a, file=sys.stderr, flush=True)
 
@@ -47,7 +47,10 @@ def one(T, d):
     if r.returncode == 76: return "box"
     if r.returncode or not os.path.exists(wit): return "none"
     g = json.load(open(wit))
-    if len(g) > int(os.environ.get("VALUE7_KMAX", "11")): return "k%d" % len(g)
+    if len(g) > int(os.environ.get("VALUE7_KMAX", "11")):   # Orchestrator 2026-11-30: never leased only to be released; value7_cache
+        with open(os.path.join(L, "value7_k.tsv"), "a") as f:   # measures "big" again (a compiled ok overrides it)
+            f.write("%d big %d - - %s\n" % (T, len(g), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
+        return "big%d" % len(g)
     os.replace(wit, os.path.join(WD, "%d.json" % T)); return "k%d" % len(g)
 
 def main(a):

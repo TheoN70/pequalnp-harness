@@ -79,7 +79,7 @@ def value6_ok():   # tables whose file value6_gen.py writes (value6_cache.py, le
     except OSError: return set()
     return {t for t, (v, k) in last.items() if v == "ok" or (v == "sol" and k.isdigit() and int(k) <= 12)}   # sol M = 12: roots in 8 parts, ~11 GB   # ok: value6_gen (k <= 8); sol: sol_gen --value (monotone, k = M <= 12)
 
-def value7_ok():   # value7_cache.py verdicts by table (last line of a table wins): ok / fail / nomono / nocole / nowit / err
+def value7_ok():   # value7_cache.py / value7_wit.py verdicts by table (last line wins): ok / fail / nomono / nocole / nowit / big / err
     last = {}
     try:
         for l in open(os.path.join(LEASES, "value7_k.tsv")):
@@ -168,7 +168,7 @@ def demo():
     assert [(x[0], x[1]) for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={T10: "ok"}) if x[2] == "value7"] == [(1102, "L-meta-10")]   # ok first
     assert [(x[0], x[1]) for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={}) if x[2] == "value7"] == [(102, "L-meta-10")]   # monotone, not judged: offered
     assert [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={T10: "err"}) if x[2] == "value7"] == ["L-meta-10"]
-    for st in ("fail", "nomono", "nocole", "nowit"):
+    for st in ("fail", "nomono", "nocole", "nowit", "big"):
         assert not [x for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={T10: st}) if x[2] == "value7"], st
     b2 = {"gaps": [{"id": "L-meta-11", "title": "The 7-input function with table 3 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 172, "offerable": True}]}
     assert not pick(b2, set(), vok=set(), t2ok=set(), v7ok={})   # table 3 = x0 AND NOT ... not monotone, not judged: not offered
