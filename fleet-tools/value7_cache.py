@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """value7_cache.py: lease-free cache for the seven-input value family (board_watch family value7; owner's order 2026-11-30).
-  python3 -I fleet-tools/value7_cache.py [-j 24] [--max N] [--board FILE]     measure tables of the saved board
+  python3 -I fleet-tools/value7_cache.py [-j 8] [--max N] [--board FILE]     measure tables of the saved board
   python3 -I fleet-tools/value7_cache.py --demo                                 parsing / TSV logic only (no search)
 The table is in the title, so the file can be built and COMPILED before leasing: per table, value7_gen.py --table writes the
 file and its witness (lst AND/OR, k = its size), on the remote box through rrun.sh while it is up (-j jobs at once), else
@@ -78,12 +78,14 @@ def main(a):
             assert gen(3, d, False)[0] == "nomono"
             open(TSV, "w").write("3 nomono - - - x\n9 err - - - x\n"); assert set(load()) == {"3", "9"}
         print("value7_cache demo ok"); return
-    j = int(a[a.index("-j") + 1]) if "-j" in a else 24
+    j = int(a[a.index("-j") + 1]) if "-j" in a else 8   # 24 parallel rrun ssh connections tripped the box sshd (MaxStartups 10): box.down, rcompile refused 5 min
     mx = int(a[a.index("--max") + 1]) if "--max" in a else 10 ** 9
     board = json.load(open(a[a.index("--board") + 1] if "--board" in a else os.path.join(L, "board.json")))
     have = {t for t, v in load().items() if v[0] != "err"}
     todo = [T for T in tables(board) if str(T) not in have][:mx]
     box = box_up()
+    if not box and os.environ.get("VALUE7_CACHE_COMPILE", "1") == "1":   # nothing can be marked ok without the box: no local witnesses
+        log("box down: nothing to compile, no run"); return
     if box: subprocess.run([os.path.join(HERE, "rrun.sh"), "--sync"], capture_output=True)   # the box must run this value7_gen.py
     log("%d tables to measure (%d cached), box %s" % (len(todo), len(have), "up" if box else "down"))
     if not todo: return
