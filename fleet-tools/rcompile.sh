@@ -8,7 +8,7 @@
 # rc 0 = compiles, 137 = over the cap, 124 = past -t. Nothing is submitted from the box: check + submit stay here.
 set -u
 box=${PNP_BOX:-$(cat "$(dirname "$(readlink -f "$0")")/../master/leases/box" 2>/dev/null)}; [ -n "$box" ] || exit 76; mem=12G; par=20; tmo=40m
-# --warm (box_auto, at most every BOX_WARM_MIN = 10 min while the box runs; Orchestrator 2026-11-30): fetch upstream into the box
+# --warm (box_auto, at most every BOX_WARM_MIN = 3 min while the box runs; Orchestrator 2026-11-30): fetch upstream into the box
 # clone, and when origin/main moved check it out and rebuild PEqualNP.Defs, under /root/rcompile.lock. A first fetch after
 # ~40 idle min of merges took 72 s (00:32 UTC) under that lock, with every unit's first compile queued behind it; a warm
 # clone fetches in ~1 s. Logs "warm" lines (box-warm.log), never "rcompile" ones, so box_auto's idle clock is untouched.
