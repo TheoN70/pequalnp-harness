@@ -537,3 +537,4 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - Caveat: the window before had no covered wave.
   - **Decision: AUTO_DESKNEXT stays 0**; auto slots are fed by name.
   - Open: the normal-lane desk/next screen leases ~150 units per 30 min and releases them with lanes closed. Asked Master for its 24 h yield (submits, family alerts) before deciding whether to stop it.
+- 09:05 Correction (Master): the trial figures above mixed in lines from other days (events.log spans several days). Today only: before the trial (07:55-08:25), 0 leases; in the trial, desk/next auto 19 leased → 2 submitted (11%), by name 23 → 9 (39%), 37 refusals. The verdict holds. Normal-lane desk/next over 24 h: 43 leases, 0 submits, 0 alerts beyond family_watch --board. **Decision: normal-lane desk/next stopped**; every lease is now by name (board loop, family_react, --unit). It comes back only when lanes reopen for a wave.
