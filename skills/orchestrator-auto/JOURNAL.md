@@ -553,3 +553,4 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - 27 units waited for a mid slot (~250 s median).
   - Condition added for 6 mid slots: MemAvailable ≥ 6 GB over the hour, measured with a k = 12 check included.
 - 09:50 value7 post-wave review in WAVES.md. Lag 4 h 28 min; 39 PRs (91% once covered), all open in the check queue. Cause: no n+1 route ready and no reaction at night. Fixes F1-F5 are live (family_react, dispatcher + build ahead, no compile gate, 5 check slots, k ≥ 12 / heavy tables gated), each with its measure. French summary sent to the owner.
+- 09:52 A new alert line, 09:50 `wave` (the desk offers 439 units, was 3): a new value7 batch, already covered. The board loop leased at 09:52 and submits came within 2 min; 18 units held. No runbook needed. This is the first wave seen with the fixes in place.
