@@ -3,7 +3,9 @@
 #   box_auto.sh            one decision now        box_auto.sh --demo   self-check with a fake scw on PATH
 # Start: box stopped and board.cand (covered offerable units) > 12, or >= 5 for over 5 min, or >= 12 offerable monotone 7-input value
 # tables with no value7_k.tsv verdict (the witness pre-pass runs on the box); at most 2 starts per hour; never while
-# master/leases/board/deskhold.until holds a future epoch (desk paused, written by the board loop).
+# master/leases/board/deskhold.until holds a future epoch (desk paused, written by the board loop). Also (Orchestrator 2026-11-30)
+# when master/leases/box.need has a line < 15 min old: a held unit's route needs the box (box_wait.sh, e.g. dek_fit at M = 14);
+# that start ignores the desk hold and the throttle (the unit is already ours), not the 2-an-hour cap; no stop while it holds.
 # Stop: box running, no unit in busy-auto8..20 (box-only slots), no rrun / rcompile job for BOX_IDLE_MIN (30) min and none running,
 # started > BOX_IDLE_MIN min ago; jobs
 # tagged RRUN_BG=1 (logged rrun-bg / rcompile-bg: value7_wit, value7_cache) count for neither, while < 12 value7 tables wait
@@ -107,6 +109,13 @@ if [ "${1:-}" = --demo ]; then
   : > "$d/busy-auto12"; echo L-meta-8 > "$d/busy-auto3"; run; [ "$(cat "$d/state")" = stopped ] || ok=0   # only auto1-7 held: stop
   grep -q "UNJUDGED 20 box=down" "$d/box-auto-unjudged.log" && grep -q "UNJUDGED 20 box=up" "$d/box-auto-unjudged.log" || ok=0   # per-minute UNJUDGED lines
   grep -q UNJUDGED "$d/box-auto.log" && ok=0                                                          # never in box-auto.log
+  # box.need (Orchestrator 2026-11-30): a fresh line starts the box even under a desk hold; a stale one does not; no stop while fresh
+  : > "$d/busy-auto3"; echo stopped > "$d/state"; : > "$d/box-auto.log"; : > "$d/board/board.cand"; : > "$d/events.log"
+  echo "L-meta-5 $(( $(date +%s) - 1200 )) dek_fit" > "$d/box.need"; run; [ "$(cat "$d/state")" = stopped ] || ok=0   # 20 min old: no start
+  echo $(( $(date +%s) + 600 )) > "$d/board/deskhold.until"; echo "L-meta-6 $(date +%s) dek_fit" >> "$d/box.need"; run
+  [ "$(cat "$d/state")" = running ] && tail -1 "$d/box-auto.log" | grep -q "L-meta-6 need the box" || ok=0                # fresh: start, hold ignored
+  rm -f "$d/board/deskhold.until"; sed -i 's/^[^ ]*/2000-01-01T00:00:00Z/' "$d/box-auto.log"; run; [ "$(cat "$d/state")" = running ] || ok=0   # need fresh: no stop
+  rm -f "$d/box.need"; run; [ "$(cat "$d/state")" = stopped ] || ok=0                                                  # need gone, idle: stop
   rm -rf "$d"; [ $ok = 1 ] && { echo "box_auto demo ok"; exit 0; }; echo "box_auto demo FAILED"; exit 1
 fi
 [ -s "$L/box.scw" ] || exit 0
@@ -123,6 +132,7 @@ idle=${BOX_IDLE_MIN:-30}; thr=0; throttled && { thr=1; idle=$(( idle < 15 ? idle
 now=$(date +%s); ago() { echo $(( now - $(date -d "$1" +%s 2>/dev/null || echo 0) )); }
 note() { echo "$(date -u +%FT%TZ) $1 $2" >> "$L/box-auto.log"; echo "- $(date -u +%H:%M) UTC: BOX $1 (auto): $2" >> "$L/box-journal.txt"; }
 n=$(grep -c . "${BOX_BOARD:-$L/board/board.cand}" 2>/dev/null); n=${n:-0}
+need=$(awk -v t=$((now - 900)) '$2 >= t {print $1}' "$L/box.need" 2>/dev/null | sort -u | tr "\n" " "); need=${need% }   # box_wait.sh lines < 15 min old
 v7=$(v7unjudged); v7=${v7:-0}
 # Orchestrator 2026-11-30: one line a minute while value7 tables wait for a verdict, to time alert -> start; its own file, since
 # box-auto.log's last line is read by the SEEN / THROTTLED checks
@@ -136,15 +146,16 @@ if [ "$st" = stopped ] || [ "$st" = stopped_in_place ]; then
   if [ "$q" = 1 ]; then [ -e "$L/box-auto.qsince" ] || date +%s > "$L/box-auto.qsince"; else rm -f "$L/box-auto.qsince"; fi
   [ -e "$L/box-auto.qsince" ] && [ $(( now - $(cat "$L/box-auto.qsince") )) -ge 180 ] && { n="queue"; long=1; }
   [ "${long:-0}" = 1 ] || long=0; [ -e "$L/box-auto.since" ] && [ $(( now - $(cat "$L/box-auto.since") )) -ge 300 ] && long=1
-  [ "$n" = queue ] || [ "$n" -gt 12 ] || [ $long = 1 ] || [ "$v7" -ge 12 ] || exit 0
+  [ -n "$need" ] || [ "$n" = queue ] || [ "$n" -gt 12 ] || [ $long = 1 ] || [ "$v7" -ge 12 ] || exit 0
   [ "$n" != queue ] && [ "$n" -le 12 ] && [ $long = 0 ] && n="v7:$v7"
+  [ -n "$need" ] && n="need"
   starts=0; while read -r ts what _; do [ "$what" = START ] && [ "$(ago "$ts")" -lt 3600 ] && starts=$((starts + 1)); done < <(cat "$L/box-auto.log" 2>/dev/null)
   [ $starts -ge 2 ] && exit 0   # no flapping: at most 2 starts an hour
   # desk paused ("Handing out new steps is paused", Master / Orchestrator 2026-11-30): the board loop writes the epoch it ends at
   # to board/deskhold.until; no START of any kind before it (stops and held units unaffected); logged once per hold
-  dh=$(cat "$L/board/deskhold.until" 2>/dev/null); [ -n "$dh" ] && [ "$dh" -gt "$now" ] 2>/dev/null && { tail -1 "$L/box-auto.log" 2>/dev/null | grep -q " DESKHOLD " || echo "$(date -u +%FT%TZ) DESKHOLD no start ($n): desk not handing out steps until $(date -u -d "@$dh" +%T)" >> "$L/box-auto.log"; exit 0; }
-  [ $thr = 1 ] && { tail -1 "$L/box-auto.log" 2>/dev/null | grep -q " THROTTLED " || echo "$(date -u +%FT%TZ) THROTTLED no start ($n): the desk refuses leases while our PRs wait for the check" >> "$L/box-auto.log"; exit 0; }
-  scw instance server start "$id" zone="$zone" -w >/dev/null 2>&1 && { rm -f "$L/box-auto.since" "$L/box.down"; note START "$(case $n in queue) echo "local heavy queue for 3 min";; v7:*) echo "${n#v7:} offerable value7 tables with no verdict (witness pre-pass)";; *) echo "$n covered offerable units on the board";; esac)"; rm -f "$L/box-auto.qsince"; }
+  dh=$(cat "$L/board/deskhold.until" 2>/dev/null); [ -z "$need" ] && [ -n "$dh" ] && [ "$dh" -gt "$now" ] 2>/dev/null && { tail -1 "$L/box-auto.log" 2>/dev/null | grep -q " DESKHOLD " || echo "$(date -u +%FT%TZ) DESKHOLD no start ($n): desk not handing out steps until $(date -u -d "@$dh" +%T)" >> "$L/box-auto.log"; exit 0; }
+  [ -z "$need" ] && [ $thr = 1 ] && { tail -1 "$L/box-auto.log" 2>/dev/null | grep -q " THROTTLED " || echo "$(date -u +%FT%TZ) THROTTLED no start ($n): the desk refuses leases while our PRs wait for the check" >> "$L/box-auto.log"; exit 0; }
+  scw instance server start "$id" zone="$zone" -w >/dev/null 2>&1 && { rm -f "$L/box-auto.since" "$L/box.down"; note START "$(case $n in need) echo "held unit(s) $need need the box (box.need)";; queue) echo "local heavy queue for 3 min";; v7:*) echo "${n#v7:} offerable value7 tables with no verdict (witness pre-pass)";; *) echo "$n covered offerable units on the board";; esac)"; rm -f "$L/box-auto.qsince"; }
 elif [ "$st" = running ]; then
   # hourly sweep of box scratch older than 24 h (Orchestrator 2026-11-29); rrun.sh --sweep never touches the clone, tools or venvs
   [ -z "${BOX_DEMO:-}" ] && [ -z "$(find "$L/box-sweep.stamp" -mmin -60 2>/dev/null)" ] && { touch "$L/box-sweep.stamp"; { date -u +%FT%TZ; "$T/rrun.sh" --sweep; } >> "$L/box-sweep.log" 2>&1; }
@@ -153,6 +164,7 @@ elif [ "$st" = running ]; then
   [ -z "${BOX_DEMO:-}" ] && fg_jobs && exit 0
   held && exit 0; research && exit 0   # owner 2026-11-29: never stop while a lane holds a unit or a Research session works
   box_slots && exit 0
+  [ -n "$need" ] && exit 0   # a route still waits for the box (box.need < 15 min old)
   [ "$v7" -ge 12 ] && exit 0   # the witness pre-pass still has fresh tables: no stop (else stop / start flapping)
   last=$(grep -E " (rrun|rcompile) " "$L/remote-hours.log" 2>/dev/null | grep -v " true$" | tail -1 | cut -d' ' -f1)
   grep -E " (START|SEEN|STOP) " "$L/box-auto.log" 2>/dev/null | tail -1 | grep -q " STOP " && { echo "$(date -u +%FT%TZ) SEEN running after our STOP (started by hand): stop not before $idle min idle" >> "$L/box-auto.log"; exit 0; }   # Master 2026-11-29
