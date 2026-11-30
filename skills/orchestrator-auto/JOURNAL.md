@@ -507,3 +507,6 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   7. Two-lit shared-wires refute: 25 units.
   Only value7 pays today. Item 2 goes to the first free Harness after value7 / the dispatcher, since it pays when its primaries get settled.
 - 07:50 Harness4, a correction: 101695 / 101717 / 101719 are in-kernel searches, not packed LRAT; only 101679 is an LRAT chain. Our value6 nofit tables 70857 / 70813 were merged by others with Cole's `bound_from_search` engine: 27 KB, data-only (128 point pairs, a witness, `search 7 rows = false` by decide +kernel), NOT free, used in 1,981 merged files. New plan: Harness4 builds a generator for that engine for n = 6 and 7, value7 sample 103128 first. Harness2 keeps the chain route. The first to pass `--dry` on value7 is committed with board_watch; the other is the fallback. ETA 13:00 at the latest.
+- 08:05 Harness2: route (a), the chain, covers only k = 8 on value7. 104509 gives 39 KB and compiles in 15.6 s / 3.2 GB. Of 12 random tables: 4 at k = 9, 4 at 10, 4 at 11 (lst bound), and 0 have a chain that fits (k = 10 leaf at 2.8 MB).
+  - Orders: ship k ≤ 8 now, gated by a value7 cache of `ok` tables (~30 min).
+  - Then Harness2 takes the live-set engine (101717, from Zigler #94173 / willakone #94225, Sol-like); Harness4 takes Cole's bound_from_search. New ETA from Harness2 at 08:45.
