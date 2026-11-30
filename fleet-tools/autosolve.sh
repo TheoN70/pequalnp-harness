@@ -79,11 +79,18 @@ elif grep -qE '"title": "Side-(five|six) table [0-9]+: no AND/OR circuit' "$leas
   [ $rc = 0 ] && { echo "a circuit of <= k gates exists: the unit is false; its 'an' twin $(echo "$id" | awk -F- '{print $1"-"$2"-"$3-1}') holds" >&2; exit 4; }
   [ $rc = 8 ] || [ $rc = 2 ] || { echo "no circuit in the time (rc=$rc): no claim" >&2; exit 2; }
   python3 -I "$T/side_refute.py" "$lease" -o "$wt/$file" || { echo "no circuit by lsr, and no proof generator (6x6, or k > |R| + 1)" >&2; exit 2; }
-elif grep -q '"title": "Table 2: for the monotone six-input' "$lease"; then   # Sol engine, M = 11 or 12 (sol_fit.py)
-  mkdir -p "$wt/.pnp"; timeout "${SOL_S:-900}" python3 -I "$T/sol_fit.py" "$lease" "$wt/$file" | tee "$wt/.pnp/$id.solfit.log"; rc=${PIPESTATUS[0]}
+elif grep -q '"title": "Table 2: for the monotone six-input' "$lease"; then   # Sol engine, M = 5-13 (sol_fit.py); M = 14: dek_fit.py
+  mkdir -p "$wt/.pnp"; timeout "${SOL_S:-900}" python3 -I "$T/sol_fit.py" "$lease" "$wt/$file" 2>&1 | tee "$wt/.pnp/$id.solfit.log"; rc=${PIPESTATUS[0]}
+  # M >= 14 (sol_gen's live: none <= 13): Dekelsb's engine through dek_gen regen + one box compile (dek_fit.py, Harness4
+  # 2026-11-30: 48533 / 47447 local 12G 10.2 / 11.7 GB); its local check waits politely (heavy_polite_acquire); T2_M14=0 to stop
+  t2polite=
+  if [ $rc = 3 ] && [ "${T2_M14:-1}" = 1 ] && grep -q "M >= 14" "$wt/.pnp/$id.solfit.log"; then
+    timeout "${DEK_FIT_S:-3000}" python3 -I "$T/dek_fit.py" "$lease" "$wt/$file" 2>&1 | tee -a "$wt/.pnp/$id.solfit.log"; rc=${PIPESTATUS[0]}
+    [ $rc = 3 ] && rc=2; t2polite=1
+  fi
   t2m=$(grep -oP "^wrote .* M=\K\d+" "$wt/.pnp/$id.solfit.log" | tail -1)   # M >= 12: big local check (below)
   [ $rc = 124 ] && exit 2; [ $rc = 3 ] && exit 3; [ $rc = 0 ] || exit 2
-  [ -n "$dry" ] && { git -C "$wt" checkout -q -f --detach upstream/main; git -C "$wt" clean -fdq lean/PEqualNP/Outside
+  [ -n "$dry" ] && [ -z "$t2polite" ] && { git -C "$wt" checkout -q -f --detach upstream/main; git -C "$wt" clean -fdq lean/PEqualNP/Outside
     echo "$id: compiles (sol_fit, dry run, not submitted)"; exit 0; }   # sol_fit already compiled this exact file
 elif [ "${ONENOT_SOL:-1}" = 1 ] && grep -qE '"title": "(At fan-in two, one NOT gate saves nothing on edges|It is false that: Can one NOT gate shorten edge detection)' "$lease"; then   # ON by default (ONENOT_SOL=0 to stop); M = 15: baseFloor pre-check first, exit 3 when it does not fit 8G (33565)
   # one run at a time (onenot.lock; 7 parallel runs x liveg 2.2 GB left 4.6 GB free at 12:35 on 2026-11-28), inside capmem so its
@@ -171,7 +178,7 @@ if [ -n "$bp" ]; then g=$(( bp / 1048576 + 3 )); [ $g -lt 8 ] && g=8; [ $g -gt 1
 sz=$(stat -c %s "$wt/$file" 2>/dev/null || echo 0)
 case $file in *V_*__k1[2-9].lean) sz=400000; chk_m=12G;; esac   # value Sol M = 12 (~274 KB) peaks at ~11 GB: 12G, alone
 [ "${t2m:-0}" -ge 12 ] 2>/dev/null && { sz=400000; chk_m=12G; }
-. "$T/heavy_lock.sh"; hk=; [ "$sz" -gt 102400 ] && hk=mid; [ "$sz" -gt 307200 ] && hk=big
+. "$T/heavy_lock.sh"; hk=; [ "$sz" -gt 102400 ] && hk=mid; [ "$sz" -gt 307200 ] && hk=big; [ -n "${t2polite:-}" ] && hk=polite   # Table 2 M = 14: after the mid queue
 [ -n "$hk" ] && "heavy_${hk}_acquire"
 if [ -n "$dry" ]; then
   (cd "$wt/lean" && pin "$T/capmem" -m "$chk_m" lake build "$mod"); rc=$?; heavy_release

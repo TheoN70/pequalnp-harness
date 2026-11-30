@@ -8,7 +8,7 @@ busy-* file. --soon also lists not-offerable ones whose frees_at is within 10 mi
 Master (owner OK 2026-11-28: desk/board at most once a minute): every 60 s curl | board_watch, then
 `grab.sh --unit <id> auto<k>` onto free auto slots, at most 10 a minute.
 Titles are the desk's (statements are not on the board); autosolve still checks the statement and exits 3 when its
-shape is not covered. Table 2 (title carries the table): offered only when its AND/OR size M is in 5..13 (sol_gen: 5-10 on 43480's
+shape is not covered. Table 2 (title carries the table): offered only when its AND/OR size M is in 5..14 (14: dek_fit.py on Dekelsb's engine, M from table2_m14.py's lst lines; sol_gen: 5-10 on 43480's
 engine with regenerated roots, 11-12 David Li's templates, 13 sol13_gen), M measured once per table by `live` mode 0 (hi 13, 4 s
 cap: no answer = big) into master/leases/table2_m.tsv (`<table> <M|big> <utc>`), at most TABLE2_MEASURE_S (30) s of new tables per run.
 """
@@ -25,7 +25,7 @@ FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from
     ("rep-table", r"^Table \d+a, \d+ by \d+, mask \d+: represented by an AND/OR circuit"),
     ("onenot-pos", r"^At fan-in two, one NOT gate saves nothing on edges"),
     ("edge-upper", r"^An AND/OR(/NOT)? circuit of fan-in at most two with at most \d+ gates computes the edge function"),
-    ("table2", r"^Table 2: for the monotone six-input f"),   # sol_gen / sol13_gen: M = 5-13 (table2_m.tsv), else never offered
+    ("table2", r"^Table 2: for the monotone six-input f"),   # sol_gen / sol13_gen: M = 5-13, dek_fit M = 14 (table2_m.tsv), else never offered
     ("three-out", r"^(On five input bits, three|Three) ordered outputs"),
     ("side-prog", r"^Side-five table \d+: no program of at most 6 union and intersection gates"),   # side_prog_gen: k = 6 only
     ("side-table", r"^Side-(five|six) table \d+: an AND/OR circuit of at most \d+ gates"),   # 2026-11-29 wave: prove side
@@ -68,9 +68,10 @@ def t2_table(title):
     m = re.search(r"table (\d+) \* 2\^32 \+ (\d+)", title or "")
     return str(int(m.group(1)) * 2 ** 32 + int(m.group(2))) if m else None
 
-def table2_ok(board, lo=None, hi=13):
+def table2_ok(board, lo=None, hi=None):
     """tables of offerable Table 2 titles whose AND/OR size M is in lo..hi; new tables measured by live (cached)"""
     lo = lo or int(os.environ.get("TABLE2_SOL_MIN", "5")); last = {}
+    hi = hi or int(os.environ.get("TABLE2_SOL_MAX", "14"))   # 14: dek_fit.py, only for tables table2_m14.py marked "14" (">= 15" kept out)
     try:
         for l in open(T2_TSV):
             t = l.split()

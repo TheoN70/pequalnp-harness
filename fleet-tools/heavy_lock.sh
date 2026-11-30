@@ -7,6 +7,10 @@
 #                       has HEAVY_MID_G of room under CAPMEM_FLEET_MAX (20G); then heavy.lock SHARED.
 #   heavy_big_acquire   a > 300 KB check (value M = 12, one-NOT M = 15: 7-11 GB): heavy.gate then heavy.lock EXCLUSIVE,
 #                       so it runs alone; while it waits on the gate no new mid check starts (no starvation in a wave).
+#   heavy_polite_acquire  a big check that must not hold up a wave (Table 2 M = 14, ~10-12 min alone; Orchestrator 2026-11-30):
+#                       waits until no heavy.c* slot is held and master/leases/board/board.cand has < 5 lines (re-tested every
+#                       HEAVY_POLL_S), at most POLITE_MAX_S (1800) s, then heavy_big_acquire (a mid check that slips in between
+#                       only makes it wait on heavy.lock exclusive). Scratch fd 15.
 #   heavy_release       drops whatever this shell holds.
 # Every other heavy.lock user (sol_fit / onenot local compiles, gen_common, n2_triage) keeps `flock heavy.lock` =
 # exclusive, so it also excludes the mid checks (before this, c1/c2 holders never took heavy.lock: an 11 GB M = 12 check
@@ -47,6 +51,24 @@ heavy_big_acquire() {
   HEAVY_SLOT=big; echo "heavy: big check, heavy.lock exclusive" >&2
 }
 
+heavy_quiet() {   # 0 when no mid check slot is held and the board offers < 5 covered units
+  local c f=${HEAVY_CAND:-$HEAVY_DIR/leases/board/board.cand}
+  [ -f "$f" ] && [ "$(wc -l < "$f")" -ge 5 ] && return 1
+  for c in $(seq 1 "${HEAVY_MID_MAX:-3}"); do
+    exec 15>"$HEAVY_DIR/heavy.c$c.lock"; flock -n 15 || { exec 15>&-; return 1; }; flock -u 15; exec 15>&-
+  done
+}
+
+heavy_polite_acquire() {
+  local t0=$SECONDS w=0
+  until heavy_quiet; do
+    [ "$w" = 0 ] && echo "heavy: polite big check, waiting for the mid queue / board.cand < 5" >&2; w=1
+    [ $(( SECONDS - t0 )) -ge "${POLITE_MAX_S:-1800}" ] && { echo "heavy: polite wait over ${POLITE_MAX_S:-1800}s, taking the gate" >&2; break; }
+    sleep "${HEAVY_POLL_S:-5}"
+  done
+  heavy_big_acquire
+}
+
 heavy_release() {
   local fd; for fd in 12 13 14; do { flock -u $fd; eval "exec $fd>&-"; } 2>/dev/null; done; HEAVY_SLOT=
 }
@@ -54,7 +76,7 @@ heavy_release() {
 if [ "${BASH_SOURCE[0]}" = "$0" ] && [ "$1" = "--demo" ]; then
   D=$(mktemp -d); export HEAVY_DIR=$D HEAVY_POLL_S=0.2 HEAVY_FAKE_SLICE_KB=0; L=$D/log; fail=0
   job() { (  # $1 name, $2 mid|big, $3 seconds held
-    [ "$2" = big ] && heavy_big_acquire 2>/dev/null || heavy_mid_acquire 2>/dev/null
+    case $2 in big) heavy_big_acquire 2>/dev/null;; polite) heavy_polite_acquire 2>/dev/null;; *) heavy_mid_acquire 2>/dev/null;; esac
     echo "$(date +%s.%N) start $1" >> "$L"; sleep "$3"; echo "$(date +%s.%N) end $1" >> "$L"; heavy_release ) & }
   peak() { sort -n "$L" | awk '{n += ($2 == "start") ? 1 : -1; if (n > m) m = n} END {print m + 0}'; }
   # 1) plenty of memory: 4 mid checks, at most 3 at once
@@ -83,5 +105,13 @@ if [ "${BASH_SOURCE[0]}" = "$0" ] && [ "$1" = "--demo" ]; then
   job m1 mid 0.3; wait
   ms=$(awk '$3=="m1" && $2=="start"{print $1}' "$L"); ge=$(awk '$3=="G" && $2=="end"{print $1}' "$L")
   awk -v m="$ms" -v g="$ge" 'BEGIN{exit !(m >= g)}' && echo "ok   generator's exclusive heavy.lock excludes mid checks" || { echo "FAIL mid ran inside an exclusive heavy.lock"; fail=1; }
+  # 6) a polite big check (Table 2 M = 14) waits for the running mid check, then runs alone
+  : > "$L"; job m1 mid 1; sleep 0.3; job P polite 0.5; wait
+  ps=$(awk '$3=="P" && $2=="start"{print $1}' "$L"); me=$(awk '$3=="m1" && $2=="end"{print $1}' "$L")
+  awk -v p="$ps" -v m="$me" 'BEGIN{exit !(p >= m)}' && echo "ok   polite check waited for the mid check" || { echo "FAIL polite ran beside a mid check"; fail=1; }
+  # 7) board.cand >= 5 holds it back, POLITE_MAX_S ends the wait
+  export HEAVY_CAND=$D/cand; seq 5 > "$HEAVY_CAND"; : > "$L"; t0=$(date +%s.%N)
+  POLITE_MAX_S=2 job P polite 0.2; wait; ps=$(awk '$3=="P" && $2=="start"{print $1}' "$L")
+  awk -v p="$ps" -v t="$t0" 'BEGIN{exit !(p - t >= 1)}' && echo "ok   polite check held back by board.cand >= 5, then POLITE_MAX_S" || { echo "FAIL polite ignored board.cand"; fail=1; }
   rm -rf "$D"; [ $fail = 0 ] && echo "heavy_lock demo: all ok"; exit $fail
 fi
