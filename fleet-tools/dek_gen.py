@@ -7,9 +7,14 @@ Sections done so far (each replaces the matching block of a Dekelsb file, so it 
          by t - 1, then t - 1 rounds, each over |Z| = 3, 2, 1: every entry (Z, b) whose grade t - 1 value is >= b + 1 and whose
          gradeUpTest (BinarySearch.chk [] (pr cur Z) Z (b + t) t FF 1 = false, in dek_engine) passes is raised by one.
          48533: 8 of 9 groups equal Dekelsb's, the last raises 5 more (all 5 checked by the kernel on the box, 9.6 GB).
+  faces: every restriction candidate (sol13_gen.zs: 12-bit Z, |Z| <= 3, not constant, not one input) with bound
+         live(restr) - |Z| - 1 >= DEK_FACE_MIN (4): exactly Dekelsb's kept faces in 48533 (56 of 212) and 48111; parts of 8 per level (face1 = |Z| = 3, face2 = 2, face3 = 1), okE-checked;
+         kz rebuilt over them (slot (Z % 64 + a (Z / 64)) % mod, smallest collision-free mod, then a; value = OR of the cut masks
+         of Z's bits; groups of 15) and the grade 1-3 face tests sg<t>face* regenerated. Run grades, covers, floor after it.
   covers: the grade 2 / 3 root checks gm<t> as key blocks (key_blocks): the fewest of 1, 2, 4, 8 blocks with every block's
          chk <= COVER_S (2.5) s in dek_engine (48533: grade 2 whole 6.5 s -> 4 blocks <= 2.0 s; grade 3 whole 0.0 s -> 1).
 usage: python3 -I dek_gen.py floor <in.lean> <out.lean> [t:blocks,...]
+       python3 -I dek_gen.py faces <in.lean> <out.lean>
        python3 -I dek_gen.py covers <in.lean> <out.lean>   (after grades: reads the file's own raise lists through raise_lists)
        python3 -I dek_gen.py grades <in.lean> <out.lean>   (in.lean: a Dekelsb file, its faces / cut3 in place)   (48533: 0:4,1:4 -> whole file 10:28 / 9.98 GB on the box,
        the same as with Dekelsb's floor; the file's elaboration alone, every decide sorry, is 9.6 GB)
@@ -152,6 +157,75 @@ def replace_covers(src, blocks):
         src = src[:a] + cover_block(t, bl) + "\n" + src[b:]
     return src
 
+def nest(op, names):   # Dekelsb's right-nested joins: op a (op b (c))
+    return names[0] if len(names) == 1 else "%s %s (%s)" % (op, names[0], nest(op, names[1:]))
+
+FACE_MIN = int(os.environ.get("DEK_FACE_MIN", "4"))   # Dekelsb's kept faces = exactly the bounds >= 4 (48533, 48111): all 212 faces
+                                                      # cost 66 s for grade 1 and 547 KB (> 512 KiB)
+def face_lists(T):
+    import sol13_gen as s13
+    rows = {}; proj = {sum(1 << a for a in range(64) if a >> i & 1) for i in range(6)}
+    for z in s13.zs(T):
+        if s13.restr(T, z) in proj: continue   # a single input: no bound (live does not stop on it)
+        o = __import__("subprocess").run([os.path.join(os.path.dirname(os.path.realpath(__file__)), "live"), "%016x" % s13.restr(T, z), "0x3f", "0", "0", "0", "13", "26"],
+                                         capture_output=True, text=True, timeout=600).stdout
+        mm = re.search(r"N=(\d+) FOUND", o)
+        if mm and int(mm.group(1)) - PC(z) - 1 >= FACE_MIN: rows[z] = int(mm.group(1)) - PC(z) - 1
+    return {lev: sorted((z, b) for z, b in rows.items() if PC(z) == 4 - lev) for lev in (1, 2, 3)}
+
+def faces_block(F, part=8):
+    o = []; prev = "bounds0"
+    for lev in (1, 2, 3):
+        ps = [F[lev][i:i + part] for i in range(0, len(F[lev]), part)]; ns = ["face%dpart%d" % (lev, j) for j in range(len(ps))]
+        for n, pl in zip(ns, ps):
+            o.append("def %s : List (ℕ × ℕ) := [%s]" % (n, ", ".join("(%d,%d)" % e for e in pl)))
+            o.append(OPT + "lemma %sTest : %s.all (fun e => okE [] (pr cut%d e.1) e) = true := by decide +kernel" % (n, n, lev - 1))
+            o.append("lemma %sBound : ∀ e ∈ %s, Imp [] e.1 e.2 := okAll %sTest %s" % (n, n, n, prev))
+        cat = lambda xs: xs[0] if len(xs) == 1 else "%s ++ (%s)" % (xs[0], cat(xs[1:]))
+        o.append("def cut%d := (%s) ++ cut%d" % (lev, cat(ns), lev - 1))
+        o.append("lemma bounds%d : ∀ e ∈ cut%d, Imp [] e.1 e.2 := apI (%s) %s" % (lev, lev, nest("apI", [n + "Bound" for n in ns]), prev))
+        prev = "bounds%d" % lev
+    return "\n".join(o), {lev: ["face%dpart%d" % (lev, j) for j in range(-(-len(F[lev]) // part))] for lev in (1, 2, 3)}
+
+def sg_block(t, names):
+    o = ["lemma sg%dcut0 : ∀ e ∈ cut0, HasGrade %d (gradedRow %d e) := by simp [cut0]" % (t, t, t)]
+    for lev in (1, 2, 3):
+        for n in names[lev]:
+            o.append(OPT + "lemma sg%d%sTest : %s.all (gradeTest %d cut%d) = true := by decide +kernel" % (t, n, n, t, lev - 1))
+            o.append("lemma sg%d%s : ∀ e ∈ %s, HasGrade %d (gradedRow %d e) := addGrades %sBound sg%dcut%d sg%d%sTest" % (t, n, n, t, t, n, t, lev - 1, t, n))
+        o.append("lemma sg%dcut%d : ∀ e ∈ cut%d, HasGrade %d (gradedRow %d e) := joinGrades (%s) sg%dcut%d"
+                 % (t, lev, lev, t, t, nest("joinGrades", ["sg%d%s" % (t, n) for n in names[lev]]), t, lev - 1))
+    return "\n".join(o)
+
+def kz_block(T, Zs):
+    import sol13_gen as s13, sol_gen as sg
+    cm = s13.cut_masks(sg.instance(T)); val = {z: 0 for z in [0] + list(Zs)}
+    for z in val: val[z] = 0 if z == 0 else __import__("functools").reduce(lambda a, i: a | cm[i], [i for i in range(12) if z >> i & 1], 0)
+    for md in range(len(val), 4096):
+        for a in range(md):
+            sl = {}
+            if all(sl.setdefault((z % 64 + a * (z // 64)) % md, z) == z for z in val):
+                flat = [val[sl[h]] if h in sl else 0 for h in range(md)]
+                gs = [flat[i:i + 15] for i in range(0, md, 15)]
+                o = ["def kmGroup%d : Array Nat := #[%s]" % (k, ", ".join("0x%x" % v for v in g)) for k, g in enumerate(gs)]
+                o.append("def kmAll : Array (Array Nat) := #[%s]" % ", ".join("kmGroup%d" % k for k in range(len(gs))))
+                o.append("def kz (Z : Nat) : Nat := let h := (Z %% 64 + %d*(Z / 64)) %% %d; (kmAll[h/15]?.getD #[])[h%%15]?.getD 0" % (a, md))
+                return "\n".join(o), (a, md)
+
+def replace_faces(src, F):
+    T = int(re.search(r"Nat\.testBit \((\d+) \* 2 \^ 32 \+ (\d+)\)", src).group(1)) * 2 ** 32 + int(re.search(r"Nat\.testBit \((\d+) \* 2 \^ 32 \+ (\d+)\)", src).group(2))
+    kb, am = kz_block(T, [z for lev in F for z, _ in F[lev]])
+    a = src.index("def kmGroup0 "); b = src.index("\n", src.index("def kz (Z : Nat)")) + 1
+    src = src[:a] + kb + "\n" + src[b:]
+    fb, names = faces_block(F)
+    a = src.index("def face1part0 "); b = src.index("\n", src.index("lemma bounds3 :")) + 1
+    a = src.rfind("\n", 0, a) + 1
+    src = src[:a] + fb + "\n" + src[b:]
+    for t in (1, 2, 3):
+        a = src.index("lemma sg%dcut0 " % t); b = src.index("def baseTab%d " % t)
+        src = src[:a] + sg_block(t, names) + "\n" + src[b:]
+    return src, am
+
 def replace_grades(src, ups, tmax=3):
     for t in range(2, tmax + 1):
         a = src.index("def up%ds1d3p0 " % t); a = src.rfind("\n", 0, a) + 1
@@ -166,10 +240,16 @@ if __name__ == "__main__":
         sp = {int(x.split(":")[0]): int(x.split(":")[1]) for x in sys.argv[4].split(",")} if len(sys.argv) > 4 else None   # e.g. 1:4
         src = replace_floor(open(inp, encoding="utf-8").read(), sp)
         open(outp, "w", encoding="utf-8").write(src); print("%s: %d bytes" % (outp, len(src.encode())))
+    elif cmd == "faces":
+        src = open(inp, encoding="utf-8").read()
+        T = int(re.search(r"Nat\.testBit \((\d+) \* 2 \^ 32 \+ (\d+)\)", src).group(1)) * 2 ** 32 + int(re.search(r"Nat\.testBit \((\d+) \* 2 \^ 32 \+ (\d+)\)", src).group(2))
+        F = face_lists(T); src, am = replace_faces(src, F)
+        open(outp, "w", encoding="utf-8").write(src)
+        print("%s: %d bytes; faces %s, kz (a, mod) = %s" % (outp, len(src.encode()), {l: len(v) for l, v in F.items()}, am))
     elif cmd == "covers":
         import dek_engine as de
         D = de.load(inp); ups = raise_lists(D); lg = lambda m: print(m, file=sys.stderr, flush=True)
-        blocks = {t: pick_blocks(D, grade_table(D, ups, t), t, log=lg) for t in (2, 3)}
+        blocks = {t: pick_blocks(D, [e for e in D["cut3"] if e[0] != 0] if t == 1 else grade_table(D, ups, t), t, log=lg) for t in (1, 2, 3)}
         src = replace_covers(D["src"], blocks)
         open(outp, "w", encoding="utf-8").write(src)
         print("%s: %d bytes; blocks %s" % (outp, len(src.encode()), {t: len(b) for t, b in blocks.items()}))
