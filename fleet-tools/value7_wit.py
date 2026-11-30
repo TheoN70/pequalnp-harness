@@ -40,7 +40,10 @@ def todo(board, v, have):
 
 def judge(T, vm, wit):
     """verdict for one witness file: kept as master/leases/value7/<T>.json, or a gtmax / big line"""
-    if not os.path.exists(wit): return "none"
+    if not os.path.exists(wit):   # lst found no AND/OR circuit <= 16 on the box: a verdict, so neither this pre-pass
+        with open(os.path.join(L, "value7_k.tsv"), "a") as f:   # nor board_watch comes back to it (67-92 of 200 per pass at 11:xx)
+            f.write("%d nowit - - - %s\n" % (T, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
+        return "none"
     try: g = json.load(open(wit))
     except ValueError: return "none"
     if len(g) > vm:   # AND/OR size above the desk's value_max: NOT saves gates, k = AND/OR size is false (107388: 11 > 10)
@@ -88,6 +91,7 @@ def main(a):
     with tempfile.TemporaryDirectory(prefix="v7w.") as d:
         rc = batch(ts, d, j)
         if rc == 76: log("box unreachable"); return
+        if rc != 0: log("batch rc=%d: no verdicts written" % rc); return
         res = [judge(T, vm, os.path.join(d, "%d.json" % T)) for T, vm in ts]
     from collections import Counter
     log("witnesses in %.0f s: %s" % (time.time() - t0, dict(Counter(res))))

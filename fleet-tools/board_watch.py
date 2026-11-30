@@ -91,13 +91,22 @@ def value7_ok():   # value7_cache.py / value7_wit.py verdicts by table (last lin
 def mono7(T):   # monotone 7-input table (value7_gen's route)
     return all(not T >> r & 1 or T >> (r | 1 << i) & 1 for r in range(128) for i in range(7))
 
-def value7_offer(T, v7):
+V7_WIT = os.path.join(LEASES, "value7")
+def value7_wits():   # tables with a kept witness (value7_wit.py / value7_cache.py)
+    try: return {f[:-5] for f in os.listdir(V7_WIT) if f.endswith(".json") and not f.endswith(".cole.json")}
+    except OSError: return set()
+
+def value7_offer(T, v7, vmax=None, wits=None):
     """Orchestrator 2026-11-30 08:22 (the compile gate lost the race: 34 of 42 ok tables gone before the pass ended):
     offer an `ok` table, and any monotone table the cache has not judged (or judged err); never fail / nomono / nocole /
     nowit. Returns the rank boost: ok first (+1000 on the points column, which board_loop only sorts by), else 0."""
     st = v7.get(str(T))
     if st == "ok": return 1000
-    if st in (None, "err") and mono7(T): return 0
+    if st in (None, "err") and mono7(T):
+        # Harness2 2026-11-30 10:52-11:52: 22 of 27 value7 AUTO-FAILs were value_max 19 tables leased before their witness,
+        # k >= 12 at lease time: without a witness, only a value_max <= VALUE7_KMAX (11) table is offered (k <= value_max)
+        if wits is not None and str(T) not in wits and (vmax is None or vmax > int(os.environ.get("VALUE7_KMAX", "11"))): return None
+        return 0
     return None
 
 T2_TSV = os.path.join(LEASES, "table2_m.tsv")
@@ -129,8 +138,9 @@ def table2_ok(board, lo=None, hi=None):
         except OSError: pass
     return {t for t, v in last.items() if v.isdigit() and lo <= int(v) <= hi}
 
-def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, shapes=None):
+def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits7=None, shapes=None):
     now = now or time.time(); out = []; vok = value6_ok() if vok is None else vok; v7ok = value7_ok() if v7ok is None else v7ok
+    v7w = None
     t2ok = table2_ok(board) if t2ok is None else t2ok; shapes = shape_ok() if shapes is None else shapes
     for g in board.get("gaps") or []:
         f = family(g.get("title"), shapes); gid = g.get("id", "")
@@ -138,7 +148,8 @@ def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, shap
         if f == "value6" and re.search(r"table (\d+)", g["title"])[1] not in vok: continue
         boost = 0
         if f == "value7":
-            boost = value7_offer(int(re.search(r"table (\d+)", g["title"])[1]), v7ok)
+            if v7w is None: v7w = value7_wits() if wits7 is None else wits7
+            boost = value7_offer(int(re.search(r"table (\d+)", g["title"])[1]), v7ok, g.get("value_max") if type(g.get("value_max")) is int else None, v7w)
             if boost is None: continue
         if f == "table2" and t2_table(g["title"]) not in t2ok: continue
         if g.get("offerable") is True: tag = f
@@ -166,8 +177,11 @@ def demo():
     assert "L-meta-7" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={})]   # Table 2 with M unmeasured or out of 9..13: never offered
     T10 = "340282365574059700407286202046028447744"
     assert [(x[0], x[1]) for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={T10: "ok"}) if x[2] == "value7"] == [(1102, "L-meta-10")]   # ok first
-    assert [(x[0], x[1]) for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={}) if x[2] == "value7"] == [(102, "L-meta-10")]   # monotone, not judged: offered
-    assert [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={T10: "err"}) if x[2] == "value7"] == ["L-meta-10"]
+    assert [(x[0], x[1]) for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={}, wits7={T10}) if x[2] == "value7"] == [(102, "L-meta-10")]   # monotone, not judged, witness kept: offered
+    assert not [x for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={}, wits7=set()) if x[2] == "value7"]   # no witness, no value_max: not offered
+    b3 = {"gaps": [dict(g, value_max=vm, id="L-meta-%d" % (20 + vm)) for g in b["gaps"] if g["id"] == "L-meta-10" for vm in (10, 19)]}
+    assert [x[1] for x in pick(b3, set(), vok=set(), t2ok=set(), v7ok={}, wits7=set()) if x[2] == "value7"] == ["L-meta-30"]   # no witness: value_max 10 offered, 19 not
+    assert [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={T10: "err"}, wits7={T10}) if x[2] == "value7"] == ["L-meta-10"]
     for st in ("fail", "nomono", "nocole", "nowit", "big", "heavy", "gtmax"):
         assert not [x for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={T10: st}) if x[2] == "value7"], st
     b2 = {"gaps": [{"id": "L-meta-11", "title": "The 7-input function with table 3 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 172, "offerable": True}]}
