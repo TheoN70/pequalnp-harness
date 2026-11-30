@@ -14,16 +14,18 @@ if [ "${1:-}" = --demo ]; then mins=0; iv=1; n=3; else mins=${1:-60}; iv=${2:-15
 # Trigger (Orchestrator 2026-11-30 17:4x: 16:42-17:42 sampled an idle hour, BURST lines print every minute while every
 # family is cold): a new "FAMILY-WARM ... new-id" line, or a new BURST line while board.cand is non-empty (rr_sort.py
 # empties it when every family is cold). Never while deskhold.until holds a future epoch (desk "Handing out new steps is
-# paused": 18:55-19:55 sampled an hour of 0 leases on BURST lines). fired <board dir> <line offset>: exit 0 when the wave started.
+# paused": 18:55-19:55 sampled an hour of 0 leases on BURST lines), nor within DESKHOLD_GRACE_S (120) s after it ends: the board loop
+# renews a still-paused hold ~5 s after expiry (19:57:59 fired in that gap). fired <board dir> <line offset>: exit 0 when the wave started.
 fired() { local new dh; new=$(tail -n +"$(( $2 + 1 ))" "$1/board.log" 2>/dev/null)
-  dh=$(cat "$1/deskhold.until" 2>/dev/null); [ -n "$dh" ] && [ "$dh" -gt "$(date +%s)" ] 2>/dev/null && return 1
+  dh=$(cat "$1/deskhold.until" 2>/dev/null); [ -n "$dh" ] && [ "$(( dh + ${DESKHOLD_GRACE_S:-120} ))" -gt "$(date +%s)" ] 2>/dev/null && return 1
   echo "$new" | grep -q "^FAMILY-WARM .* new-id" && return 0
   echo "$new" | grep -q "^BURST" && [ -s "$1/board.cand" ] && return 0; return 1; }
 if [ "${1:-}" = --demo ]; then   # trigger check on a fake board dir, then the 3-sample run below
   d=$(mktemp -d); ok=1; printf 'BURST 10:00:00 330 offerable\n' > "$d/board.log"; : > "$d/board.cand"
   echo "BURST 10:01:00 330 offerable" >> "$d/board.log"; fired "$d" 1 && ok=0                          # burst, cand empty: wait
   echo "L-meta-1 40 value7" > "$d/board.cand"; echo $(( $(date +%s) + 300 )) > "$d/deskhold.until"
-  fired "$d" 1 && ok=0; rm "$d/deskhold.until"                                                         # desk hold: wait
+  fired "$d" 1 && ok=0; echo $(( $(date +%s) - 30 )) > "$d/deskhold.until"                              # desk hold: wait
+  fired "$d" 1 && ok=0; rm "$d/deskhold.until"                                                         # hold just ended: wait
   fired "$d" 1 || ok=0                                                                                 # burst, cand non-empty: go
   : > "$d/board.cand"; echo "FAMILY-WARM 10:02:00 value7 timeout" >> "$d/board.log"; fired "$d" 2 && ok=0  # timeout warm: wait
   echo "FAMILY-WARM 10:03:00 value7 new-id (115600 > 115503)" >> "$d/board.log"; fired "$d" 2 || ok=0  # new-id warm: go
