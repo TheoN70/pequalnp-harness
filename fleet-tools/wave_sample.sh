@@ -17,7 +17,7 @@ if [ -n "$wait" ]; then
 fi
 B=/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/pnpfleet.slice
 oom() { awk '/^oom_kill /{print $2}' "$B/memory.events" 2>/dev/null || echo 0; }
-start=$(date -u +%FT%TZ); e0=$(wc -l < "$L/events.log"); o0=$(oom); S=$(mktemp)
+start=$(date -u +%FT%TZ); e0=$(wc -l < "$L/events.log"); b0=$(wc -l < "$L/board/board.log" 2>/dev/null || echo 0); o0=$(oom); S=$(mktemp)
 for i in $(seq 1 "$n"); do
   echo "$(date -u +%T) $(pgrep -fc 'tools/pnp[.]sh check') $(( $(cat "$B/memory.current" 2>/dev/null || echo 0) / 1048576 )) $(awk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo) $(cut -d' ' -f1 /proc/loadavg) $(grep -l . "$L"/busy-* 2>/dev/null | wc -l)" >> "$S"
   [ "$i" -lt "$n" ] && sleep "$iv"
@@ -36,6 +36,12 @@ R="$L/wave-${start//:/}.txt"; [ "$mins" = 0 ] && R=/dev/null
             printf "pnpfleet.slice peak %d MB, MemAvailable min %d MB, load max %s, units held max %d\n", s, m, l, h}' "$S"
   echo "oom_kill delta: $(( o1 - o0 )) (from $o0 to $o1)"
   echo "events: LEASED $leased, AUTO-SUBMITTED $sub, AUTO-FAIL $fail, AUTO-RELEASED $rel; units/h submitted: $(( sub * 3600 / secs ))"
+  # Orchestrator 2026-11-30: the desk's check-queue cap binds; board_loop pauses 5 min on each refusal (PAUSE-QUEUE in board.log)
+  tail -n +"$((b0 + 1))" "$L/board/board.log" 2>/dev/null | awk -v w="$secs" '$1 ~ /^PAUSE-/ {n[$1]++}
+    $1 == "PAUSE-QUEUE" {split($2, t, ":"); s = t[1] * 3600 + t[2] * 60 + t[3]; if (p != "" && s < p) s += 86400
+      e = s + 300; if (s < ce) {if (e > ce) {m += e - ce; ce = e}} else {m += 300; ce = e}; p = s}
+    END {if (m > w) m = w; printf "board pauses: PAUSE-QUEUE %d min paused (%d refusals)", m / 60, n["PAUSE-QUEUE"]
+      for (k in n) if (k != "PAUSE-QUEUE") printf ", %s %d", k, n[k]; printf "\n"}'
   [ -n "$waits" ] && { echo "check lock lines of the units started in the window:"; echo "$waits"; }
 } | tee "$R"
 rm -f "$S"
