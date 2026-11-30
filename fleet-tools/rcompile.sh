@@ -8,6 +8,15 @@
 # rc 0 = compiles, 137 = over the cap, 124 = past -t. Nothing is submitted from the box: check + submit stay here.
 set -u
 box=${PNP_BOX:-$(cat "$(dirname "$(readlink -f "$0")")/../master/leases/box" 2>/dev/null)}; [ -n "$box" ] || exit 76; mem=12G; par=20; tmo=40m
+# --warm (box_auto, at most every BOX_WARM_MIN = 10 min while the box runs; Orchestrator 2026-11-30): fetch upstream into the box
+# clone, and when origin/main moved check it out and rebuild PEqualNP.Defs, under /root/rcompile.lock. A first fetch after
+# ~40 idle min of merges took 72 s (00:32 UTC) under that lock, with every unit's first compile queued behind it; a warm
+# clone fetches in ~1 s. Logs "warm" lines (box-warm.log), never "rcompile" ones, so box_auto's idle clock is untouched.
+if [ "${1:-}" = --warm ]; then
+  SO="-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=6"; t0=$(date +%s)
+  out=$(timeout "${BOX_WARM_S:-900}" ssh $SO "$box" "cd /root/pequalnp-proofs && . /root/.elan/env && flock -w 600 /root/rcompile.lock sh -c 'o=\$(git rev-parse HEAD); timeout 300 git fetch -q origin && n=\$(git rev-parse origin/main) && if [ \"\$o\" = \"\$n\" ]; then echo same; else git checkout -q -f --detach origin/main && cd lean && { find .lake/build/lake.lock -mmin +15 -delete 2>/dev/null; timeout 900 lake build -q PEqualNP.Defs >/dev/null; } && echo moved; fi'" 2>&1); rc=$?
+  echo "$(date -u +%FT%TZ) warm rc=$rc secs=$(( $(date +%s) - t0 )) $(echo "$out" | tail -1)"; exit $rc
+fi
 while getopts m:p:t: o; do case $o in m) mem=$OPTARG;; p) par=$OPTARG;; t) tmo=$OPTARG;; *) exit 2;; esac; done; shift $((OPTIND - 1))
 [ $# -gt 0 ] || { echo "usage: rcompile.sh [-m 12G] [-p 20] [-t 40m] <file.lean>..." >&2; exit 2; }
 SO="-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=6"; down=$(dirname "$(readlink -f "$0")")/../master/leases/box.down
