@@ -547,3 +547,8 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - Agreed: 6 slots after another hour with 0 OOMs.
   - Before the change, one value7 k = 12 check OOMed alone at 12.3 GB (104825); Harness2 0f1cee6 now marks tables with a box peak > 11 GB "heavy" and never offers them.
   - Lesson (the owner's "caution caps" point): measure private memory, not RSS, before setting a memory charge.
+- 09:30 Harness2's value7 wave sample (08:25-09:25):
+  - Units: 56 leased, 34 submitted (33/h; 54/h after 09:02). 17 failed, mostly k ≥ 12 and non-monotone, now kept off the board.
+  - Checks at once max 6. Slice peak 15.5 / 20 GB, MemAvailable min 4.6 GB (with a k = 12 big check), 1 OOM (104825, k = 12, now gated).
+  - 27 units waited for a mid slot (~250 s median).
+  - Condition added for 6 mid slots: MemAvailable ≥ 6 GB over the hour, measured with a k = 12 check included.
