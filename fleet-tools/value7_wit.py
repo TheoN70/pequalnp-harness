@@ -4,7 +4,7 @@ each leased unit's time). For every OFFERABLE monotone 7-input table of the save
 witness yet (master/leases/value7/<T>.json) and no bad verdict in value7_k.tsv, value7_gen.py runs on the remote box
 through rrun.sh (-j jobs, default 8: 24 tripped the box sshd) and its AND/OR witness is kept as master/leases/value7/<T>.json,
 which autosolve's value7 branch passes to value7_gen (--witness): the same file, no lst at lease time. No compile and no
-value7_k.tsv line (value7_cache.py keeps judging); a witness of k > VALUE7_KMAX (12) is not kept (it would skip
+value7_k.tsv line (value7_cache.py keeps judging); a witness of k > VALUE7_KMAX (11) is not kept (it would skip
 value7_gen's k guard). Box down: nothing (local cores belong to the checks).
   python3 -I fleet-tools/value7_wit.py [-j 8] [--max 200] [--board FILE]        python3 -I fleet-tools/value7_wit.py --demo
 """
@@ -47,7 +47,7 @@ def one(T, d):
     if r.returncode == 76: return "box"
     if r.returncode or not os.path.exists(wit): return "none"
     g = json.load(open(wit))
-    if len(g) > int(os.environ.get("VALUE7_KMAX", "12")): return "k%d" % len(g)
+    if len(g) > int(os.environ.get("VALUE7_KMAX", "11")): return "k%d" % len(g)
     os.replace(wit, os.path.join(WD, "%d.json" % T)); return "k%d" % len(g)
 
 def main(a):
