@@ -54,5 +54,5 @@ $S "cd '$PWD' 2>/dev/null || cd /; systemctl set-property --runtime pnpbox.slice
 for f in ${outs//,/ }; do scp -q -o BatchMode=yes "$box:$f" "$f" 2>/dev/null; done
 [ -n "$here" ] && rsync -a --max-size=50M -e "ssh -o BatchMode=yes" "$box:$PWD/" ./ 2>/dev/null
 $S "rm -f ${ins//,/ } ${outs//,/ }" 2>/dev/null; rm -r "$tmp"
-echo "$(date -u +%FT%TZ) rrun secs=$(( $(date +%s) - t0 )) rc=$rc $(basename "$1")" >> "$L/remote-hours.log"
+echo "$(date -u +%FT%TZ) rrun${RRUN_BG:+-bg} secs=$(( $(date +%s) - t0 )) rc=$rc $(basename "$1")" >> "$L/remote-hours.log"
 exit $rc

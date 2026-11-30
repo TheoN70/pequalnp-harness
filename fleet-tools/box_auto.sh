@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Start / stop the remote compile box by the Orchestrator's rule (owner's OK, 2026-11-28). Master's board loop calls it each minute.
 #   box_auto.sh            one decision now        box_auto.sh --demo   self-check with a fake scw on PATH
-# Start: box stopped and board.cand (covered offerable units) > 12, or >= 5 for over 5 min; at most 2 starts per hour.
-# Stop: box running, no rrun / rcompile job for BOX_IDLE_MIN (30) min and none running, started > BOX_IDLE_MIN min ago.
+# Start: box stopped and board.cand (covered offerable units) > 12, or >= 5 for over 5 min, or >= 12 offerable monotone 7-input value
+# tables with no value7_k.tsv verdict (the witness pre-pass runs on the box); at most 2 starts per hour.
+# Stop: box running, no rrun / rcompile job for BOX_IDLE_MIN (30) min and none running, started > BOX_IDLE_MIN min ago; jobs
+# tagged RRUN_BG=1 (logged rrun-bg / rcompile-bg: value7_wit, value7_cache) count for neither, while < 12 value7 tables wait
+# for a verdict (Orchestrator 2026-11-30: the box ran 5 h 20 min, kept "busy" by cache loops with nothing to lease).
 # Throttled (a check-queue UNIT-REFUSED / NEXT-EMPTY in events.log with no desk LEASED after it, < THROTTLE_MAX_H (4) h old;
 # Orchestrator 2026-11-29: a 15-min gate lapsed while the board loop made no new attempt): no start,
 # and a running box stops after 15 idle min (Orchestrator 2026-11-29: started 16:32:58 for 94 units, our lease refused 1 s later, idle 1 h).
@@ -13,6 +16,18 @@ T=$(dirname "$(readlink -f "$0")"); L=${BOX_LEASES:-$(dirname "$T")/master/lease
 W=${BOX_WORK:-$(dirname "$(dirname "$T")")/work}
 held() { cat "$L"/busy-* 2>/dev/null | grep -q . && ls "$L"/busy-* 2>/dev/null | grep -vE "busy-(auto|park|hold)" | xargs -r cat | grep -q .; }   # a lane / Research unit
 research() { [ -n "$(find "$W"/*/STATUS.md -mmin -30 2>/dev/null | head -1)" ]; }
+v7unjudged() { # offerable monotone 7-input value tables with no verdict in value7_k.tsv: the witness pre-pass needs the box
+  # (Orchestrator 2026-11-30: box off -> no witness -> board_watch offers nothing -> board.cand < 12 -> no start: deadlock)
+  if [ -n "${BOX_V7:-}" ] || [ -n "${BOX_DEMO:-}" ]; then echo "${BOX_V7:-0}"; return; fi
+  python3 -I -c 'import json,os,re,sys
+sys.path.insert(0, sys.argv[1]); import board_watch as b
+v = b.value7_ok(); n = 0
+for g in json.load(open(sys.argv[2])).get("gaps", []):
+    m = re.match(r"The 7-input function with table (\d+) ", g.get("title", ""))
+    if m and g.get("offerable") is True and m[1] not in v and b.mono7(int(m[1])): n += 1
+print(n)' "$T" "$L/board.json" 2>/dev/null || echo 0; }
+fg_jobs() { # rrun / rcompile running for a unit; pre-lease cache jobs (RRUN_BG=1: value7_wit, value7_cache) do not keep the box up
+  local p; for p in $(pgrep -f "[r]run.sh|[r]compile.sh"); do tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -qx "RRUN_BG=1" || return 0; done; return 1; }
 throttled() { # the desk refuses our leases while our PRs wait in the check queue, until a lease succeeds; a LEASED line written by
   # an AUTO-HANDOFF (unit moved between our slots, no desk call) does not count. events.log times are HH:MM:SS UTC, age taken mod 24 h
   local t a; t=$(tail -n 20000 "${BOX_EVENTS:-$L/events.log}" 2>/dev/null | awk '$1 ~ /^[0-9:]{8}$/ {
@@ -68,6 +83,16 @@ if [ "${1:-}" = --demo ]; then
   [ "$(cat "$d/state")" = stopped ] && tail -1 "$d/box-auto.log" | grep -q "STOP.*throttled" || ok=0
   : > "$d/events.log"; echo running > "$d/state"; echo running > "$d/box-auto.state"; echo "$(date -u -d '-40 min' +%FT%TZ) START x" > "$d/box-auto.log"; run
   [ "$(cat "$d/state")" = stopped ] || ok=0
+  # value7 (Orchestrator 2026-11-30): unjudged tables start the box; rrun-bg / rcompile-bg lines do not keep it up
+  : > "$d/events.log"; echo stopped > "$d/state"; : > "$d/box-auto.log"; : > "$d/board/board.cand"
+  BOX_V7=5 run; [ "$(cat "$d/state")" = stopped ] || ok=0                                            # 5 unjudged: no start
+  BOX_V7=20 run; [ "$(cat "$d/state")" = running ] && tail -1 "$d/box-auto.log" | grep -q "20 offerable value7 tables" || ok=0   # 20: start
+  sed -i 's/^[^ ]*/2000-01-01T00:00:00Z/' "$d/box-auto.log"; echo "$(date -u +%FT%TZ) rrun-bg secs=30 rc=0 sh" > "$d/remote-hours.log"
+  echo "$(date -u +%FT%TZ) rcompile-bg files=40 secs=200 x.lean" >> "$d/remote-hours.log"
+  BOX_V7=20 run; [ "$(cat "$d/state")" = running ] || ok=0                                           # still unjudged: no stop
+  BOX_V7=0 run; [ "$(cat "$d/state")" = stopped ] || ok=0                                            # only bg jobs, none unjudged: stop
+  echo running > "$d/state"; echo "$(date -u +%FT%TZ) START z" >> "$d/box-auto.log"; sed -i 's/^[^ ]*/2000-01-01T00:00:00Z/' "$d/box-auto.log"
+  echo "$(date -u +%FT%TZ) rrun secs=30 rc=0 python3" >> "$d/remote-hours.log"; BOX_V7=0 run; [ "$(cat "$d/state")" = running ] || ok=0   # a unit's rrun: kept
   rm -rf "$d"; [ $ok = 1 ] && { echo "box_auto demo ok"; exit 0; }; echo "box_auto demo FAILED"; exit 1
 fi
 [ -s "$L/box.scw" ] || exit 0
@@ -93,18 +118,21 @@ if [ "$st" = stopped ] || [ "$st" = stopped_in_place ]; then
   if [ "$q" = 1 ]; then [ -e "$L/box-auto.qsince" ] || date +%s > "$L/box-auto.qsince"; else rm -f "$L/box-auto.qsince"; fi
   [ -e "$L/box-auto.qsince" ] && [ $(( now - $(cat "$L/box-auto.qsince") )) -ge 180 ] && { n="queue"; long=1; }
   [ "${long:-0}" = 1 ] || long=0; [ -e "$L/box-auto.since" ] && [ $(( now - $(cat "$L/box-auto.since") )) -ge 300 ] && long=1
-  [ "$n" = queue ] || [ "$n" -gt 12 ] || [ $long = 1 ] || exit 0
+  v7=$(v7unjudged); v7=${v7:-0}
+  [ "$n" = queue ] || [ "$n" -gt 12 ] || [ $long = 1 ] || [ "$v7" -ge 12 ] || exit 0
+  [ "$n" != queue ] && [ "$n" -le 12 ] && [ $long = 0 ] && n="v7:$v7"
   starts=0; while read -r ts what _; do [ "$what" = START ] && [ "$(ago "$ts")" -lt 3600 ] && starts=$((starts + 1)); done < <(cat "$L/box-auto.log" 2>/dev/null)
   [ $starts -ge 2 ] && exit 0   # no flapping: at most 2 starts an hour
   [ $thr = 1 ] && { tail -1 "$L/box-auto.log" 2>/dev/null | grep -q " THROTTLED " || echo "$(date -u +%FT%TZ) THROTTLED no start ($n): the desk refuses leases while our PRs wait for the check" >> "$L/box-auto.log"; exit 0; }
-  scw instance server start "$id" zone="$zone" -w >/dev/null 2>&1 && { rm -f "$L/box-auto.since" "$L/box.down"; note START "$([ "$n" = queue ] && echo "local heavy queue for 3 min" || echo "$n covered offerable units on the board")"; rm -f "$L/box-auto.qsince"; }
+  scw instance server start "$id" zone="$zone" -w >/dev/null 2>&1 && { rm -f "$L/box-auto.since" "$L/box.down"; note START "$(case $n in queue) echo "local heavy queue for 3 min";; v7:*) echo "${n#v7:} offerable value7 tables with no verdict (witness pre-pass)";; *) echo "$n covered offerable units on the board";; esac)"; rm -f "$L/box-auto.qsince"; }
 elif [ "$st" = running ]; then
   # hourly sweep of box scratch older than 24 h (Orchestrator 2026-11-29); rrun.sh --sweep never touches the clone, tools or venvs
   [ -z "${BOX_DEMO:-}" ] && [ -z "$(find "$L/box-sweep.stamp" -mmin -60 2>/dev/null)" ] && { touch "$L/box-sweep.stamp"; { date -u +%FT%TZ; "$T/rrun.sh" --sweep; } >> "$L/box-sweep.log" 2>&1; }
   # keep the box clone warm (Orchestrator 2026-11-30): rcompile.sh --warm at most every BOX_WARM_MIN (3) min, in the background
   [ -z "${BOX_DEMO:-}" ] && [ -z "$(find "$L/box.warm" -mmin -"${BOX_WARM_MIN:-3}" 2>/dev/null)" ] && { touch "$L/box.warm"; "$T/rcompile.sh" --warm >> "$L/box-warm.log" 2>&1 & }
-  [ -z "${BOX_DEMO:-}" ] && pgrep -f "[r]run.sh|[r]compile.sh" >/dev/null && exit 0
+  [ -z "${BOX_DEMO:-}" ] && fg_jobs && exit 0
   held && exit 0; research && exit 0   # owner 2026-11-29: never stop while a lane holds a unit or a Research session works
+  [ "$(v7unjudged)" -ge 12 ] && exit 0   # the witness pre-pass still has fresh tables: no stop (else stop / start flapping)
   last=$(grep -E " (rrun|rcompile) " "$L/remote-hours.log" 2>/dev/null | grep -v " true$" | tail -1 | cut -d' ' -f1)
   grep -E " (START|SEEN|STOP) " "$L/box-auto.log" 2>/dev/null | tail -1 | grep -q " STOP " && { echo "$(date -u +%FT%TZ) SEEN running after our STOP (started by hand): stop not before $idle min idle" >> "$L/box-auto.log"; exit 0; }   # Master 2026-11-29
   started=$(grep -E " (START|SEEN) " "$L/box-auto.log" 2>/dev/null | tail -1 | cut -d' ' -f1)

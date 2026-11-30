@@ -33,4 +33,4 @@ ssh $SO "$box" "systemctl set-property --runtime pnpbox.slice MemoryMax=${BOX_MA
 for f in "$@"; do timeout 120 scp -q $SO "$box:/root/jobs/$job/$(basename "$f").rlog" "$f.rlog"; done
 timeout 60 ssh $SO "$box" "rm -r /root/jobs/$job"
 # remote use log for the owner's cost call (remote seconds vs PRs): master/leases/remote-hours.log
-echo "$(date -u +%FT%TZ) rcompile files=$# secs=$(( $(date +%s) - t0 )) $*" >> "$(dirname "$(readlink -f "$0")")/../master/leases/remote-hours.log"
+echo "$(date -u +%FT%TZ) rcompile${RRUN_BG:+-bg} files=$# secs=$(( $(date +%s) - t0 )) $*" >> "$(dirname "$(readlink -f "$0")")/../master/leases/remote-hours.log"

@@ -75,6 +75,7 @@ def gen(T, d, box):
     return k, f, wit
 
 def main(a):
+    os.environ["RRUN_BG"] = "1"   # pre-lease cache jobs: logged rrun-bg / rcompile-bg, box_auto's idle clock skips them (Orchestrator 2026-11-30)
     global TSV
     if a == ["--demo"]:
         with tempfile.TemporaryDirectory() as d:

@@ -90,6 +90,7 @@ def batch(ts, d, par, env=""):
     return r.returncode
 
 def main(a):
+    os.environ["RRUN_BG"] = "1"   # pre-lease cache jobs: logged rrun-bg / rcompile-bg, box_auto's idle clock skips them (Orchestrator 2026-11-30)
     if a == ["--demo"]:
         b = {"gaps": [{"title": "The 7-input function with table 340282365574059700407286202046028447744 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "offerable": True, "points": 102},
                       {"title": "The 7-input function with table 340282366920938363131533567160894881792 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "offerable": True, "points": 120},
