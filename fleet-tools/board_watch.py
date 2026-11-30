@@ -34,8 +34,23 @@ FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from
     ("value6", r"^The six-input function with table \d+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller"),   # kind value: only tables value6_cache.py measured "ok" (k <= 8, file fits)   # a circuit = false (exit 4, the "an" twin is leased); none at k on 5x5 = proved by side_refute
 ]
 
-def family(title):
-    return next((f for f, p in FAMILIES if re.search(p, title or "")), None)
+def family(title, shapes=None):   # shapes: title keys family_react.py saw covered (a sample autosolve proved and submitted)
+    f = next((f for f, p in FAMILIES if re.search(p, title or "")), None)
+    return f or ("shape" if shapes and title_key(title or "") in shapes else None)
+
+def title_key(t):   # as template_find.title_key (family_react.py, family_watch.py): numbers and runs of numbers -> one N
+    t = re.sub(r"^(It is false that: )?A step toward: ", r"\1", t)
+    t = re.sub(r"\d+", "N", t)
+    return re.sub(r"N(?:[-x×,/ ]+N)+", "N", t).strip()
+
+def shape_ok():   # master/leases/shape_ok.tsv, last line per key wins: `ok` keys are offered as family "shape", `bad` ones not
+    st = {}
+    try:
+        for l in open(os.path.join(LEASES, "shape_ok.tsv")):
+            f = l.rstrip("\n").split("\t")
+            if len(f) >= 3: st[f[0]] = f[2]
+    except OSError: pass
+    return {k for k, v in st.items() if v == "ok"}
 
 def held():
     ids = set()
@@ -114,11 +129,11 @@ def table2_ok(board, lo=None, hi=None):
         except OSError: pass
     return {t for t, v in last.items() if v.isdigit() and lo <= int(v) <= hi}
 
-def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None):
+def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, shapes=None):
     now = now or time.time(); out = []; vok = value6_ok() if vok is None else vok; v7ok = value7_ok() if v7ok is None else v7ok
-    t2ok = table2_ok(board) if t2ok is None else t2ok
+    t2ok = table2_ok(board) if t2ok is None else t2ok; shapes = shape_ok() if shapes is None else shapes
     for g in board.get("gaps") or []:
-        f = family(g.get("title")); gid = g.get("id", "")
+        f = family(g.get("title"), shapes); gid = g.get("id", "")
         if not f or gid in skip or not re.fullmatch(r"L-[a-z]+-\d+", gid): continue
         if f == "value6" and re.search(r"table (\d+)", g["title"])[1] not in vok: continue
         boost = 0
@@ -157,6 +172,9 @@ def demo():
         assert not [x for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={T10: st}) if x[2] == "value7"], st
     b2 = {"gaps": [{"id": "L-meta-11", "title": "The 7-input function with table 3 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 172, "offerable": True}]}
     assert not pick(b2, set(), vok=set(), t2ok=set(), v7ok={})   # table 3 = x0 AND NOT ... not monotone, not judged: not offered
+    b3 = {"gaps": [{"id": "L-meta-12", "title": "Fresh family 3 of 4", "points": 33, "offerable": True}]}
+    assert not pick(b3, set(), vok=set(), t2ok=set(), v7ok={}, shapes=set())   # an uncovered title: never offered
+    assert [(x[1], x[2]) for x in pick(b3, set(), vok=set(), t2ok=set(), v7ok={}, shapes={"Fresh family N of N"})] == [("L-meta-12", "shape")]
     print("board_watch demo ok")
 
 if __name__ == "__main__":
