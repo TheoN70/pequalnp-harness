@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""value7_wit.py: witness-only pre-pass for the seven-input value family (Orchestrator 2026-11-30 08:3x: lst took ~1/3 of
+each leased unit's time). For every OFFERABLE monotone 7-input table of the saved board, best points first, with no
+witness yet (master/leases/value7/<T>.json) and no bad verdict in value7_k.tsv, value7_gen.py runs on the remote box
+through rrun.sh (-j jobs, default 8: 24 tripped the box sshd) and its AND/OR witness is kept as master/leases/value7/<T>.json,
+which autosolve's value7 branch passes to value7_gen (--witness): the same file, no lst at lease time. No compile and no
+value7_k.tsv line (value7_cache.py keeps judging); a witness of k > VALUE7_KMAX (12) is not kept (it would skip
+value7_gen's k guard). Box down: nothing (local cores belong to the checks).
+  python3 -I fleet-tools/value7_wit.py [-j 8] [--max 200] [--board FILE]        python3 -I fleet-tools/value7_wit.py --demo
+"""
+import json, os, subprocess, sys, tempfile, time
+from concurrent.futures import ThreadPoolExecutor
+HERE = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, HERE)
+from value7_gen import monotone, TITLE
+L = os.path.join(HERE, "..", "master", "leases"); WD = os.path.join(L, "value7")
+BAD = ("fail", "nomono", "nocole", "nowit")
+
+def log(*a): print(*a, file=sys.stderr, flush=True)
+
+def verdicts():
+    d = {}
+    try:
+        for l in open(os.path.join(L, "value7_k.tsv")):
+            t = l.split()
+            if len(t) >= 2: d[t[0]] = t[1]
+    except OSError: pass
+    return d
+
+def todo(board, v, have):
+    out = []
+    for x in board.get("gaps", []):
+        m = TITLE.match(x.get("title", ""))
+        if not m or x.get("offerable") is not True: continue
+        T = int(m[1])
+        if str(T) in have or v.get(str(T)) in BAD or not monotone(T): continue
+        out.append((-(x.get("points") or 0), T))
+    seen, res = set(), []
+    for _, T in sorted(out):
+        if T not in seen: seen.add(T); res.append(T)
+    return res
+
+def one(T, d):
+    out, wit = os.path.join(d, "%d.lean" % T), os.path.join(d, "%d.json" % T)
+    r = subprocess.run([os.path.join(HERE, "rrun.sh"), "-m", "2G", "-t", "6m", "-o", wit, "--", sys.executable, "-I",
+                        os.path.join(HERE, "value7_gen.py"), "--table", str(T), "--id", "L-meta-1", "--witness-out", wit, out],
+                       capture_output=True, text=True, env=dict(os.environ, RRUN_NOSYNC="1"))
+    if r.returncode == 76: return "box"
+    if r.returncode or not os.path.exists(wit): return "none"
+    g = json.load(open(wit))
+    if len(g) > int(os.environ.get("VALUE7_KMAX", "12")): return "k%d" % len(g)
+    os.replace(wit, os.path.join(WD, "%d.json" % T)); return "k%d" % len(g)
+
+def main(a):
+    if a == ["--demo"]:
+        b = {"gaps": [{"title": "The 7-input function with table 340282365574059700407286202046028447744 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "offerable": True, "points": 102},
+                      {"title": "The 7-input function with table 340282366920938363131533567160894881792 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "offerable": True, "points": 120},
+                      {"title": "The 7-input function with table 3 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "offerable": True, "points": 172},
+                      {"title": "The 7-input function with table 340282224389164615305844989632758939648 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "offerable": True, "points": 130},
+                      {"title": "The 7-input function with table 340282366920920324872160086248258535424 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "offerable": False, "points": 200}]}
+        r = todo(b, {"340282224389164615305844989632758939648": "fail"}, {"340282365574059700407286202046028447744"})
+        assert r == [340282366920938363131533567160894881792], r   # non-monotone, judged bad, witness kept, not offerable: skipped
+        print("value7_wit demo ok"); return
+    j = int(a[a.index("-j") + 1]) if "-j" in a else 8
+    mx = int(a[a.index("--max") + 1]) if "--max" in a else 200
+    board = json.load(open(a[a.index("--board") + 1] if "--board" in a else os.path.join(L, "board.json")))
+    os.makedirs(WD, exist_ok=True)
+    have = {f[:-5] for f in os.listdir(WD) if f.endswith(".json") and not f.endswith(".cole.json")}
+    ts = todo(board, verdicts(), have)[:mx]
+    up = os.path.exists(os.path.join(L, "box.up")) and time.time() - os.path.getmtime(os.path.join(L, "box.up")) < 180
+    log("%d tables without a witness, box %s" % (len(ts), "up" if up else "down"))
+    if not ts or not up: return
+    subprocess.run([os.path.join(HERE, "rrun.sh"), "--sync"], capture_output=True)
+    t0 = time.time()
+    with tempfile.TemporaryDirectory(prefix="v7w.") as d, ThreadPoolExecutor(j) as ex:
+        res = list(ex.map(lambda T: one(T, d), ts))
+    from collections import Counter
+    log("witnesses in %.0f s: %s" % (time.time() - t0, dict(Counter(res))))
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
