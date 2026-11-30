@@ -531,3 +531,9 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - My session cron stays as a backup.
   - value7 so far: 4 submitted, 1 skipped (k = 13), 19 held.
 - 08:45 Harness4: the Table 2 refute twin (Scout's item 2) is dropped. 67 units / 3.6k pts, none offerable; on the 18 tables measured, signed size = AND/OR size every time; 0 merged refutes against 12,867 positives. family_react has no real alert yet (the 14 old ones are marked done). Next for Harness4: value7 throughput. Measure the real marginal slice memory per concurrent check (the mapped oleans are shared); if ≤ ~3.5 GB with MemAvailable ≥ 6 GB, raise the mid slots from 3 to 4-5. Roll back on any OOM.
+- 08:58 **desk/next A/B trial** (AUTO_DESKNEXT=1 08:25-08:55, against the 30 min before):
+  - LEASED/min 6.7 vs 6.1, AUTO-SUBMITTED 11 vs 1.
+  - desk/next auto units submit 2/39 (5%), against 9/23 (39%) by name. 40 refusals (17 resting_after_submit, 17 held by others).
+  - Caveat: the window before had no covered wave.
+  - **Decision: AUTO_DESKNEXT stays 0**; auto slots are fed by name.
+  - Open: the normal-lane desk/next screen leases ~150 units per 30 min and releases them with lanes closed. Asked Master for its 24 h yield (submits, family alerts) before deciding whether to stop it.
