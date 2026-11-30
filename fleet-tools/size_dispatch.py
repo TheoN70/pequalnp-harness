@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""size_dispatch.py: route a circuit-size unit by its STATEMENT shape (owner 2026-11-30, through the Orchestrator), not its title.
+  python3 -I size_dispatch.py <lease.json>         one line:  ROUTE <route> n=<n> table=<T|-> bound=<kind> k=<k|-> basis=<b> extra=<..>
+  python3 -I size_dispatch.py --demo               the shapes of merged / leased units of every family below
+Routes (autosolve.sh maps each to its branch; "unknown" = rc 3, the parsed shape still printed):
+  value       HasCircuitSize n f VALUE ∧ ∀ t, HasCircuitSize n f t → VALUE ≤ t, f a table      sol_fit --value / value6_gen / cole_gen (n = 6), value7 (n = 7)
+  table2      ∀ s, HasCircuitSize 6 f s → ∃ C, Monotone2 C ∧ C.size ≤ s ∧ ...                  sol_fit.py (M 5-13) / dek_fit.py (M = 14)
+  lower       ¬ HasCircuitSize n f k / ∀ t, HasCircuitSize n f t → k ≤ t                        lrat/lower.sh (n <= 4), cole_gen (n = 6, 7)
+  upper       HasCircuitSize n f k (f a table or an x i && || ! formula)                        autosolve.py + circuit2lean.py
+  two-lit     ∃ C, FanInTwo|Monotone2 C ∧ C.size ≤ k ∧ ∀ i j : Fin n, ... testBit (n*min+max)   autosolve.py (circsat / livetl)
+  rep         ∃ C, ... Represents (fun i j => testBit T (m*i+j)) C ..., or RepSizeAtMost         autosolve.py (liverep / lsr / circsat)
+  rep-no      ¬ (the rep shape)                                                                   side_refute.py / rep_lower_gen.py / rep46_lower_gen.py
+  onenot      ∀ gates o, (AND/OR/NOT, ≤ 2 inputs) ... one NOT ... (and its ¬)                     onenot_sol_gen / onenot16_gen
+basis: andor (Monotone2 / AND/OR only), andornot (FanInTwo / HasCircuitSize); extra: conjuncts beyond size and function
+(ReadsBack, ...), each proved `by decide` where the route allows it. Exit 0 a route, 3 unknown.
+"""
+import json, re, sys
+
+FN_TB = r"\(fun x : Fin (\d+) → Bool => \((\d+) : ℕ\)\.testBit \(PEqualNP\.MetaComplexity\.tableIndex x\)\)"
+FN_SUM = r"\(fun x : Fin (\d+) → Bool => Nat\.testBit \(([0-9 *^+]+)\) \(∑ i : Fin \d+, if x i then 2 \^ \(i : ℕ\) else 0\)\)"
+HCS = r"(?:PEqualNP\.MetaComplexity\.)?HasCircuitSize \d+ "
+
+def num(e):   # "A * B ^ C + D" (Table 2 titles) or a plain number
+    if not re.fullmatch(r"[0-9 *^+]+", e): return None
+    v = 0
+    for term in e.split("+"):
+        p = 1
+        for f in term.split("*"):
+            b = f.split("^"); x = int(b[0])
+            for y in b[1:]: x = x ** int(y)
+            p *= x
+        v += p
+    return v
+
+def flat(g): return re.sub(r"\s+", " ", (g.get("statement") or g.get("template") or "")).strip()
+
+def neg(st):
+    m = re.fullmatch(r"¬ ?\((.*)\)", st) or re.fullmatch(r"¬ ?(\S.*)", st)
+    return (True, m[1].strip()) if m else (False, st)
+
+def extras(st):
+    out = []
+    for name in ("NestedCover.ReadsBack", "Monotone2", "FanInTwo"):
+        if name in st and name not in ("Monotone2", "FanInTwo"): out.append(name.split(".")[-1])
+    return out
+
+def route(g):
+    st = flat(g); isneg, body = neg(st)
+    basis = "andor" if "Monotone2" in body else "andornot"
+    ex = ",".join(extras(body)) or "-"
+    def R(r, n="-", T="-", bound="-", k="-", b=basis): return dict(route=r, n=n, table=T, bound=bound, k=k, basis=b, extra=ex)
+    # value: k is chosen by the prover
+    m = re.fullmatch(HCS + FN_TB + r" @@VALUE@@ ∧ ∀ t : ℕ, " + HCS + FN_TB + r" t → @@VALUE@@ ≤ t", body)
+    if m and m[1] == m[3] and m[2] == m[4] and not isneg: return R("value", int(m[1]), int(m[2]), "value", b="andornot")
+    # Table 2: every AND/OR/NOT circuit has an AND/OR one no larger
+    m = re.match(r"∀ s : ℕ, " + HCS + FN_SUM + r" s → ∃ C : PEqualNP\.CircuitLowerBounds\.Circuit, PEqualNP\.MetaComplexity\.Monotone2 C ∧ C\.size ≤ s", body)
+    if m: return R("table2" if not isneg else "table2-no", int(m[1]), num(m[2]), "andor-no-larger", b="andor")
+    # lower: ∀ t, HasCircuitSize n f t → k ≤ t, or ¬ HasCircuitSize n f k
+    m = re.fullmatch(r"∀ t : ℕ, " + HCS + FN_TB + r" t → (\d+) ≤ t", body)
+    if m and not isneg: return R("lower", int(m[1]), int(m[2]), "ge", int(m[3]))
+    m = re.fullmatch(HCS + FN_TB + r" (\d+)", body)
+    if m: return R("lower" if isneg else "upper", int(m[1]), int(m[2]), "lt" if isneg else "le", int(m[3]) + (1 if isneg else 0))
+    m = re.fullmatch(r"(?:PEqualNP\.MetaComplexity\.)?HasCircuitSize (\d+) \(fun x : Fin \1 → Bool => .*\) (\d+)", body)
+    if m and not isneg and "x " in body: return R("upper", int(m[1]), "formula", "le", int(m[2]))
+    # two-lit: ∀ i j : Fin n, C.eval (i, j on) = (M : ℕ).testBit (n * min + max)
+    m = re.search(r"C\.size ≤ (\d+) ∧ ∀ i j : Fin (\d+), .*?\((\d+) : ℕ\)\.testBit", body)
+    if m and body.startswith("∃ C"): return R("two-lit-no" if isneg else "two-lit", int(m[2]), int(m[3]), "le", int(m[1]))
+    # one-a-side Represents / RepSizeAtMost
+    m = re.search(r"RepSizeAtMost \(fun \(u : Fin (\d+)\) \(v : Fin (\d+)\) => \((\d+) : ℕ\)\.testBit \((\d+) \* u\.val \+ v\.val\)\) (\d+)", body)
+    if m: return R("rep-no" if isneg else "rep", "%sx%s" % (m[1], m[2]), int(m[3]), "le", int(m[5]), "andor")
+    m = re.search(r"C\.size ≤ (\d+) ∧ (?:PEqualNP\.Represents\.)?Represents \(fun \(i : Fin (\d+)\) \(j : Fin (\d+)\) => Nat\.testBit (\d+) ", body) \
+        or re.search(r"C\.size ≤ (\d+) ∧ .*?Represents \(fun \(i : Fin (\d+)\) \(j : Fin (\d+)\) => Nat\.testBit (\d+) ", body)
+    if m and body.startswith("∃ C"): return R("rep-no" if isneg else "rep", "%sx%s" % (m[2], m[3]), int(m[4]), "le", int(m[1]))
+    # one NOT gate saves nothing on edges (and its negation)
+    if body.startswith("∀ (gates : List PEqualNP.CircuitLowerBounds.Gate) (o : ℕ)") and "GateOp.not" in body:
+        return R("onenot-no" if isneg else "onenot", bound="one-not")
+    return R("unknown")
+
+def line(d): return "ROUTE %(route)s n=%(n)s table=%(table)s bound=%(bound)s k=%(k)s basis=%(basis)s extra=%(extra)s" % d
+
+DEMO = [   # (expected route, statement)
+    ("value", "PEqualNP.MetaComplexity.HasCircuitSize 6 (fun x : Fin 6 → Bool => (16909548206361200768 : ℕ).testBit (PEqualNP.MetaComplexity.tableIndex x)) @@VALUE@@ ∧\n  ∀ t : ℕ, PEqualNP.MetaComplexity.HasCircuitSize 6 (fun x : Fin 6 → Bool => (16909548206361200768 : ℕ).testBit (PEqualNP.MetaComplexity.tableIndex x)) t → @@VALUE@@ ≤ t"),
+    ("table2", "∀ s : ℕ, PEqualNP.MetaComplexity.HasCircuitSize 6 (fun x : Fin 6 → Bool => Nat.testBit (12 * 2 ^ 32 + 5) (∑ i : Fin 6, if x i then 2 ^ (i : ℕ) else 0)) s → ∃ C : PEqualNP.CircuitLowerBounds.Circuit, PEqualNP.MetaComplexity.Monotone2 C ∧ C.size ≤ s ∧ ∀ x : Fin 6 → Bool, C.eval (List.ofFn x) = true"),
+    ("lower", "¬ PEqualNP.MetaComplexity.HasCircuitSize 4 (fun x : Fin 4 → Bool => (27030 : ℕ).testBit (PEqualNP.MetaComplexity.tableIndex x)) 6"),
+    ("upper", "PEqualNP.MetaComplexity.HasCircuitSize 3 (fun x : Fin 3 → Bool => (x 0 && x 1) || (x 1 && x 2) || (x 0 && x 2)) 4"),
+    ("two-lit", "∃ C : PEqualNP.CircuitLowerBounds.Circuit, PEqualNP.MetaComplexity.FanInTwo C ∧ C.size ≤ 7 ∧ ∀ i j : Fin 5, C.eval (List.ofFn fun k => decide (k = i ∨ k = j)) = (203 : ℕ).testBit (5 * min i.val j.val + max i.val j.val)"),
+    ("rep-no", "¬ (PEqualNP.Represents.RepSizeAtMost (fun (u : Fin 5) (v : Fin 5) => (12345 : ℕ).testBit (5 * u.val + v.val)) 9)"),
+    ("rep", "∃ C : PEqualNP.CircuitLowerBounds.Circuit, PEqualNP.MetaComplexity.Monotone2 C ∧ PEqualNP.MetaComplexity.NestedCover.ReadsBack 10 C ∧ C.size ≤ 8 ∧ PEqualNP.Represents.Represents (fun (i : Fin 5) (j : Fin 5) => Nat.testBit 1234567 (5 * i.val + j.val)) C"),
+    ("unknown", "∃ n : ℕ, n = n"),
+]
+
+def main(a):
+    if a == ["--demo"]:
+        ok = True
+        for want, st in DEMO:
+            d = route({"statement": st}); good = d["route"] == want; ok &= good
+            print("ok " if good else "BAD", line(d))
+        print("size_dispatch demo", "ok" if ok else "FAILED"); sys.exit(0 if ok else 1)
+    g = json.load(open(a[0]))["gap"]
+    d = route(g); print(line(d)); sys.exit(3 if d["route"] == "unknown" else 0)
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

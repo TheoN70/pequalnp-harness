@@ -24,6 +24,10 @@ lease=$(readlink -f "$lease")   # absolute: rrun.sh runs it from the same path o
 export PNP_MODEL=${PNP_MODEL:-claude-sonnet-5-5}
 fr=$(df -BG --output=avail / | tail -1 | tr -dc 0-9); [ "$fr" -ge "${DISK_MIN_G:-10}" ] || { echo "$(date -u +%FT%TZ) DISK-LOW ${fr}G free: autosolve refused" >> "$PENP/master/leases/disk-low.log"; echo "only ${fr} GB free on /: refused (DISK_MIN_G)" >&2; exit 75; }
 ma=$(awk '/^MemAvailable/{print int($2/1048576)}' /proc/meminfo); [ "$ma" -ge "${RAM_MIN_G:-4}" ] || { echo "$(date -u +%FT%TZ) RAM-LOW ${ma}G available: autosolve refused" >> "$PENP/master/leases/disk-low.log"; echo "only ${ma} GB RAM available: refused (RAM_MIN_G)" >&2; exit 75; }
+# the unit's shape from its statement (size_dispatch.py, owner 2026-11-30): routes below match the shape OR the title (titles get
+# renamed; the shape does not); "unknown" falls through to the title tests and autosolve.py as before
+rt=$(python3 -I "$T/size_dispatch.py" "$lease" 2>/dev/null); echo "${rt:-ROUTE ? (size_dispatch failed)}" >&2
+route=$(echo "$rt" | awk '{print $2}'); rn=$(echo "$rt" | grep -oP " n=\K\S+"); rtab=$(echo "$rt" | grep -oP " table=\K\S+"); rex=$(echo "$rt" | grep -oP " extra=\K\S+")
 export SLOTS_RANGE=${SLOTS_RANGE:-0-13}   # Orchestrator 2026-11-27: all 14 cores while no Research runs (0-7 when one holds 8-13)
 if [ -n "$wt" ]; then exec 7>"$wt.lock"; flock -w 1800 7 || { echo "worktree busy for 30 min" >&2; exit 2; }
 else
@@ -44,7 +48,7 @@ python3 -I "$T/sparse_wt.py" "$wt" "$lease" || { echo "sparse checkout of $wt fa
 vstep=$(python3 -I -c 'import json,sys; g=json.load(open(sys.argv[1]))["gap"]; print(g["id"] if g.get("kind") == "value" else "")' "$lease")
 if [ -n "$vstep" ]; then
   id=$vstep
-  python3 -I -c 'import json,re,sys; g=json.load(open(sys.argv[1]))["gap"]; sys.exit(0 if re.fullmatch(r"The (six|7)-input function with table [0-9]+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", g.get("title", "")) else 3)' "$lease" || { echo "$id: value step of another family" >&2; exit 3; }
+  python3 -I -c 'import json,re,sys; g=json.load(open(sys.argv[1]))["gap"]; sys.exit(0 if re.fullmatch(r"The (six|7)-input function with table [0-9]+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", g.get("title", "")) else 3)' "$lease" || { [ "$route" = value ] && { [ "$rn" = 6 ] || [ "$rn" = 7 ]; }; } || { echo "$id: value step of another family" >&2; exit 3; }
   mkdir -p "$wt/.pnp"; python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); [d["gap"].pop(k, None) for k in ("file", "module", "value")]; json.dump(d, open(sys.argv[2], "w"), indent=1)' "$lease" "$wt/.pnp/$id.json"
 else
 read -r id file mod < <(python3 -I -c 'import json,sys; g=json.load(open(sys.argv[1]))["gap"]; print(g["id"], g["file"], g["module"])' "$lease") || { echo "lease JSON unreadable: $lease" >&2; exit 3; }
@@ -57,26 +61,36 @@ if [ -n "$vstep" ]; then   # value family (Orchestrator 2026-11-29): a monotone 
   # engine (sol_fit.py --value, VALUE_SOL_S 3000: M = 12 takes 3-4 compiles of ~7 min (78405: 1456 s); k = M proved for every AND/OR/NOT circuit), anything else to value6_gen.py (exact k by CEGAR,
   # gate-elimination chain + LRAT leaf, k <= 8); sol_gen exits 3 at once when the table is not monotone, M <= 8 or M > 12
   v7t=$(python3 -I -c 'import json,re,sys; m=re.match(r"The 7-input function with table (\d+) ", json.load(open(sys.argv[1]))["gap"].get("title", "")); print(m[1] if m else "")' "$lease")
+  [ -z "$v7t" ] && [ "$route" = value ] && [ "$rn" = 7 ] && v7t=$rtab   # a renamed title: the table from the statement
   if [ -n "$v7t" ]; then   # seven inputs (owner's order 2026-11-30, ~2,500 units): value7_gen.py on PR 101717's live-set engine, monotone tables,
     # k = AND/OR size; the witness value7_cache.py kept for this table (master/leases/value7/<T>.json, whose file compiled on the box) first
     w7=$PENP/master/leases/value7/$v7t.json; [ -f "$w7" ] || w7=
-    vo=$(timeout "${VALUE7_S:-300}" ${core:+taskset -c $core} python3 -I "$T/value7_gen.py" "$lease" ${w7:+--witness "$w7"} "$wt/.pnp/$id.value.lean"); rc=$?
+    wc7=$PENP/master/leases/value7/$v7t.cole.json; [ -f "$wc7" ] || wc7=
+    rc=3; [ -n "$wc7" ] && [ -z "$w7" ] || {   # only a cole witness kept: its engine directly (Harness2: never the engine whose file did not compile)
+    vo=$(timeout "${VALUE7_S:-300}" ${core:+taskset -c $core} python3 -I "$T/value7_gen.py" "$lease" ${w7:+--witness "$w7"} "$wt/.pnp/$id.value.lean"); rc=$?; }
+    if [ $rc = 3 ] && [ "${VALUE_COLE:-1}" = 1 ]; then   # not monotone (Harness4 2026-11-30): Cole's engine (cole_gen.py, NOT free, k = lst's least G,
+      # exact by the rejection at k-1), the cache's rows first (master/leases/value7/<T>.cole.json, a file that compiled)
+      vo=$(timeout "${VALUE7_S:-300}" ${core:+taskset -c $core} "$T/capmem" -m 4G "$T/sat-venv/bin/python" -I "$T/cole_gen.py" "$lease" ${wc7:+--witness "$wc7"} "$wt/.pnp/$id.value.lean"); rc=$?
+    fi
     [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc
   else
   rc=3; [ "${VALUE_SOL:-1}" = 1 ] && { so=$(timeout "${VALUE_SOL_S:-3000}" python3 -I "$T/sol_fit.py" "$lease" "$wt/.pnp/$id.value.lean" --value 2>&1); rc=$?
     echo "$so" | tail -4 >&2; vo=$(echo "$so" | grep -oE "^k=[0-9]+ module=[A-Za-z0-9_.]+" | tail -1); [ $rc = 0 ] && [ -z "$vo" ] && rc=1; }
   [ $rc = 124 ] && exit 2; [ $rc = 3 ] || [ $rc = 0 ] || exit 2   # Sol fit failed (k < M, or a bound the fit cannot lower): out_of_time
   if [ $rc = 3 ]; then
-  vo=$(timeout "${VALUE_S:-300}" ${core:+taskset -c $core} "$T/capmem" -m 2G "$T/sat-venv/bin/python" -I "$T/value6_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?
+  rc=2; [ "${VALUE_COLE:-1}" = 1 ] && {   # Cole's engine first (Harness4 2026-11-30: cole_gen.py, L_meta_70857 #75192: 128 point pairs, NOT
+    # free, ~28 KB, 11-30 s / 3-4 GB; 13 of the 18 value6 k = 8 "nofit" tables, where value6_gen's LRAT leaf passes 3.2 MB); free-NOT size < k: exit 2 in seconds
+    vo=$(timeout "${COLE_S:-180}" ${core:+taskset -c $core} "$T/capmem" -m 4G "$T/sat-venv/bin/python" -I "$T/cole_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?; }
+  [ $rc = 0 ] || { vo=$(timeout "${VALUE_S:-300}" ${core:+taskset -c $core} "$T/capmem" -m 2G "$T/sat-venv/bin/python" -I "$T/value6_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?; }
   [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc
   fi
   fi
-  k=${vo#k=}; k=${k%% *}; echo "value6_gen: $vo" >&2
+  k=${vo#k=}; k=${k%% *}; echo "value generator: $vo" >&2
   vo=$(cd "$wt" && tools/pnp.sh value "$id" "$k" 2>&1) || { echo "pnp.sh value $id $k: $vo" >&2; exit 1; }
   case $vo in *"exists already"*) [ -z "$dry" ] && { echo "$id: its file for k = $k is already on main" >&2; exit 5; } ;; esac
   read -r file mod < <(python3 -I -c 'import json,sys; g=json.load(open(sys.argv[1]))["gap"]; print(g["file"], g["module"])' "$wt/.pnp/$id.json")
   cp "$wt/.pnp/$id.value.lean" "$wt/$file"
-elif grep -qE '"title": "Side-(five|six) table [0-9]+: no AND/OR circuit' "$lease"; then   # Side "no" unit = the refute twin of the "an" unit id-1
+elif { [ "$route" = rep-no ] && case ${rex:-} in *ReadsBack*) true;; *) false;; esac; } || grep -qE '"title": "Side-(five|six) table [0-9]+: no AND/OR circuit' "$lease"; then   # Side "no" unit = the refute twin of the "an" unit id-1
   # (Master / Harness4 2026-11-29). autosolve.py on the positive statement (liverep exact, lsr): a circuit of <= k gates = the unit is
   # false, exit 4 (grab releases statement_seems_false; the "an" unit id-1 is proved from its own lease). None at k: a 5x5 unit is
   # proved true by side_refute.py (rep_lower_gen's ¬ RepSizeAtMost, ReadsBack dropped), checked below. 6x6 with no circuit: exit 2.
@@ -87,7 +101,7 @@ elif grep -qE '"title": "Side-(five|six) table [0-9]+: no AND/OR circuit' "$leas
   [ $rc = 0 ] && { echo "a circuit of <= k gates exists: the unit is false; its 'an' twin $(echo "$id" | awk -F- '{print $1"-"$2"-"$3-1}') holds" >&2; exit 4; }
   [ $rc = 8 ] || [ $rc = 2 ] || { echo "no circuit in the time (rc=$rc): no claim" >&2; exit 2; }
   python3 -I "$T/side_refute.py" "$lease" -o "$wt/$file" || { echo "no circuit by lsr, and no proof generator (6x6, or k > |R| + 1)" >&2; exit 2; }
-elif grep -q '"title": "Table 2: for the monotone six-input' "$lease"; then   # Sol engine, M = 5-13 (sol_fit.py); M = 14: dek_fit.py
+elif [ "$route" = table2 ] || grep -q '"title": "Table 2: for the monotone six-input' "$lease"; then   # Sol engine, M = 5-13 (sol_fit.py); M = 14: dek_fit.py
   mkdir -p "$wt/.pnp"; timeout "${SOL_S:-900}" python3 -I "$T/sol_fit.py" "$lease" "$wt/$file" 2>&1 | tee "$wt/.pnp/$id.solfit.log"; rc=${PIPESTATUS[0]}
   # M >= 14 (sol_gen's live: none <= 13): Dekelsb's engine through dek_gen regen + one box compile (dek_fit.py, Harness4
   # 2026-11-30: 48533 / 47447 local 12G 10.2 / 11.7 GB); its local check waits politely (heavy_polite_acquire); T2_M14=0 to stop
@@ -100,7 +114,7 @@ elif grep -q '"title": "Table 2: for the monotone six-input' "$lease"; then   # 
   [ $rc = 124 ] && exit 2; [ $rc = 3 ] && exit 3; [ $rc = 0 ] || exit 2
   [ -n "$dry" ] && [ -z "$t2polite" ] && { git -C "$wt" checkout -q -f --detach upstream/main; git -C "$wt" clean -fdq lean/PEqualNP/Outside
     echo "$id: compiles (sol_fit, dry run, not submitted)"; exit 0; }   # sol_fit already compiled this exact file
-elif [ "${ONENOT_SOL:-1}" = 1 ] && grep -qE '"title": "(At fan-in two, one NOT gate saves nothing on edges|It is false that: Can one NOT gate shorten edge detection)' "$lease"; then   # ON by default (ONENOT_SOL=0 to stop); M = 15: baseFloor pre-check first, exit 3 when it does not fit 8G (33565)
+elif [ "${ONENOT_SOL:-1}" = 1 ] && { [ "$route" = onenot ] || grep -qE '"title": "(At fan-in two, one NOT gate saves nothing on edges|It is false that: Can one NOT gate shorten edge detection)' "$lease"; }; then   # ON by default (ONENOT_SOL=0 to stop); M = 15: baseFloor pre-check first, exit 3 when it does not fit 8G (33565)
   # one run at a time (onenot.lock; 7 parallel runs x liveg 2.2 GB left 4.6 GB free at 12:35 on 2026-11-28), inside capmem so its
   # liveg / lsg land in pnpfleet.slice; its Lean compile is a separate capmem 8G scope under heavy.lock
   # triage outside the lock (lsg, one core, ~1 min): only a unit at M = 15 queues for the lock (up to ONENOT_WAIT_S)
@@ -185,6 +199,7 @@ if [ -n "$bp" ]; then g=$(( bp / 1048576 + 3 )); [ $g -lt 8 ] && g=8; [ $g -gt 1
 # and Table 2 M >= 12 (~10 GB, Harness4: 84713's diag file 10.2 GB on the box) take heavy.gate + heavy.lock exclusive: alone
 sz=$(stat -c %s "$wt/$file" 2>/dev/null || echo 0)
 case $file in *V_*__k1[2-9].lean) sz=400000; chk_m=12G;; esac   # value Sol M = 12 (~274 KB) peaks at ~11 GB: 12G, alone
+case $file in *V_*__k11.lean) chk_m=7G; export HEAVY_MID_G=7;; esac   # value7 k = 11 peaks at 3.8-5.4 GB on the box (value7_k.tsv): 7G cap, counted as 7 GB in heavy_room
 [ "${t2m:-0}" -ge 12 ] 2>/dev/null && { sz=400000; chk_m=12G; }
 . "$T/heavy_lock.sh"; hk=; [ "$sz" -gt 102400 ] && hk=mid; [ "$sz" -gt 307200 ] && hk=big; [ -n "${t2polite:-}" ] && hk=polite   # Table 2 M = 14: after the mid queue
 [ -n "$hk" ] && "heavy_${hk}_acquire"

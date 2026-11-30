@@ -9,7 +9,8 @@ sample: k = 9-11 all compiled, 3.7-4.1 GB, ~2 min; VALUE7_CACHE_COMPILE=0 skips 
 master/leases/value7_k.tsv: `<table> <status> <k> <bytes> <peak_kb> <utc>`:
   ok      the file compiled on the box (rc 0, no error; VALUE7_CACHE_COMPILE=0: as soon as value7_gen wrote it): witness kept in master/leases/value7/<table>.json, autosolve rebuilds the same file;
   fail    it did not compile (k above the true value, or the engine needs restriction bounds there), or past the cap;
-  nomono  table not monotone (35 of 2,470 titles): no route;  nowit  lst found no AND/OR circuit;  err  measured again.
+  nomono  table not monotone (35 of 2,470 titles) and VALUE7_COLE=0 (default 1: measured once more by cole_gen.py, Cole's engine, NOT free; witness
+          and rows kept in master/leases/value7/<table>.cole.json; autosolve picks the engine by the witness file kept);  nocole  cole_gen made no file;  nowit  lst found no AND/OR circuit;  err  measured again.
 board_watch offers value7 units only for `ok` tables. Box down: witnesses are made locally, no compile, nothing marked ok.
 """
 import json, os, re, subprocess, sys, tempfile, time
@@ -49,10 +50,15 @@ def tables(board):
 
 def gen(T, d, box):
     """file + witness for T in d; returns (k, path, witness path) or (status, None, None)"""
-    if not monotone(T): return "nomono", None, None
     ident = "V_meta_%d" % (T % 10 ** 9)
-    out, wit = os.path.join(d, ident + ".lean"), os.path.join(d, ident + ".json")
-    cmd = [sys.executable, "-I", os.path.join(HERE, "value7_gen.py"), "--table", str(T), "--id", "L-meta-%d" % (T % 10 ** 9), "--witness-out", wit, out]
+    if not monotone(T):   # Harness4 2026-11-30: Cole's engine (cole_gen.py, NOT free); VALUE7_COLE=0 keeps them "nomono"
+        if os.environ.get("VALUE7_COLE", "1") != "1": return "nomono", None, None
+        out, wit = os.path.join(d, ident + ".lean"), os.path.join(d, ident + ".cole.json")
+        cmd = [os.path.join(HERE, "sat-venv", "bin", "python"), "-I", os.path.join(HERE, "cole_gen.py"), "--table", str(T), "--n", "7",
+               "--id", "L-meta-%d" % (T % 10 ** 9), "--witness-out", wit, out]
+    else:
+        out, wit = os.path.join(d, ident + ".lean"), os.path.join(d, ident + ".json")
+        cmd = [sys.executable, "-I", os.path.join(HERE, "value7_gen.py"), "--table", str(T), "--id", "L-meta-%d" % (T % 10 ** 9), "--witness-out", wit, out]
     if box:
         r = subprocess.run([os.path.join(HERE, "rrun.sh"), "-m", "2G", "-t", "6m", "-o", "%s,%s" % (out, wit), "--"] + cmd,
                            capture_output=True, text=True, env=dict(os.environ, RRUN_NOSYNC="1"))
@@ -61,6 +67,7 @@ def gen(T, d, box):
         c = subprocess.run([os.path.join(HERE, "slots"), "1"], capture_output=True, text=True).stdout.strip()
         r = subprocess.run((["taskset", "-c", c] if c else []) + [os.path.join(HERE, "capmem"), "-m", "2G", "-t", "6m"] + cmd, capture_output=True, text=True)
     m = re.search(r"^k=(\d+) module=PEqualNP\.Outside\.(\S+)", r.stdout, re.M)
+    if r.returncode in (2, 3) and wit.endswith(".cole.json"): return "nocole", None, None   # Cole's engine cannot (free-NOT size < k, or no sample)
     if r.returncode == 2: return "nowit", None, None
     if r.returncode or not m or not os.path.exists(out): return "err", None, None
     k = int(m[1]); f = os.path.join(d, m[2] + ".lean"); os.rename(out, f)
@@ -75,13 +82,13 @@ def main(a):
                           {"title": "The 7-input function with table 3 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "offerable": False, "points": 102},
                           {"title": "The six-input function with table 5 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "offerable": True}]}
             ts = tables(b); assert ts == [340282365574059700407286202046028447744, 3], ts
-            assert gen(3, d, False)[0] == "nomono"
+            os.environ["VALUE7_COLE"] = "0"; assert gen(3, d, False)[0] == "nomono"; del os.environ["VALUE7_COLE"]
             open(TSV, "w").write("3 nomono - - - x\n9 err - - - x\n"); assert set(load()) == {"3", "9"}
         print("value7_cache demo ok"); return
     j = int(a[a.index("-j") + 1]) if "-j" in a else 8   # 24 parallel rrun ssh connections tripped the box sshd (MaxStartups 10): box.down, rcompile refused 5 min
     mx = int(a[a.index("--max") + 1]) if "--max" in a else 10 ** 9
     board = json.load(open(a[a.index("--board") + 1] if "--board" in a else os.path.join(L, "board.json")))
-    have = {t for t, v in load().items() if v[0] != "err"}
+    have = {t for t, v in load().items() if v[0] != "err" and not (v[0] == "nomono" and os.environ.get("VALUE7_COLE", "1") == "1")}   # nomono: once more, by cole
     todo = [T for T in tables(board) if str(T) not in have][:mx]
     box = box_up()
     if not box and os.environ.get("VALUE7_CACHE_COMPILE", "1") == "1":   # nothing can be marked ok without the box: no local witnesses
@@ -108,11 +115,11 @@ def main(a):
             if not f: fo.write("%d %s - - - %s\n" % (T, k, now())); continue
             sz = os.path.getsize(f)
             if not gate:   # file written by value7_gen: ok (autosolve's local check is the test)
-                os.replace(w, os.path.join(WD, "%d.json" % T)); fo.write("%d ok %d %d - %s\n" % (T, k, sz, now())); continue
+                os.replace(w, os.path.join(WD, ("%d.cole.json" if w.endswith(".cole.json") else "%d.json") % T)); fo.write("%d ok %d %d - %s\n" % (T, k, sz, now())); continue
             if f not in comp: fo.write("%d err %d %d - %s\n" % (T, k, sz, now())); continue   # box down / no result: again next run
             rc, peak, errs = comp[f]
             ok = rc == 0 and errs == 0
-            if ok: os.replace(w, os.path.join(WD, "%d.json" % T))
+            if ok: os.replace(w, os.path.join(WD, ("%d.cole.json" if w.endswith(".cole.json") else "%d.json") % T))
             fo.write("%d %s %d %d %s %s\n" % (T, "ok" if ok else "fail", k, sz, peak, now()))
     ok = sum(1 for f, c in comp.items() if c[0] == 0 and c[2] == 0) if gate else len(files)
     log("ok %d (%s), %d tables" % (ok, "compiled on the box" if gate else "files written", len(todo)))

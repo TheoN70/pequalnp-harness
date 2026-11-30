@@ -23,6 +23,9 @@ test: bfcirc
 	bash heavy_lock.sh --demo
 	python3 -I value7_gen.py --demo
 	python3 -I value7_cache.py --demo
+	python3 -I value7_wit.py --demo
+	python3 -I cole_engine.py --demo
+	python3 -I size_dispatch.py --demo
 	python3 -I board_watch.py --demo
 	./bfcirc 3 3 0xe8 | grep -q NONE && ./bfcirc 3 4 0xe8 | grep -q FOUND && ./bfcirc --two-lit 5 203 6 | grep -q NONE && ./bfcirc --two-lit 5 203 7 | grep -q FOUND && echo "bfcirc ok"
 
