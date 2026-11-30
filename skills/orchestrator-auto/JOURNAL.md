@@ -571,3 +571,4 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - Tier 1: fresh tables get a quick sweep at G ≤ 11, 8 s, 28 at once (171 in 65 s, 88 k = 11).
   - Tier 2: the slow race on misses, only on idle box time, ≤ 56 per pass.
   - The slow race finds ~8% (below the 20% bar), so it is kept only as a free extra (~1-2k pts a wave).
+- 12:55 The box ran 5 h 20 min (hand start 07:30) and box_auto never stopped it: the 1-min box.up probe (`rrun … true`) and loop runs with 0 work counted as jobs. Master stops it by hand. Harness2's two fixes: (1) idle ignores the probe and 0-work runs; (2) a start trigger on ≥ 12 offerable value7 tables with no verdict. Without (2) there is a deadlock: box off → no witness → no offer → no start. Until (2) is live, Master starts the box by hand on a value7 `wave`. Value7 batches came at 08:20, 09:50 and 11:50; the next is likely ~13:50.
