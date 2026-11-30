@@ -466,3 +466,4 @@ PAUSED by the owner at 07:56 UTC on 2026-11-27 (collector off, lanes closed, lan
   - Table 2 M=12 (box fit at 16G, local check at 12G alone; 84713 dry 5:09);
   - the fit overhead fix: it was ~29 'live' calls via rrun at 1.7 s each, now local first (sol_gen 51 s → 1.15 s).
   Master: M=12 Table 2 back in, at most 1 M=12 across both families, box up only. Harness2 measures concurrency and OOM over the current wave (19 held at 23:31; oom_kill baseline 4).
+- 00:27 UTC Harness4: Table 2 M 5-11 healthy live (7/7 at M 10-11). M ≥ 14 port: 48533 with every search-output section from our code compiles on the box (11:36, 11.26 GB); the instance and witness section and a 47447 dry pass are left. Condition before live: local check peak ≤ 9 GB (12G cap).
