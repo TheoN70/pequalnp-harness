@@ -64,14 +64,26 @@ def value6_ok():   # tables whose file value6_gen.py writes (value6_cache.py, le
     except OSError: return set()
     return {t for t, (v, k) in last.items() if v == "ok" or (v == "sol" and k.isdigit() and int(k) <= 12)}   # sol M = 12: roots in 8 parts, ~11 GB   # ok: value6_gen (k <= 8); sol: sol_gen --value (monotone, k = M <= 12)
 
-def value7_ok():   # tables whose value7_gen.py file compiled on the box (value7_cache.py; last line of a table wins)
+def value7_ok():   # value7_cache.py verdicts by table (last line of a table wins): ok / fail / nomono / nocole / nowit / err
     last = {}
     try:
         for l in open(os.path.join(LEASES, "value7_k.tsv")):
             t = l.split()
             if len(t) >= 2: last[t[0]] = t[1]
-    except OSError: return set()
-    return {t for t, v in last.items() if v == "ok"}
+    except OSError: pass
+    return last
+
+def mono7(T):   # monotone 7-input table (value7_gen's route)
+    return all(not T >> r & 1 or T >> (r | 1 << i) & 1 for r in range(128) for i in range(7))
+
+def value7_offer(T, v7):
+    """Orchestrator 2026-11-30 08:22 (the compile gate lost the race: 34 of 42 ok tables gone before the pass ended):
+    offer an `ok` table, and any monotone table the cache has not judged (or judged err); never fail / nomono / nocole /
+    nowit. Returns the rank boost: ok first (+1000 on the points column, which board_loop only sorts by), else 0."""
+    st = v7.get(str(T))
+    if st == "ok": return 1000
+    if st in (None, "err") and mono7(T): return 0
+    return None
 
 T2_TSV = os.path.join(LEASES, "table2_m.tsv")
 def t2_table(title):
@@ -109,12 +121,15 @@ def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None):
         f = family(g.get("title")); gid = g.get("id", "")
         if not f or gid in skip or not re.fullmatch(r"L-[a-z]+-\d+", gid): continue
         if f == "value6" and re.search(r"table (\d+)", g["title"])[1] not in vok: continue
-        if f == "value7" and re.search(r"table (\d+)", g["title"])[1] not in v7ok: continue
+        boost = 0
+        if f == "value7":
+            boost = value7_offer(int(re.search(r"table (\d+)", g["title"])[1]), v7ok)
+            if boost is None: continue
         if f == "table2" and t2_table(g["title"]) not in t2ok: continue
         if g.get("offerable") is True: tag = f
         elif soon and epoch(g.get("frees_at")) is not None and 0 <= epoch(g.get("frees_at")) - now <= 600: tag = f + " soon"
         else: continue
-        out.append((g.get("points") or 0, gid, tag))
+        out.append(((g.get("points") or 0) + boost, gid, tag))
     return sorted(out, key=lambda r: (-r[0], r[1]))
 
 def demo():
@@ -129,13 +144,19 @@ def demo():
         {"id": "L-meta-9", "title": "The six-input function with table 16755827685242472576 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 134, "offerable": True},
         {"id": "L-meta-10", "title": "The 7-input function with table 340282365574059700407286202046028447744 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 102, "offerable": True},
         {"id": "L-meta-7", "title": "Table 2: for the monotone six-input f with table 1 * 2^32 + 3: each AND/OR/NOT circuit ...", "points": 80, "offerable": True}]}
-    r = pick(b, {"L-meta-5"}, soon=True, now=1000, vok={"12885295103"}, t2ok={str(2 ** 32 + 3)}, v7ok=set())   # 77161's table (k >= 9) not in the cache: never offered
+    r = pick(b, {"L-meta-5"}, soon=True, now=1000, vok={"12885295103"}, t2ok={str(2 ** 32 + 3)}, v7ok={"340282365574059700407286202046028447744": "fail"})   # 77161's table (k >= 9) not in the cache: never offered
     assert [x[1] for x in r] == ["L-meta-8", "L-meta-7", "L-meta-2", "L-meta-1", "L-meta-4"], r
     assert r[4][2] == "onenot-pos soon" and r[1][2] == "table2" and r[0][2] == "value6"
-    assert "L-meta-9" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set())] and "L-meta-8" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set())]
-    assert "L-meta-7" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set())]   # Table 2 with M unmeasured or out of 9..13: never offered
-    assert [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={"340282365574059700407286202046028447744"}) if x[2] == "value7"] == ["L-meta-10"]
-    assert not [x for x in pick(b, set(), vok=set(), t2ok=set(), v7ok=set()) if x[2] == "value7"]   # not compiled on the box: never offered
+    assert "L-meta-9" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={})] and "L-meta-8" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={})]
+    assert "L-meta-7" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={})]   # Table 2 with M unmeasured or out of 9..13: never offered
+    T10 = "340282365574059700407286202046028447744"
+    assert [(x[0], x[1]) for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={T10: "ok"}) if x[2] == "value7"] == [(1102, "L-meta-10")]   # ok first
+    assert [(x[0], x[1]) for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={}) if x[2] == "value7"] == [(102, "L-meta-10")]   # monotone, not judged: offered
+    assert [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={T10: "err"}) if x[2] == "value7"] == ["L-meta-10"]
+    for st in ("fail", "nomono", "nocole", "nowit"):
+        assert not [x for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={T10: st}) if x[2] == "value7"], st
+    b2 = {"gaps": [{"id": "L-meta-11", "title": "The 7-input function with table 3 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 172, "offerable": True}]}
+    assert not pick(b2, set(), vok=set(), t2ok=set(), v7ok={})   # table 3 = x0 AND NOT ... not monotone, not judged: not offered
     print("board_watch demo ok")
 
 if __name__ == "__main__":

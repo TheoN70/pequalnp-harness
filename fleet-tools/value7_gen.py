@@ -147,11 +147,14 @@ def lean(T, k, gates, ident):
 
 def generate(gid, T, k=None, gates=None, vmax=16):
     if not monotone(T): log("table not monotone"); sys.exit(3)
+    cached = gates is not None
     if gates is None:
         gates = witness(T, vmax)
         if gates is None: log("lst: no AND/OR circuit within", vmax); sys.exit(2)
     k = k or len(gates)
     if len(gates) != k: log("witness has %d gates, k = %d" % (len(gates), k)); sys.exit(2)
+    if k > int(os.environ.get("VALUE7_KMAX", "12")) and not cached:   # k = 13 peaked at 17 GB and failed (value7_k.tsv): out_of_time
+        log("k = %d > VALUE7_KMAX (no cached ok witness): not tried" % k); sys.exit(2)
     ident = "V_%s__k%d" % (gid[2:].replace("-", "_"), k)
     return k, ident, lean(T, k, gates, ident), gates
 
