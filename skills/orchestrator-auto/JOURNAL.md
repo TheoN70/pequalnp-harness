@@ -552,3 +552,4 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - Checks at once max 6. Slice peak 15.5 / 20 GB, MemAvailable min 4.6 GB (with a k = 12 big check), 1 OOM (104825, k = 12, now gated).
   - 27 units waited for a mid slot (~250 s median).
   - Condition added for 6 mid slots: MemAvailable ≥ 6 GB over the hour, measured with a k = 12 check included.
+- 09:50 value7 post-wave review in WAVES.md. Lag 4 h 28 min; 39 PRs (91% once covered), all open in the check queue. Cause: no n+1 route ready and no reaction at night. Fixes F1-F5 are live (family_react, dispatcher + build ahead, no compile gate, 5 check slots, k ≥ 12 / heavy tables gated), each with its measure. French summary sent to the owner.
