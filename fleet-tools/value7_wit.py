@@ -53,16 +53,22 @@ def by_verdict(board, have, states, min_age=0, now=None):   # offerable monotone
 def retries(board, have, now=None): return by_verdict(board, have, ("nowit11",), RETRY_MIN * 60, now)
 
 def todo(board, v, have):
-    out = []
+    out = []; vms = {}
     for x in board.get("gaps", []):
         m = tmatch(x.get("title", ""))
         if not m or x.get("offerable") is not True: continue
         T = int(m[1])
         if str(T) in have or v.get(str(T)) in BAD or not monotone(T): continue
-        out.append((-(x.get("points") or 0), T, x.get("value_max") if type(x.get("value_max")) is int else 16))
+        # newest L-meta id first, across value7 and table2-7 (Orchestrator 2026-11-30: value7 is 84% taken by others at lease
+        # time, table2-7 is fresh; Master orders the board the same way), points as the tie-break
+        nid = int((re.search(r"(\d+)$", x.get("id") or "") or [0, 0])[1])
+        out.append((-nid, -(x.get("points") or 0), T))
+        if TITLE.match(x.get("title", "")):   # value_max per table: the smallest of its value ids (Harness2); table2-7 ids only: 16
+            vm = x.get("value_max") if type(x.get("value_max")) is int else 16
+            vms[T] = min(vms.get(T, vm), vm)
     seen, res = set(), []
-    for _, T, vm in sorted(out):
-        if T not in seen: seen.add(T); res.append((T, vm))
+    for _, _, T in sorted(out):   # a table ranks by its newest id (the first seen)
+        if T not in seen: seen.add(T); res.append((T, vms.get(T, 16)))
     return res
 
 def judge(T, vm, wit, miss="nowit11"):
@@ -106,6 +112,12 @@ def main(a):
         assert r == [(340282366920938363131533567160894881792, 16)], r   # non-monotone, judged bad, witness kept, not offerable: skipped
         for st in ("nowit", "nowit11q", "nowit11", "nowit11b"):   # never tier 1
             assert not [r for r in todo(b, {"340282366920938363131533567160894881792": st}, set()) if r[0] == 340282366920938363131533567160894881792], st
+        bi = {"gaps": [{"id": "L-meta-100", "title": b["gaps"][0]["title"], "offerable": True, "points": 170},
+                       {"id": "L-meta-114407", "title": "Increasing seven-input function with table 311916375787268083700097033990675417224: each fan-in-two AND/OR/NOT circuit for it has an AND/OR one no larger", "offerable": True, "points": 39}]}
+        assert [T for T, _ in todo(bi, {}, set())] == [311916375787268083700097033990675417224, 340282365574059700407286202046028447744]   # newest id first, either family
+        bi["gaps"] += [{"id": "L-meta-120000", "title": b["gaps"][0]["title"], "offerable": True, "points": 100, "value_max": 10},
+                       {"id": "L-meta-90", "title": b["gaps"][0]["title"], "offerable": True, "points": 100, "value_max": 12}]
+        assert todo(bi, {}, set()) == [(340282365574059700407286202046028447744, 10), (311916375787268083700097033990675417224, 16)]   # newest id of the table; smallest value_max
         global L
         with tempfile.TemporaryDirectory() as dd:
             L0, L = L, dd
