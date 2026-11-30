@@ -95,12 +95,35 @@ def lst_mono(T, G, secs, seed):
     g = [(m[2].lower(), int(m[3]), int(m[4])) for m in re.finditer(r"^w(\d+) = (AND|OR)\(w(\d+),w(\d+)\)", o, re.M)]
     return g if len(g) == G and all(evaluate(g, r) == T >> r & 1 for r in range(R)) else None
 
+def lst_race(T, G, secs, seeds):   # `seeds` lst runs at once; the first valid G-gate circuit stops the others
+    import time as _t
+    ps = [subprocess.Popen([os.path.join(HERE, "lst"), "0", str(G), str(s + 1), str(secs), str(N), str(T >> 64), str(T & (2 ** 64 - 1))],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) for s in range(seeds)]
+    found, t_end = None, _t.time() + secs + 10
+    try:
+        while ps and found is None and _t.time() < t_end:
+            for p in list(ps):
+                if p.poll() is None: continue
+                ps.remove(p); o = p.stdout.read()
+                if "FOUND" not in o: continue
+                g = [(m[2].lower(), int(m[3]), int(m[4])) for m in re.finditer(r"^w(\d+) = (AND|OR)\(w(\d+),w(\d+)\)", o, re.M)]
+                if len(g) == G and all(evaluate(g, r) == T >> r & 1 for r in range(R)): found = g; break
+            else: _t.sleep(0.2)
+    finally:
+        for p in ps: p.kill(); p.wait()
+    return found
+
 def witness(T, vmax):
-    """least G where lst (AND/OR) finds a circuit, going down (LST_S s per try, 2 seeds at the edge)"""
-    secs = int(os.environ.get("LST_S", "8")); best = None
-    for G in range(min(vmax, 16), 0, -1):
-        g = lst_mono(T, G, secs, 1) or lst_mono(T, G, secs, 2)
-        if g is None: break   # none at the top size: none below either (107388 spent ~3 min going down from value_max 10)
+    """least G where lst (AND/OR) finds a circuit. Starts at G = min(value_max, 16, VALUE7_KMAX (11)) with LST_TOP_SEEDS (4)
+    seeds raced for LST_TOP_S (30) s (the first hit stops the others), then goes down (2 seeds raced, LST_S 8 s per G) while it finds one. Harness4
+    2026-11-30: starting at 16 with 8 s x 2 seeds missed often and gave up at the top: 3 of 16 tables marked nowit had an
+    11-gate witness (box, 4 seeds x 30 s at G = 11); and a witness above VALUE7_KMAX is never used (k > 11 not offered)."""
+    top = min(vmax, 16, int(os.environ.get("VALUE7_KMAX", "11")))
+    best = lst_race(T, top, int(os.environ.get("LST_TOP_S", "30")), int(os.environ.get("LST_TOP_SEEDS", "4")))
+    if best is None: return None
+    for G in range(top - 1, 0, -1):
+        g = lst_race(T, G, int(os.environ.get("LST_S", "8")), 2)
+        if g is None: break   # the engine proves >= k: the witness must be minimal as far as lst can tell
         best = g
     return best
 
