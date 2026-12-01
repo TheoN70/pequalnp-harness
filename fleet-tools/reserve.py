@@ -16,6 +16,9 @@ units we already hold a checked proof for, never one with an open PR, and never 
   reserve.py --watch                         the threads of the last 72 h: a brilliant-hq answer naming a unit and the desk showing
                                              it reserved with no PR -> "<id> <thread> <utc>" in master/leases/reserve.granted
                                              (unleased.sh then submits it as ours: see there)
+  reserve.py --tick                          what Master's loop runs: --watch every call; at most every RESERVE_PICK_MIN (30) min
+                                             also --pick (up to RESERVE_PICK (10) units), --prebuild of those, then one --post per
+                                             family with held proofs (caps above); state in master/leases/reserve/tick.last
   reserve.py --demo                          self-check of the post text, the caps and the grant parser (no network)
 """
 import json, os, re, subprocess, sys, time, datetime
@@ -206,6 +209,20 @@ def watch():
     return 0
 
 
+def tick():
+    watch()
+    st = os.path.join(RDIR, "tick.last"); os.makedirs(RDIR, exist_ok=True)
+    try: last = float(open(st).read())
+    except (OSError, ValueError): last = 0
+    if time.time() - last < 60 * float(os.environ.get("RESERVE_PICK_MIN", 30)): return 0
+    open(st, "w").write(str(time.time()))
+    ids = [g for g, _, _ in pick(mx=int(os.environ.get("RESERVE_PICK", 10)))]
+    if ids: prebuild(ids)
+    for f in sorted({v[0] for i, v in held().items() if i not in requested()}):
+        post(f, False)
+    return 0
+
+
 def demo():
     rows = [("L-meta-73143", "Side-five table 24692207: an AND/OR/NOT circuit of at most 15 gates, fan-in two", 1514, 3),
             ("L-meta-73145", "Side-five table 24692209: an AND/OR/NOT circuit of at most 11 gates, fan-in two", 1417, 4)]
@@ -237,6 +254,7 @@ def main(a):
     if a[:1] == ["--prebuild"]: return prebuild(a[1:])
     if a[:1] == ["--post"] and "--family" in a: return post(a[a.index("--family") + 1], "--dry" in a)
     if a[:1] == ["--watch"]: return watch()
+    if a[:1] == ["--tick"]: return tick()
     print(__doc__, file=sys.stderr); return 1
 
 
