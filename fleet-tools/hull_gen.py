@@ -60,6 +60,22 @@ def module(R, n, k):
     return seen
 
 
+def span(R, n, k):
+    """The same module as a set, fast: add one generator at a time, skipping those already in it (board_watch's truth test)."""
+    M = {(0,) * (n + 1)}
+    for c in R:
+        g = vec(c, n)
+        if g in M: continue
+        M = {tuple((a + t * b) % k for a, b in zip(e, g)) for e in M for t in range(k)}
+    return M
+
+
+def hull_is_rel(R, n, k):
+    """True when the 0/1 points of the hull mod k are exactly R (the "exactly" side holds)."""
+    M, Rs = span(R, n, k), set(R)
+    return not any(x not in Rs and vec(x, n) in M for x in range(2 ** n))
+
+
 def annihilator(R, n, k):
     gens = [vec(c, n) for c in R]
     return [f for f in itertools.product(range(k), repeat=n + 1)
@@ -201,7 +217,7 @@ def demo():
                 v = [sum(cj * (code >> i & 1) for cj, code in zip(c, R)) % k for i in range(n)]
                 if all(t in (0, 1) for t in v): hull.add(sum(t << i for i, t in enumerate(v)))
             res = decide(R, n, k)
-            assert (res[0] == "equal") == (hull == set(R)), (n, k, R, hull, res[0])
+            assert (res[0] == "equal") == (hull == set(R)) == hull_is_rel(R, n, k), (n, k, R, hull, res[0])
             if res[0] == "bigger":
                 x, c = res[1], res[2]
                 assert sum(c) % k == 1 and all(sum(cj * (code >> i & 1) for cj, code in zip(c, R)) % k == (x >> i & 1) for i in range(n))

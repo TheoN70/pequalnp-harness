@@ -199,6 +199,35 @@ def side_not_ok(board, todo_max=None):
     kmax = int(os.environ.get("SIDE_NOT_NOT_KMAX", "7"))
     return {x for x in keys if last.get(x) == "ok" or int(x.split(":")[1]) <= kmax}
 
+HULL_TSV = os.path.join(LEASES, "hull_truth.tsv")
+def hull_true(board, budget=None):
+    """ids of hull titles whose side holds (Harness2 2026-12-01): the title carries everything (N = the relation's bitmask over
+    the 2^n points, n, k, "exactly" or "not exactly"), so the false twin is never leased. hull_gen.hull_is_rel per (N, n, k),
+    cached in master/leases/hull_truth.tsv (`N n k exact|bigger`), at most HULL_MEASURE_S (20) s of new ones per run."""
+    sys.path.insert(0, HERE); import hull_gen as H
+    last = {}
+    try:
+        for l in open(HULL_TSV):
+            t = l.split()
+            if len(t) >= 4: last[(t[0], t[1], t[2])] = t[3]
+    except OSError: pass
+    t0, budget, out, new = time.time(), float(os.environ.get("HULL_MEASURE_S", "20")) if budget is None else budget, set(), []
+    for g in sorted(board.get("gaps") or [], key=lambda g: g.get("offerable") is not True):
+        if family(g.get("title")) != "hull": continue
+        m = re.match(r"Relation (\d+) on (\d+) classes: the 0/1 points of its hull modulo (\d+) are (not )?exactly", g["title"])
+        if not m: continue
+        key = (m[1], m[2], m[3])
+        if key not in last:
+            if time.time() - t0 > budget: continue
+            n, N, k = int(m[2]), int(m[1]), int(m[3])
+            last[key] = "exact" if H.hull_is_rel([c for c in range(2 ** n) if N >> c & 1], n, k) else "bigger"; new.append(key)
+        if (last[key] == "exact") != bool(m[4]): out.add(g["id"])
+    if new:
+        try:
+            with open(HULL_TSV, "a") as f: f.write("".join("%s %s %s %s\n" % (k + (last[k],)) for k in new))
+        except OSError: pass
+    return out
+
 NS_TSV = os.path.join(LEASES, "notsave_m.tsv")
 def notsave_ok(board, budget=None):
     """notsave titles whose table notsave_gen covers (n = 4: M 1..3, n = 5: M 6..10); M measured once per table (cached)"""
@@ -224,7 +253,7 @@ def notsave_ok(board, budget=None):
     rng = {"4": (1, int(os.environ.get("NOTSAVE4_MAX", "10"))), "5": (4, int(os.environ.get("NOTSAVE5_MAX", "10")))}   # 90d5acb: four inputs M >= 4 by the 4 -> 5 lift, five inputs M 4 / 5 with fewer roots
     return {k for k, v in last.items() if v.isdigit() and rng[k[0]][0] <= int(v) <= rng[k[0]][1]}
 
-def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits7=None, shapes=None, nsok=None, reserved=False, snok=None):
+def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits7=None, shapes=None, nsok=None, reserved=False, snok=None, hok=None):
     # reserved=True (unleased.py --list, owner 2026-12-01): only `reserved` units of covered families, same gates, tag '<family> reserved'
     now = now or time.time(); out = []; vok = value6_ok() if vok is None else vok; v7ok = value7_ok() if v7ok is None else v7ok
     v7w = None
@@ -243,6 +272,9 @@ def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits
             boost = table2_7_offer(int(re.search(r"table (\d+)", g["title"])[1]), v7ok, v7w)
             if boost is None: continue
         if f == "table2" and t2_table(g["title"]) not in t2ok: continue
+        if f == "hull":
+            if hok is None: hok = hull_true(board)
+            if gid not in hok: continue
         if f == "side-not":
             if snok is None: snok = side_not_ok(board)
             m = re.search(r"table (\d+): an AND/OR/NOT circuit of at most (\d+) gates", g["title"])
@@ -279,6 +311,17 @@ def demo():
     assert family(sn % 11) == "side-not" and family(sn % 7) == "side-not" and family(sn % 18) == "side-not"
     assert family("Relation 48573 on 4 classes: the 0/1 points of its hull modulo 2 are not exactly the relation") == "hull"
     assert family("Relation 15 on 2 classes: the 0/1 points of its hull modulo 4 are exactly the relation") == "hull"
+    import tempfile
+    global HULL_TSV
+    o_h = HULL_TSV
+    with tempfile.TemporaryDirectory() as d:   # 3632's relation (48573 on 4 classes, mod 2) has a bigger hull: only the refute is true
+        HULL_TSV = os.path.join(d, "h.tsv")
+        hb = {"gaps": [{"id": "L-lib-3631", "title": "Relation 48573 on 4 classes: the 0/1 points of its hull modulo 2 are exactly the relation", "offerable": True},
+                       {"id": "L-lib-3632", "title": "Relation 48573 on 4 classes: the 0/1 points of its hull modulo 2 are not exactly the relation", "offerable": True},
+                       {"id": "L-lib-3511", "title": "Relation 15 on 2 classes: the 0/1 points of its hull modulo 2 are exactly the relation", "offerable": True}]}
+        assert hull_true(hb) == {"L-lib-3632", "L-lib-3511"}
+        assert "48573 4 2 bigger" in open(HULL_TSV).read() and hull_true(hb, budget=0) == {"L-lib-3632", "L-lib-3511"}   # from the cache
+    HULL_TSV = o_h
     assert family(sn % 8) is None and family("It is false that: " + sn % 11) is None and family((sn % 11).replace("an AND", "no AND")) is None
     rb = {"gaps": [{**b["gaps"][0], "offerable": False, "reason": "reserved"}, {**b["gaps"][1], "offerable": False, "reason": "at_cap"}, b["gaps"][4]]}
     assert [(x[1], x[2]) for x in pick(rb, set(), reserved=True, vok=set(), t2ok=set(), v7ok={})] == [("L-meta-1", "one-a-side reserved")]
