@@ -666,3 +666,4 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - Plan: hull_gen.py, BFS of the ZMod k module of (1, p).
   - Order: the refute side first (~45 min), then the prove side (annihilator functionals) in a second commit.
   - family_watch's miss goes to Harness4.
+- 12:45 **Hull live** (Harness2 f463e83, both sides at once: BFS span, witness or annihilator certificates, route + autosolve + board_watch `hull` + board_filter trickle). The first BURST at 12:43 had 315 hull units on offer. Asked: board_watch decides the true side from the title alone (BFS in ms) and offers only that side, cached in hull_side.tsv. Posted 12:20 → covered 12:43: **23 min**.
