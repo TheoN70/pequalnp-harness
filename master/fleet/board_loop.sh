@@ -25,8 +25,13 @@ while true; do
   [ -e $S/pause.until ] && [ "$(date +%s)" -lt "$(cat $S/pause.until)" ] && { sleep 60; continue; }
   Q=$S/queue.until; if [ -e $Q ]; then [ "$(date +%s)" -lt "$(cat $Q)" ] && { sleep 60; continue; }; lim=1; fi
   python3 -I $D/rr_sort.py $S/board.cand $S/famcold.tsv   # round robin across families, cold ones skipped (Orchestrator 16:2x)
+  # pass.list: this pass's order. After a "held" / PR-open refusal the next ~5 ids of the same run (same family, id within +12) go to
+  # the end of the list (Orchestrator 2026-12-01: others lease in order, the held ones cluster right after a refusal); appended
+  # lines carry "D" and are tried normally then; nothing is dropped, the next pass sees them again.
+  cp $S/board.cand $S/pass.list; : > $S/pass.defer; pb=0
   while read -r id pts fam _key; do
     [ "$k" -lt "$lim" ] || break
+    if [ "$_key" != D ] && grep -qx "$id" $S/pass.defer; then echo "$id $pts $fam D" >> $S/pass.list; pb=$((pb+1)); continue; fi
     held=$(grep -l . master/leases/busy-* 2>/dev/null | wc -l); [ "$held" -lt $((cap-3)) ] || break
     if [ "$fam" = table2 ]; then   # cap: at most 2 Table 2 held at once (68 leased since 20:40, 0 PRs, box load 37; Orchestrator 21:27)
       t2=0; for f in master/leases/busy-*; do i=$(cat "$f" 2>/dev/null); [ -n "$i" ] && grep -q '"title": "Table 2:' "master/leases/$i.json" 2>/dev/null && t2=$((t2+1)); done
@@ -60,9 +65,11 @@ except Exception: print("")'); k=$((k+1))
     case "$r" in *"another handle's PR"*) echo "$id 0" >> $NC; echo pr >> $RC;;
                  *"(held)"*|*resting_after_submit*|*"already looked"*) echo "$id $((now+1800))" >> $NC;;
                  leased*) echo ok >> $RC;; esac   # only lease outcomes (leased / another handle's PR) feed the precheck window
+    case "$r" in *"another handle's PR"*|*"(held)"*) n0=${id##*-}; awk -v f="$fam" -v n="$n0" -v p="${id%-*}-" '$3==f && index($1,p)==1 {m=substr($1,length(p)+1)+0; if (m>n && m<=n+12) print m, $1}' $S/board.cand | sort -n | head -5 | cut -d" " -f2 >> $S/pass.defer;; esac
     case "$r" in leased*) rm -f $Q;; *"check queue"*) echo $(( $(date +%s) + 300 )) > $Q; echo "PAUSE-QUEUE $(date -u +%T) $id: check-queue cap, no lease attempt for 5 min"; break;; esac
     case "$r" in *429*|*[Rr]ate*[Ll]imit*|*[Tt]oo*[Mm]any*) echo "BACKOFF $(date -u +%T) 429, 60 s"; sleep 60; break;; esac   # Orchestrator 21:06
-  done < $S/board.cand
+  done < $S/pass.list
+  [ "$pb" -gt 0 ] && echo "PUSHBACK $(date -u +%T) $pb ids moved to the end of the pass"
   # a burst pass that used its whole try budget starts again as the desk minute turns, not 60 s after it ended (Orchestrator 2026-12-01: hull batch 2, median 153 s board -> LEASED)
   if [ "${k:-0}" -ge "$lim" ] && [ "$lim" -gt 1 ]; then now=$(date +%s); w=$(( 61 - now % 60 )); [ $(( t0 + 61 - now )) -gt $w ] && w=$(( t0 + 61 - now )); sleep $w; else sleep 60; fi
 done
