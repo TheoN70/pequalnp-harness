@@ -153,18 +153,23 @@ def grow_titles(bd):
     return len(new)
 
 
+def _num(rd, f):
+    try: return float(rd(f))
+    except (OSError, ValueError): return None
+
+
 def probe_gate(now=None, L=None):
     """(ok, why): no desk/step probe while the board loop bursts (board.cand), a PAUSE-* holds (pause.until / deskhold.until in
-    the future; RESERVE_PROBE_IN_HOLD=1 lifts the deskhold one), or a 429 came in the last 5 min (ours or the collector's)."""
+    the future; during a desk hold (deskhold.until) probes go on unless RESERVE_PROBE_IN_HOLD=0), or a 429 came in the last 5 min (ours or the collector's)."""
     now, L = now or time.time(), L or LEASES
     rd = lambda p: open(os.path.join(L, p)).read().strip()
     try:
         if os.path.getsize(os.path.join(L, "board", "board.cand")) > 0: return False, "board burst under way"
     except OSError: pass
-    for f in ("board/pause.until",) + (() if os.environ.get("RESERVE_PROBE_IN_HOLD") == "1" else ("board/deskhold.until",)):
-        try:
-            if float(rd(f)) > now: return False, "%s in the future" % f
-        except (OSError, ValueError): pass
+    fut = lambda f: (lambda v: v is not None and v > now)(_num(rd, f))
+    hold = fut("board/deskhold.until")   # the desk paused new steps: the board loop sleeps, its budget is idle, and grants come from
+    if hold and os.environ.get("RESERVE_PROBE_IN_HOLD", "1") != "1": return False, "desk hold (RESERVE_PROBE_IN_HOLD=0)"   # people (Orchestrator 2026-12-01: default on)
+    if fut("board/pause.until") and not hold: return False, "board/pause.until in the future"   # a hold also sets pause.until
     try:
         if now - float(rd("reserve/probe.429")) < 300: return False, "our probe got a 429 < 5 min ago"
     except (OSError, ValueError): pass
@@ -359,8 +364,9 @@ def demo():
         assert probe_gate(now, L)[0]
         w("board/board.cand", "L-meta-1 30 table2\n"); assert not probe_gate(now, L)[0]; w("board/board.cand", "")
         w("board/pause.until", str(int(now) + 60)); assert not probe_gate(now, L)[0]; w("board/pause.until", str(int(now) - 1))
-        w("board/deskhold.until", str(int(now) + 60)); assert not probe_gate(now, L)[0]
-        os.environ["RESERVE_PROBE_IN_HOLD"] = "1"; assert probe_gate(now, L)[0]; del os.environ["RESERVE_PROBE_IN_HOLD"]
+        w("board/deskhold.until", str(int(now) + 60)); w("board/pause.until", str(int(now) + 30)); assert probe_gate(now, L)[0]   # a hold: probes go on
+        os.environ["RESERVE_PROBE_IN_HOLD"] = "0"; assert not probe_gate(now, L)[0]; del os.environ["RESERVE_PROBE_IN_HOLD"]
+        w("board/pause.until", "0")
         w("board/deskhold.until", "0"); w("reserve/probe.429", str(now - 60)); assert not probe_gate(now, L)[0]
         w("reserve/probe.429", str(now - 400)); assert probe_gate(now, L)[0]
         w("events.log", time.strftime("%H:%M:%S", time.gmtime(now - 30)) + " RATE-LIMITED stats http=429\n"); assert not probe_gate(now, L)[0]
