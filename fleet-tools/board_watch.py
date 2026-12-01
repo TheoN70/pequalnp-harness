@@ -182,7 +182,8 @@ def notsave_ok(board, budget=None):
     rng = {"4": (1, int(os.environ.get("NOTSAVE4_MAX", "10"))), "5": (4, int(os.environ.get("NOTSAVE5_MAX", "10")))}   # 90d5acb: four inputs M >= 4 by the 4 -> 5 lift, five inputs M 4 / 5 with fewer roots
     return {k for k, v in last.items() if v.isdigit() and rng[k[0]][0] <= int(v) <= rng[k[0]][1]}
 
-def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits7=None, shapes=None, nsok=None):
+def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits7=None, shapes=None, nsok=None, reserved=False):
+    # reserved=True (unleased.py --list, owner 2026-12-01): only `reserved` units of covered families, same gates, tag '<family> reserved'
     now = now or time.time(); out = []; vok = value6_ok() if vok is None else vok; v7ok = value7_ok() if v7ok is None else v7ok
     v7w = None
     t2ok = table2_ok(board) if t2ok is None else t2ok; shapes = shape_ok() if shapes is None else shapes
@@ -204,7 +205,10 @@ def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits
             if nsok is None: nsok = notsave_ok(board)
             m = re.search(r"(four|five)-input monotone function with truth table (\d+)", g["title"])
             if ("5" if m[1] == "five" else "4", m[2]) not in nsok: continue
-        if g.get("offerable") is True: tag = f
+        if reserved:
+            if g.get("reason") != "reserved" or g.get("offerable") is True: continue
+            tag = f + " reserved"
+        elif g.get("offerable") is True: tag = f
         elif soon and epoch(g.get("frees_at")) is not None and 0 <= epoch(g.get("frees_at")) - now <= 600: tag = f + " soon"
         else: continue
         out.append(((g.get("points") or 0) + boost, gid, tag))
@@ -228,6 +232,9 @@ def demo():
     sn = "Side-five table 24692207: an AND/OR/NOT circuit of at most %d gates, fan-in two, earlier wires, right on one row and one column"
     assert family(sn % 11) == "side-not" and family(sn % 7) == "side-not" and family(sn % 18) == "side-not"
     assert family(sn % 8) is None and family("It is false that: " + sn % 11) is None and family((sn % 11).replace("an AND", "no AND")) is None
+    rb = {"gaps": [{**b["gaps"][0], "offerable": False, "reason": "reserved"}, {**b["gaps"][1], "offerable": False, "reason": "at_cap"}, b["gaps"][4]]}
+    assert [(x[1], x[2]) for x in pick(rb, set(), reserved=True, vok=set(), t2ok=set(), v7ok={})] == [("L-meta-1", "one-a-side reserved")]
+    assert "L-meta-1" not in [x[1] for x in pick(rb, set(), vok=set(), t2ok=set(), v7ok={})]   # never offered as a lease target
     assert "L-meta-9" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={})] and "L-meta-8" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={})]
     import tempfile
     global T2_TSV, LEASES

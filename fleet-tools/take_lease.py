@@ -11,7 +11,9 @@ def install(src, root):
     if (not re.fullmatch(r"L-[a-z]+-\d+", gid)
             or not re.fullmatch(r"lean/PEqualNP/Outside/[A-Za-z0-9_]+\.lean", path)
             or not re.fullmatch(r"PEqualNP\.Outside\.[A-Za-z0-9_]+", module)
-            or not re.fullmatch(r"[0-9a-f-]{36}", str(lease.get("id", "")))):
+            or not (re.fullmatch(r"[0-9a-f-]{36}", str(lease.get("id", "")))
+                    # unleased.py --lease (owner 2026-12-01): empty lease id, only under autosolve.sh UNLEASED=1
+                    or (d.get("unleased") is True and lease.get("id") == "" and os.environ.get("PNP_UNLEASED") == "1"))):
         sys.exit("the answer has an unexpected shape; nothing written")
     if os.path.isfile(os.path.join(root, ".git")):   # a worktree (not the shared clone): sparse, unit file + its imports (owner 2026-11-29)
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import sparse_wt; sparse_wt.apply(root, [src])

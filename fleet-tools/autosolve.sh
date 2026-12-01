@@ -25,6 +25,10 @@ box_need() { [ -s "$PENP/master/leases/box" ] && [ -z "${PNP_BOX:-}" ] && [ -z "
 lease=${1:?usage: autosolve.sh <lease.json> [worktree] [--dry]}; wt=${2:-}; dry=${3:-}
 [ "$wt" = --dry ] && { wt=; dry=--dry; }
 lease=$(readlink -f "$lease")   # absolute: rrun.sh runs it from the same path on the box
+# The narrow unleased path (owner 2026-12-01, fleet-tools/unleased.sh): a JSON from unleased.py --lease ("unleased": true, empty
+# lease id) runs only with UNLEASED=1, and UNLEASED=1 runs only such a JSON; it then submits --unleased after unleased.py --confirm
+ul=$(python3 -I -c 'import json,sys; print(1 if json.load(open(sys.argv[1])).get("unleased") is True else 0)' "$lease" 2>/dev/null)
+[ "${ul:-0}" = "${UNLEASED:-0}" ] || { echo "unleased JSON and UNLEASED=${UNLEASED:-0} disagree: refused (unleased path: fleet-tools/unleased.sh only)" >&2; exit 3; }
 export PNP_MODEL=${PNP_MODEL:-claude-sonnet-5-5}
 fr=$(df -BG --output=avail / | tail -1 | tr -dc 0-9); [ "$fr" -ge "${DISK_MIN_G:-10}" ] || { echo "$(date -u +%FT%TZ) DISK-LOW ${fr}G free: autosolve refused" >> "$PENP/master/leases/disk-low.log"; echo "only ${fr} GB free on /: refused (DISK_MIN_G)" >&2; exit 75; }
 ma=$(awk '/^MemAvailable/{print int($2/1048576)}' /proc/meminfo); [ "$ma" -ge "${RAM_MIN_G:-4}" ] || { echo "$(date -u +%FT%TZ) RAM-LOW ${ma}G available: autosolve refused" >> "$PENP/master/leases/disk-low.log"; echo "only ${ma} GB RAM available: refused (RAM_MIN_G)" >&2; exit 75; }
@@ -57,7 +61,7 @@ if [ -n "$vstep" ]; then
   mkdir -p "$wt/.pnp"; python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); [d["gap"].pop(k, None) for k in ("file", "module", "value")]; json.dump(d, open(sys.argv[2], "w"), indent=1)' "$lease" "$wt/.pnp/$id.json"
 else
 read -r id file mod < <(python3 -I -c 'import json,sys; g=json.load(open(sys.argv[1]))["gap"]; print(g["id"], g["file"], g["module"])' "$lease") || { echo "lease JSON unreadable: $lease" >&2; exit 3; }
-out=$(python3 -I "$T/take_lease.py" "$lease" "$wt" 2>&1) || { echo "take_lease failed in $wt: $out" >&2; exit 1; }
+out=$(PNP_UNLEASED=${UNLEASED:-0} python3 -I "$T/take_lease.py" "$lease" "$wt" 2>&1) || { echo "take_lease failed in $wt: $out" >&2; exit 1; }
 case $out in *"ALREADY EXISTED"*) [ -z "$dry" ] && { echo "$id is already on main" >&2; exit 5; } ;; esac
 fi
 w=0; until core=$("$T/slots" 1 2>/dev/null) || [ -n "${box:-}" ]; do   # box up: the search runs there, no local core needed   # a full machine (Research) gets CORE_WAIT_S (60) s to free a core
@@ -240,7 +244,12 @@ sleep $(( RANDOM % 8 ))   # spread the submits of parallel slots (Orchestrator 2
 # output, git push's stderr included, goes to this log
 # gh pr create's GitHub 5xx ("HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)": 107399 lost on 2026-11-30 09:50,
 # branch pushed, no PR, released other, never re-leasable) retries too: a PR GitHub made despite the 5xx is found below
-sub_ok=; for w in 0 10 30 60; do sleep $w; out=$(cd "$wt" && tools/pnp.sh submit "$id" 2>&1); r=$?; echo "$out" >&2
+sub_extra=
+if [ "${UNLEASED:-0}" = 1 ]; then   # the invitation must still hold now: open, reserved, a finished proof invited, no PR, no earmark
+  python3 -I "$T/unleased.py" --confirm "$id" >&2 || { git -C "$wt" checkout -q -f --detach upstream/main; echo "$id: invitation gone at submit time: not sent" >&2; exit 2; }
+  sub_extra=--unleased
+fi
+sub_ok=; for w in 0 10 30 60; do sleep $w; out=$(cd "$wt" && tools/pnp.sh submit "$id" $sub_extra 2>&1); r=$?; echo "$out" >&2
   [ $r = 0 ] && { sub_ok=1; break; }
   case $out in *"remote rejected"*|*"impossible de pousser"*|*"failed to push"*|*"Could not resolve host"*|*"returned error: 5"*|*"HTTP 5"[0-9][0-9]*|*"Gateway Time"*|*"Bad Gateway"*|*"Service Unavailable"*) echo "submit: push or PR creation failed transiently (try after ${w}s), retrying" >&2;; *) break;; esac; done
 if [ -z "$sub_ok" ]; then
@@ -251,6 +260,7 @@ if [ -z "$sub_ok" ]; then
   pr=$(echo "$out" | grep -oP '^https://github\.com/open-goat/pequalnp-proofs/pull/\K[0-9]+' | tail -1)
   [ -n "$pr" ] || pr=$(gh pr list --repo open-goat/pequalnp-proofs --author TheoN70 --search "$id in:title" --state open --json number,title --jq ".[] | select(.title==\"$id\") | .number" 2>/dev/null | head -1)
   [ -n "$pr" ] || exit 1
+  [ "${UNLEASED:-0}" = 1 ] && { echo "submitted unleased: PR #$pr open (https://github.com/open-goat/pequalnp-proofs/pull/$pr)" >&2; git -C "$wt" checkout -q -f --detach upstream/main; exit 0; }   # no lease to release
   lid=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["lease"]["id"])' "$lease" 2>/dev/null)
   for w in 5 15 45 $((60 + RANDOM % 30)); do sleep $w; c=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -X POST "https://pequalnp.com/desk/release?lease=$lid&reason=submitted" 2>/dev/null)
     echo "post-PR desk call (PR #$pr): http $c" >&2; [[ "$c" == 2* ]] && break; done
