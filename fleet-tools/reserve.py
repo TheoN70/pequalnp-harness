@@ -163,11 +163,11 @@ def probe_gate(now=None, L=None):
     the future; during a desk hold (deskhold.until) probes go on unless RESERVE_PROBE_IN_HOLD=0), or a 429 came in the last 5 min (ours or the collector's)."""
     now, L = now or time.time(), L or LEASES
     rd = lambda p: open(os.path.join(L, p)).read().strip()
-    try:
-        if os.path.getsize(os.path.join(L, "board", "board.cand")) > 0: return False, "board burst under way"
-    except OSError: pass
     fut = lambda f: (lambda v: v is not None and v > now)(_num(rd, f))
-    hold = fut("board/deskhold.until")   # the desk paused new steps: the board loop sleeps, its budget is idle, and grants come from
+    hold = fut("board/deskhold.until")
+    try:   # a burst: the board loop is leasing now (during a desk hold it sleeps and board.cand is only left over)
+        if not hold and os.path.getsize(os.path.join(L, "board", "board.cand")) > 0: return False, "board burst under way"
+    except OSError: pass   # the desk paused new steps: the board loop sleeps, its budget is idle, and grants come from
     if hold and os.environ.get("RESERVE_PROBE_IN_HOLD", "1") != "1": return False, "desk hold (RESERVE_PROBE_IN_HOLD=0)"   # people (Orchestrator 2026-12-01: default on)
     if fut("board/pause.until") and not hold: return False, "board/pause.until in the future"   # a hold also sets pause.until
     try:
@@ -328,6 +328,8 @@ def tick():
     try: last = float(open(st).read())
     except (OSError, ValueError): last = 0
     if time.time() - last < 60 * float(os.environ.get("RESERVE_PICK_MIN", 30)): return 0
+    ok, why = probe_gate()
+    if not ok: print("pick skipped: " + why, file=sys.stderr); return 0   # the 30 min slot is not spent: the next tick tries again
     open(st, "w").write(str(time.time()))
     ids = [g for g, _, _ in pick(mx=int(os.environ.get("RESERVE_PICK", 10)))]   # grows titles.tsv from board.json too
     if ids: prebuild(ids)
@@ -365,6 +367,7 @@ def demo():
         w("board/board.cand", "L-meta-1 30 table2\n"); assert not probe_gate(now, L)[0]; w("board/board.cand", "")
         w("board/pause.until", str(int(now) + 60)); assert not probe_gate(now, L)[0]; w("board/pause.until", str(int(now) - 1))
         w("board/deskhold.until", str(int(now) + 60)); w("board/pause.until", str(int(now) + 30)); assert probe_gate(now, L)[0]   # a hold: probes go on
+        w("board/board.cand", "L-meta-1 30 table2\n"); assert probe_gate(now, L)[0]; w("board/board.cand", "")   # left-over cand during a hold
         os.environ["RESERVE_PROBE_IN_HOLD"] = "0"; assert not probe_gate(now, L)[0]; del os.environ["RESERVE_PROBE_IN_HOLD"]
         w("board/pause.until", "0")
         w("board/deskhold.until", "0"); w("reserve/probe.429", str(now - 60)); assert not probe_gate(now, L)[0]
