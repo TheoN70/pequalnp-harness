@@ -324,7 +324,8 @@ def main(a):
     sid = "V_%s__k%d" % (g["id"].replace("L-", "").replace("-", "_"), k)
     wd = tempfile.mkdtemp(prefix="gb_", dir=os.path.dirname(os.path.abspath(a[1])) or ".")
     try:
-        allB = fit_bounds(sid, T, wd); splits, peak = fit_splits(sid, T, k, allB, wd)
+        lg = lambda m: print(m, file=sys.stderr)   # stdout carries only the `k=.. module=..` line autosolve parses
+        allB = fit_bounds(sid, T, wd, log=lg); splits, peak = fit_splits(sid, T, k, allB, wd, log=lg)
         out = render(sid, T, k, allB, splits, [[op, list(x)] for op, x in gates])
     except SystemExit as e:
         print("grayboy fit failed: %s" % e, file=sys.stderr); sys.exit(2)
