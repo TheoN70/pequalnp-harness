@@ -80,7 +80,7 @@ A wave ends when the board's offerable count for its family falls back (or the a
 
 - No `--forecast`, ever; tools/pnp.sh is not updated for it.
 - Unleased submit allowed ONLY for a `reserved` unit the desk invites a finished proof for, in a family we cover, when no lease is possible (floor, 10 pts). `--unleased` stays forbidden everywhere else.
-- No public writing outside proof PRs (no GitHub Discussions, issues or comments).
+- No public writing outside proof PRs, EXCEPT (owner, 2026-12-01 ~11:15 UTC: « On va ajouter le système de réservation, pas besoin de me demander même si c'est public ») reservation requests in open-goat/pequalnp-proofs Discussions under TheoN70, no prior OK: batch requests for covered families (as S0urC10ud #124243) and discoveries such as a Lean-checked refutation against a reserved unit (as koolkao #123687). No other public writing.
 - Lost open PRs stay open: never close our PRs.
 
 ## Journal discipline
