@@ -13,7 +13,7 @@ sharded form of #133210). AND/OR: `NT := false`, the statement's Monotone2 and a
 usage: rep_value_gen.py <lease.json> <out.lean> [--k K] [--circuit JSON]   (value lease: the gap's `template`; prints `k=K module=M`)
        rep_value_gen.py --demo        regenerates Kao's six merged k = 9 files byte for byte (with their own witnesses)
 k: --k, else the least size of a circuit found (AND/OR: liverep exact; signed: circsat race down to UNSAT), witness from the same search.
-Exit 0 written, 2 no circuit / k above REP_VALUE_KMAX (9), 3 not this family.
+Exit 0 written, 2 no circuit / k above REP_VALUE_KMAX (10), 3 not this family.
 """
 import json, os, re, sys
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -108,7 +108,7 @@ def main(a):
     m = TEMPLATE_RE.search(re.sub(r"\s+", " ", raw).replace("( ", "(")) or TEMPLATE_RE.search(raw)
     if not m or m[3] != m[4] or m[3] != m[6] or int(m[2]) != 2 * int(m[3]): die(OTHER, "%s: not the one-a-side value family" % g.id)
     signed, n, T = m[1] == "FanInTwo", int(m[3]), int(m[5])
-    kmax = int(os.environ.get("REP_VALUE_KMAX", 9))
+    kmax = int(os.environ.get("REP_VALUE_KMAX", 10))   # k = 10 (6x6, P = 308) 5.6 GB; k = 11 13.1 GB: over the 12G local check
     circ = json.loads(a[a.index("--circuit") + 1]) if "--circuit" in a else None
     k = int(a[a.index("--k") + 1]) if "--k" in a else None
     if circ is None:
