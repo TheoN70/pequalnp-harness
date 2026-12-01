@@ -288,7 +288,8 @@ def lean_rep(gap, c, parts):
     """`RepSizeAtMost A s` (AND/OR only, values asked only on the n*m one-a-side inputs): circuit, `Monotone2` by cases,
     size and `Represents` by decide (n*m rows, no splitting needed)."""
     n, m, body, k = parts
-    if any(op == "not" for op, _ in c["gates"]):
+    cp = conj_parts(unwrap(gap["statement"]))   # FanInTwo (Side-five "an AND/OR/NOT circuit"): NOT gates allowed
+    if any(op == "not" for op, _ in c["gates"]) and not (cp and cp[0] == "FanInTwo"):
         sys.exit("RepSizeAtMost allows AND/OR only: the circuit has a NOT gate")
     check_shape(c, n + m, k)
     mk = REP_MASK.fullmatch(body.strip())
@@ -469,6 +470,15 @@ def demo():
             lean(gap, bad); raise AssertionError(f"accepted {bad}")
         except SystemExit:
             pass
+    # FanInTwo one-a-side (Side-five "an AND/OR/NOT circuit"): a NOT gate is allowed; Monotone2 still refuses it
+    sgap = {"module": "M", "statement": "∃ C : PEqualNP.CircuitLowerBounds.Circuit, PEqualNP.MetaComplexity.FanInTwo C ∧ "
+            "C.size ≤ 4 ∧ PEqualNP.Represents.Represents (fun (i : Fin 2) (j : Fin 2) => Nat.testBit 9 (2 * i.val + j.val)) C"}
+    eq = {"n": 4, "gates": [["and", [0, 2]], ["or", [0, 2]], ["not", [5]], ["or", [4, 6]]], "output": 7}   # u0 == v0
+    assert "FanInTwo C0" in lean(sgap, eq) and "⟨GateOp.not, [5]⟩" in lean(sgap, eq)
+    try:
+        lean({**sgap, "statement": sgap["statement"].replace("FanInTwo", "Monotone2")}, eq); raise AssertionError("Monotone2 took a NOT")
+    except SystemExit:
+        pass
     print("demo ok")
 
 

@@ -66,7 +66,9 @@ def problem(gap):
         if not mk or int(mk[2]) != mm:
             return None
         pts = c2l.one_a_side(n, mm, int(mk[1]))
-        return n + mm, k, sum(1 << r for r, v in pts if v), [r for r, _ in pts], True, None, (n, mm, int(mk[1]))
+        # FanInTwo (Side-five "an AND/OR/NOT circuit", Orchestrator 2026-12-01): NOT allowed, so no AND/OR-only claim below
+        signed = re.search(r"\bMetaComplexity\.FanInTwo C\b", st) is not None
+        return n + mm, k, sum(1 << r for r, v in pts if v), [r for r, _ in pts], not signed, None, (n, mm, int(mk[1]))
     m = c2l.mono_parts(st)
     if m and m[0] <= 6:  # live's 64-bit tables
         return m[0], m[2], m[1], None, True, None, None
@@ -332,22 +334,25 @@ def main(lease, out):
         sk = lsr(*rep, k, int(os.environ.get("LSR_BIG_S", 120)))
     if rep and not sk:   # exact first: a circuit, or none at k (unit false), in seconds on 4x6
         sk = liverep(*rep, k, int(os.environ.get("LIVEREP_S", 300 if big else 120)))
-        if sk is False and os.environ.get("LIVEREP_NONE", "1") == "1":   # on again: circsat agrees 2/2 (54108, 54134); LIVEREP_NONE=0 to stop
+        mono_none = sk is False   # no AND/OR circuit of <= k gates: on a FanInTwo unit only circsat with NOT can still find one
+        if sk is False and no_not and os.environ.get("LIVEREP_NONE", "1") == "1":   # on again: circsat agrees 2/2 (54108, 54134); LIVEREP_NONE=0 to stop
             print(f"UNSAT (liverep): no AND/OR circuit of <= {k} gates on the one-a-side points", file=sys.stderr); sys.exit(8)   # one method
         if sk is False: sk = None   # FOUND-only: fall through to lsr / circsat
-    if rep and not sk and shown_false(lease):
+    if rep and no_not and not sk and shown_false(lease):   # rep_lower_gen's argument is AND/OR only
         print("UNSAT (rep_lower_gen --is-false): false at this bound", file=sys.stderr); sys.exit(2)
-    if rep and not sk:
+    if rep and not sk and not (not no_not and mono_none):   # lsr is AND/OR: useless once liverep said none at k
         sk = lsr(*rep, k, int(os.environ.get("LSR_S", 60)))
     if no_not and rows is None:  # the monotone truth-table family: live is exact both ways, in < 1 s on 5 inputs
         sk = live(n, k, table, int(os.environ.get("LIVE_S", 60)))
         if sk is False:
             print(f"UNSAT (live): no AND/OR circuit of <= {k} gates", file=sys.stderr); sys.exit(2)
     if sk and fits(sk, n, table, rows, no_not):
-        c, how = sk, "sketch" if not no_not else "lsr" if rep else "live"
+        c, how = sk, "liverep/lsr" if rep else "sketch" if not no_not else "live"
     else:
         slot = sat_slot()
         c, how = (race_circsat(n, k, table, rows, no_not), "circsat race") if mt else (circsat.solve(n, k, table, rows, no_not), "circsat")
+        if c is None and rep and not no_not:   # signed one-a-side: circsat alone (one method), rc 8 = out_of_time, no verdict
+            print(f"UNSAT (circsat): no AND/OR/NOT circuit of <= {k} gates on the one-a-side points", file=sys.stderr); sys.exit(8)
         if c is None:
             print(f"UNSAT: no circuit of <= {k} gates", file=sys.stderr); sys.exit(2)
     json.dump(c, open(out, "w"))
