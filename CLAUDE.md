@@ -100,6 +100,7 @@ Run state, never committed: `master/leases/`, `master/verdicts.txt`, `master/mem
 | `GET https://pequalnp.com/desk/stats`: `offerable_now`, `offerable_now_ordinary`, `not_offerable` | every session, read-only | allowed by the owner on 2026-11-26 (not in join.txt) |
 | `GET https://pequalnp.com/desk/board`: the JSON behind the public /desk page; `gaps[]` with `id`, `title`, `kind`, `level`, `points`, `offerable`, `reason`, `holders`, `frees_at` (no statements) | Master only, read-only, at most once a minute, to find offerable units of families autosolve covers and lease them by name (`grab.sh --unit`) | allowed by the owner on 2026-11-28 (not in join.txt) |
 | https://pequalnp.com/desk (public page, read its text) | every session | public |
+| `https://data.pequalnp.com/data/lemma/<id>.<hash>.json`: a unit's source record (statement), read-only, ONLY for the one unit the unleased path is about to submit; no other URL of that host | `unleased.py` | allowed by the owner on 2026-12-01 ~10:45 UTC (not in join.txt). Not used yet: no allowed source gives the `<hash>` (not desk/step, the lease answers, join.txt or the /desk page, which links only the host root, itself off limits) |
 
 Any other undocumented pequalnp.com URL stays forbidden: never probe one.
 
@@ -313,9 +314,9 @@ A new file in `fleet-tools/` appears by itself; a tool outside it is one line in
   an unleased proof earns only the 10-point floor and can be beaten.
   **One exception (the owner, 2026-12-01):** `--unleased` is allowed only for a unit that is `reserved` on the board AND
   for which the desk invites a finished proof (desk/step), that is in a family we cover (a size_dispatch route plus a
-  board_watch family), and only when no lease is possible (a lease attempt refused). It earns the 10-point floor. It runs
-  only through `fleet-tools/unleased.sh` (Master), which also skips a unit with any open PR or named by another handle's
-  Discussion (an earmark), caps it at `UNLEASED_PER_H` (3) an hour and never while leased work waits. `--unleased` stays
+  board_watch family), and only when no lease is possible (a lease attempt refused). It earns the 10-point floor. Never on a
+  unit with an open PR or that a Discussion gives to another handle (owner 2026-12-01 ~10:45 UTC: respect them; we read
+  Discussions, never post). It runs only through `fleet-tools/unleased.sh` (Master), which caps it at `UNLEASED_PER_H` (3) an hour and never while leased work waits. `--unleased` stays
   forbidden everywhere else. The same day the owner ruled: no `--forecast`, no messages in GitHub Discussions, lost PRs
   stay open (never close our PRs).
 - Python that reads desk JSON runs with `python3 -I`.
