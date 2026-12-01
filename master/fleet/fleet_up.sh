@@ -35,7 +35,7 @@ if [ "${1:-}" = --demo ]; then   # throwaway process-mode units: a sleep leftove
   [ $ok = 1 ] && { echo "fleet_up demo ok"; exit 0; }; echo "fleet_up demo FAILED"; exit 1
 fi
 run pnp-collector env SKIP_FAMILIES="$SKIP_FAMILIES" SKIP_CATS="$SKIP_CATS" NORMAL_LANES="$NORMAL_LANES" AUTO_LANES="$AUTO_LANES" \
-  SLOTS_RANGE="$SLOTS_RANGE" PNP_MODEL="$PNP_MODEL" AUTO_DESKNEXT="$AUTO_DESKNEXT" FAST_S=60 bash master/grab.sh 60
+  SLOTS_RANGE="$SLOTS_RANGE" PNP_MODEL="$PNP_MODEL" AUTO_DESKNEXT="$AUTO_DESKNEXT" EARLY_SUBMIT="${EARLY_SUBMIT:-}" FAST_S=60 bash master/grab.sh 60
 run pnp-board bash "$D/board_supervise.sh"
 run pnp-lanes-closed bash "$D/lanes_closed.sh"
 run pnp-value6-cache bash "$D/value6_cache_loop.sh"
