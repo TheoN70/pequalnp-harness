@@ -252,6 +252,11 @@ if [ -n "$bp" ]; then g=$(( bp / 1048576 + 3 )); [ $g -lt 8 ] && g=8; [ $g -gt 1
 # pass -> release submitted; fail -> close the PR, release out_of_time, verdict, EARLY-FAIL (early_submit.sh). Default off; never for a dry run or
 # an unleased unit; a route without a native port never sets `native`.
 epr=
+# early-submit trigger (b) (the owner, 2026-12-01, CLAUDE.md ff4b3b9): sixval_gen's file compiled on the box, byte for byte after tidy
+# (box_ok.sh), counts as the check; only on an EARLY_SUBMIT route, never a dry run
+if [ -n "${sxv:-}" ] && [ -z "$dry" ] && case ",${EARLY_SUBMIT:-}," in *",${route%-no},"*|*",all,"*) true;; *) false;; esac; then
+  bo=$(bash "$T/box_ok.sh" "$wt" "$id"); echo "${bo:-box_ok: no BOX-OK (normal path)}" >&2; case $bo in BOX-OK*) native=1;; esac
+fi
 if [ -n "${native:-}" ] && [ -z "$dry" ] && [ "${UNLEASED:-0}" != 1 ] && case ",${EARLY_SUBMIT:-}," in *",${route%-no},"*|*",all,"*) true;; *) false;; esac; then
   eo=$(bash "$T/early_submit.sh" --send "$wt" "$id" "$lease"); erc=$?; echo "$eo" >&2
   [ $erc = 3 ] && exit 2   # lease withdrawn: nothing sent

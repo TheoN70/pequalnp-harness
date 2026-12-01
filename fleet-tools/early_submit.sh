@@ -25,6 +25,8 @@ send() { # <wt> <id> <lease.json>
   (cd "$wt" && tools/pnp.sh tidy "$id") >&2 || return 1
   b=$(wc -c < "$wt/$file"); [ "$b" -ge 1 ] && [ "$b" -le 524288 ] || { echo "refused: $file is $b bytes" >&2; return 1; }
   grep -q 'sorry' "$wt/$file" && { echo "refused: $file contains sorry" >&2; return 1; }
+  # trigger (b): a box-compiled file (box_ok.sh wrote its sha256 after tidy) is sent only byte for byte
+  [ -f "$wt/.pnp/$id.boxok" ] && [ "$(sha256sum < "$wt/$file" | cut -d' ' -f1)" != "$(cat "$wt/.pnp/$id.boxok")" ] && { echo "refused: $file is not the box-compiled bytes" >&2; return 1; }
   [ -z "$(git -C "$wt" status --porcelain | grep -v " $file\$" | grep -v '^?? \.pnp/')" ] || { echo "refused: other files changed" >&2; return 1; }
   st=$(curl -sG --max-time 15 "$DESK/step" --data-urlencode "gap=$id" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("state",""))' 2>/dev/null)
   case $st in open|leased|"") ;; *) echo "refused: $id is $st" >&2; return 1;; esac
