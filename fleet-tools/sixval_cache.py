@@ -8,7 +8,8 @@ it finds: an upper bound, enough to offer: sixval_gen settles k itself). Offerab
 usage: python3 -I sixval_cache.py [--max N] [-j J]     (local: picks titles, runs the box job, appends master/leases/sixval_k.tsv)
        python3 -I sixval_cache.py --measure T,..        (on the box: one line "6:T k|none|timeout" per table)
        --demo
-sixval_k.tsv: `6:T k|none|timeout <utc>`, last line per table wins; board_watch reads it beside value_rep_k.tsv.
+sixval_k.tsv: `6:T k|none|timeout <utc>`, last line per table wins (k may be 15 / 16 from lsr: an upper bound, not offered;
+`none` = no circuit of <= 14 exactly and none of <= 16 by lsr); --redo-none measures earlier `none` lines again; board_watch reads it beside value_rep_k.tsv.
 Box down: nothing runs (the measure is box-only: up to 14 x 120 s of liverep per table).
 """
 import json, os, re, subprocess, sys, time
@@ -17,12 +18,17 @@ L = os.environ.get("SIXVAL_LEASES") or os.path.join(HERE, "..", "master", "lease
 TSV = os.path.join(L, "sixval_k.tsv")
 TITLE = re.compile(r"^Six-by-six table (\d+) on one active row and one active column needs exactly VALUE AND/OR gates")
 KMAX = int(os.environ.get("SIXVAL_KMAX", "14"))
+REDO = "--redo-none" in sys.argv   # measure the old `none` lines again (before lsr 15 / 16 was tried)
 
 def measure(T):
     import autosolve
     c = autosolve.liverep(6, 6, T, KMAX, int(os.environ.get("SIXVAL_CACHE_LIVE_S", "120")))
     if c: return str(len(c["gates"]))
-    if c is False: return "none"   # exact: no AND/OR circuit of <= KMAX gates
+    if c is False:   # exact: no AND/OR circuit of <= KMAX gates; lsr at 15, 16 sizes odinfree's second engine (Orchestrator 2026-12-01)
+        for k in (15, 16):
+            c = autosolve.lsr(6, 6, T, k, int(os.environ.get("SIXVAL_CACHE_LSR_S", "40")))
+            if c: return str(len(c["gates"]))
+        return "none"   # > 14 exactly, and no lsr circuit of <= 16
     for k in range(11, KMAX + 1):   # liverep time-out: lsr (local search, upper bound only)
         c = autosolve.lsr(6, 6, T, k, int(os.environ.get("SIXVAL_CACHE_LSR_S", "40")))
         if c: return str(len(c["gates"]))
@@ -44,7 +50,7 @@ def todo(board, nmax):
         m = TITLE.match(g.get("title") or "")
         if not m: continue
         key = "6:" + m[1]; vm = g.get("value_max")
-        if key in mine or (rv.get(key, "").isdigit() and int(rv[key]) <= 10) or (type(vm) is int and vm <= KMAX): continue
+        if (key in mine and not (REDO and mine[key] == "none")) or (rv.get(key, "").isdigit() and int(rv[key]) <= 10) or (type(vm) is int and vm <= KMAX): continue
         nid = int((re.search(r"(\d+)$", g.get("id") or "") or [0, 0])[1])
         out.append((g.get("offerable") is not True, -nid, int(m[1])))
     seen, res = set(), []
