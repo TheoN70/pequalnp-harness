@@ -28,6 +28,7 @@ test: bfcirc
 	python3 -I sixval_gen.py --demo
 	python3 -I sixval_cache.py --demo
 	./box_ok.sh --demo
+	sat-venv/bin/python -I onenot_wit.py --demo
 	python3 -I value7_cache.py --demo
 	python3 -I value7_wit.py --demo
 	./evlog.sh --demo
