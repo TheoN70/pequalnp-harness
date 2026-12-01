@@ -631,3 +631,8 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
 - 11:05 **notsave live** (Harness4 50be9ee, reviewed by Harness2): four-input M 1-3 (8 / 13), five-input M 6-10 (90 / 92); route + autosolve + board_watch family `notsave`. Master opens board_filter to it. The 4→5 lift (5 units) is deferred. Side-five signed (36 units) moves to Harness4. Harness2 keeps &value=1, then the unleased path.
 - 11:20 Side-five AND/OR/NOT is covered by Harness2 (86f1584): circsat with NOT on the 25 promise rows, circuit2lean accepts NOT, --dry on 61864 (k = 7) and 73335 (k = 15). 61922 / 69942 are false at k = 8. The board_watch line follows once the tables are measured. 106 "an" units are on the board, not 36. Harness4 goes on to the 4→5 lift for the 7 out-of-range notsave units (~1 h).
 - 11:50 notsave covers all 105 reserved units (Harness4 90d5acb: the 4→5 lift for four-input M 5 / 7, five-input M 4 / 5, ~60 s / 3.5 GB). The board_watch range moves with Harness2's Side-five edit. Harness4: refresh the join.txt baseline (2026-12-01) + README notes, then stand by.
+- 12:05 Harness2:
+  - 46843a1: AUTO_DESKNEXT_VALUE=1 (desk/next &value=1 on auto slots, + kind / level) and TAKE-RETRY.
+  - 86f1584 + 102197b: board_watch family `side-not`, every k except 8. On 79 tables at k 9-19 an AND/OR circuit fits within k every time; k = 8 is false (61922 / 69942, circsat UNSAT). 106 reserved units.
+  - Master: restart the collector on the new code with the same env (60 s, desk/next off), then a **last** desk/next A/B with value=1 at the next value wave. Below the by-name rate, desk/next closes for good.
+  - Harness2: widen the notsave range, then the unleased path.
