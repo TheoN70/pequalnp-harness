@@ -31,6 +31,7 @@ FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from
     ("side-table", r"^Side-(five|six) table \d+: an AND/OR circuit of at most \d+ gates"),   # 2026-11-29 wave: prove side
     ("side-table-no", r"^Side-(five|six) table \d+: no AND/OR circuit of at most \d+ gates"),
     ("value7", r"^The 7-input function with table \d+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller"),   # only tables value7_cache.py compiled on the box ("ok")
+    ("notsave", r"^At most (one|two) NOT gates? saves? nothing on the (four|five)-input monotone function with truth table \d+"),   # notsave_gen: M in its range only
     ("table2-7", r"^Increasing seven-input function with table \d+: each fan-in-two AND/OR/NOT circuit for it has an AND/OR one no larger"),   # table2_7_gen: a kept value7 witness (<= 11) or a compiled ok only
     ("value6", r"^The six-input function with table \d+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller"),   # kind value: only tables value6_cache.py measured "ok" (k <= 8, file fits)   # a circuit = false (exit 4, the "an" twin is leased); none at k on 5x5 = proved by side_refute
 ]
@@ -153,7 +154,32 @@ def table2_ok(board, lo=None, hi=None):
         except OSError: pass
     return {t for t, v in last.items() if v.isdigit() and lo <= int(v) <= hi}
 
-def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits7=None, shapes=None):
+NS_TSV = os.path.join(LEASES, "notsave_m.tsv")
+def notsave_ok(board, budget=None):
+    """notsave titles whose table notsave_gen covers (n = 4: M 1..3, n = 5: M 6..10); M measured once per table (cached)"""
+    sys.path.insert(0, HERE); import notsave_gen as N
+    last = {}
+    try:
+        for l in open(NS_TSV):
+            t = l.split()
+            if len(t) >= 3: last[(t[0], t[1])] = t[2]
+    except OSError: pass
+    t0 = time.time(); budget = budget or float(os.environ.get("TABLE2_MEASURE_S", "30"))
+    for g in board.get("gaps") or []:
+        m = N.TITLE.match(g.get("title") or "")
+        if not m: continue
+        k = ("5" if m[2] == "five" else "4", m[3])
+        if k in last or time.time() - t0 > budget: continue
+        try: M = N.witness(int(k[1]), int(k[0]))[0]
+        except Exception: M = None
+        last[k] = str(M) if M else "none"
+        try:
+            with open(NS_TSV, "a") as f: f.write("%s %s %s %s\n" % (k[0], k[1], last[k], time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
+        except OSError: pass
+    rng = {"4": (1, int(os.environ.get("NOTSAVE4_MAX", "3"))), "5": (6, int(os.environ.get("NOTSAVE5_MAX", "10")))}
+    return {k for k, v in last.items() if v.isdigit() and rng[k[0]][0] <= int(v) <= rng[k[0]][1]}
+
+def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits7=None, shapes=None, nsok=None):
     now = now or time.time(); out = []; vok = value6_ok() if vok is None else vok; v7ok = value7_ok() if v7ok is None else v7ok
     v7w = None
     t2ok = table2_ok(board) if t2ok is None else t2ok; shapes = shape_ok() if shapes is None else shapes
@@ -171,6 +197,10 @@ def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits
             boost = table2_7_offer(int(re.search(r"table (\d+)", g["title"])[1]), v7ok, v7w)
             if boost is None: continue
         if f == "table2" and t2_table(g["title"]) not in t2ok: continue
+        if f == "notsave":
+            if nsok is None: nsok = notsave_ok(board)
+            m = re.search(r"(four|five)-input monotone function with truth table (\d+)", g["title"])
+            if ("5" if m[1] == "five" else "4", m[2]) not in nsok: continue
         if g.get("offerable") is True: tag = f
         elif soon and epoch(g.get("frees_at")) is not None and 0 <= epoch(g.get("frees_at")) - now <= 600: tag = f + " soon"
         else: continue
@@ -203,6 +233,16 @@ def demo():
         open(os.path.join(d, "box.up"), "w").close()
         assert table2_ok({}) == {"111", "222"}
     T2_TSV, LEASES = o_tsv, o_le
+    nb = {"gaps": [{"id": "L-meta-801", "title": "At most two NOT gates save nothing on the five-input monotone function with truth table 2827520128, fan-in-two AND/OR/NOT lists", "offerable": True, "points": 40},
+                   {"id": "L-meta-802", "title": "At most one NOT gate saves nothing on the four-input monotone function with truth table 59520 (hex e880), fan-in-two AND/OR/NOT lists", "offerable": True, "points": 30},
+                   {"id": "L-meta-803", "title": "At most one NOT gate saves nothing on the four-input monotone function with truth table 61152 (hex eee0), fan-in-two AND/OR/NOT lists", "offerable": True, "points": 30}]}
+    with tempfile.TemporaryDirectory() as d:   # notsave: M 7 (five inputs) and 3 (four) offered, 7 (four) not; M measured once
+        global NS_TSV
+        o_ns = NS_TSV; NS_TSV = os.path.join(d, "ns.tsv")
+        assert notsave_ok(nb) == {("5", "2827520128"), ("4", "61152")}
+        assert sorted(x[1] for x in pick(nb, set(), vok=set(), t2ok=set(), v7ok={})) == ["L-meta-801", "L-meta-803"]
+        assert len(open(NS_TSV).read().split("\n")) == 4
+        NS_TSV = o_ns
     assert "L-meta-7" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={})]   # Table 2 with M unmeasured or out of 9..13: never offered
     T10 = "340282365574059700407286202046028447744"
     assert [(x[0], x[1]) for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={T10: "ok"}) if x[2] == "value7"] == [(1102, "L-meta-10")]   # ok first

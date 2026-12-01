@@ -105,6 +105,7 @@ elif { [ "$route" = rep-no ] && case ${rex:-} in *ReadsBack*) true;; *) false;; 
   [ $rc = 3 ] && exit 3
   [ $rc = 0 ] && { echo "a circuit of <= k gates exists: the unit is false; its 'an' twin $(echo "$id" | awk -F- '{print $1"-"$2"-"$3-1}') holds" >&2; exit 4; }
   [ $rc = 8 ] || [ $rc = 2 ] || { echo "no circuit in the time (rc=$rc): no claim" >&2; exit 2; }
+  case $rt in *basis=andornot*) echo "no AND/OR/NOT circuit found, and no generator for a signed lower bound: no claim" >&2; exit 2;; esac   # side_refute is AND/OR only
   python3 -I "$T/side_refute.py" "$lease" -o "$wt/$file" || { echo "no circuit by lsr, and no proof generator (6x6, or k > |R| + 1)" >&2; exit 2; }
 elif [ "$route" = table2-7 ] || grep -q '"title": "Increasing seven-input function with table [0-9]*: each fan-in-two AND/OR/NOT circuit for it has an AND/OR one no larger"' "$lease"; then
   # Table 2 on seven inputs (Harness4 2026-11-30, ~1,100 units): value7_gen's file for k = M (PR 101717's live-set engine: every
@@ -128,6 +129,13 @@ elif [ "$route" = table2 ] || grep -q '"title": "Table 2: for the monotone six-i
   [ $rc = 124 ] && exit 2; [ $rc = 3 ] && exit 3; [ $rc = 0 ] || exit 2
   [ -n "$dry" ] && [ -z "$t2polite" ] && { git -C "$wt" checkout -q -f --detach upstream/main; git -C "$wt" clean -fdq lean/PEqualNP/Outside
     echo "$id: compiles (sol_fit, dry run, not submitted)"; exit 0; }   # sol_fit already compiled this exact file
+elif [ "$route" = notsave ] || grep -qE '"title": "At most (one|two) NOT gates? saves? nothing on the (four|five)-input monotone function with truth table' "$lease"; then
+  # Harness4 2026-12-01 (reserved families, 13 + 92 units): notsave_gen.py, four inputs on grayboywilliams's open #124078
+  # (kernel search, M 1..3, ~13 KB, 5 s), five inputs on Zigler's merged L_meta_79734 (sol13 engine on the lifted table, M 6..10,
+  # ~250 KB, 75-141 s / 3.5-4.6 GB local compile: a mid check); 3 = M outside those ranges (released, no lane)
+  [ -n "${core:-}" ] || core=$("$T/slots" 1 2>/dev/null) || core=   # box up: line 63 may leave it empty (Harness2)
+  timeout "${NOTSAVE_S:-300}" ${core:+taskset -c $core} python3 -I "$T/notsave_gen.py" "$lease" "$wt/$file"; rc=$?
+  [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc
 elif [ "${ONENOT_SOL:-1}" = 1 ] && { [ "$route" = onenot ] || grep -qE '"title": "(At fan-in two, one NOT gate saves nothing on edges|It is false that: Can one NOT gate shorten edge detection)' "$lease"; }; then   # ON by default (ONENOT_SOL=0 to stop); M = 15: baseFloor pre-check first, exit 3 when it does not fit 8G (33565)
   # one run at a time (onenot.lock; 7 parallel runs x liveg 2.2 GB left 4.6 GB free at 12:35 on 2026-11-28), inside capmem so its
   # liveg / lsg land in pnpfleet.slice; its Lean compile is a separate capmem 8G scope under heavy.lock

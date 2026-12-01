@@ -71,6 +71,10 @@ def route(g):
     m = re.search(r"C\.size ≤ (\d+) ∧ (?:PEqualNP\.Represents\.)?Represents \(fun \(i : Fin (\d+)\) \(j : Fin (\d+)\) => Nat\.testBit (\d+) ", body) \
         or re.search(r"C\.size ≤ (\d+) ∧ .*?Represents \(fun \(i : Fin (\d+)\) \(j : Fin (\d+)\) => Nat\.testBit (\d+) ", body)
     if m and body.startswith("∃ C"): return R("rep-no" if isneg else "rep", "%sx%s" % (m[2], m[3]), int(m[4]), "le", int(m[1]))
+    # at most one / two NOT gates save nothing on an n-input monotone truth table (notsave_gen.py; checked before onenot,
+    # whose test this statement also passes)
+    m = re.match(r"\(?∀ \(gates : List PEqualNP\.CircuitLowerBounds\.Gate\) \(o : ℕ\), .*GateOp\.not .*Nat\.testBit (\d+) \(∑ i : Fin (\d+), .*gates'\.length ≤ gates\.length", body)
+    if m and not isneg: return R("notsave", int(m[2]), int(m[1]), "nots-%d" % (body.count("GateOp.not →") - 1), b="andornot")
     # one NOT gate saves nothing on edges (and its negation)
     if body.startswith("∀ (gates : List PEqualNP.CircuitLowerBounds.Gate) (o : ℕ)") and "GateOp.not" in body:
         return R("onenot-no" if isneg else "onenot", bound="one-not")
@@ -87,6 +91,8 @@ DEMO = [   # (expected route, statement)
     ("two-lit", "∃ C : PEqualNP.CircuitLowerBounds.Circuit, PEqualNP.MetaComplexity.FanInTwo C ∧ C.size ≤ 7 ∧ ∀ i j : Fin 5, C.eval (List.ofFn fun k => decide (k = i ∨ k = j)) = (203 : ℕ).testBit (5 * min i.val j.val + max i.val j.val)"),
     ("rep-no", "¬ (PEqualNP.Represents.RepSizeAtMost (fun (u : Fin 5) (v : Fin 5) => (12345 : ℕ).testBit (5 * u.val + v.val)) 9)"),
     ("rep", "∃ C : PEqualNP.CircuitLowerBounds.Circuit, PEqualNP.MetaComplexity.Monotone2 C ∧ PEqualNP.MetaComplexity.NestedCover.ReadsBack 10 C ∧ C.size ≤ 8 ∧ PEqualNP.Represents.Represents (fun (i : Fin 5) (j : Fin 5) => Nat.testBit 1234567 (5 * i.val + j.val)) C"),
+    ("notsave", "∀ (gates : List PEqualNP.CircuitLowerBounds.Gate) (o : ℕ), (∀ g ∈ gates, (g.op = PEqualNP.CircuitLowerBounds.GateOp.and ∨ g.op = PEqualNP.CircuitLowerBounds.GateOp.or ∨ g.op = PEqualNP.CircuitLowerBounds.GateOp.not) ∧ g.inputs.length ≤ 2) → (∀ i j : Fin gates.length, (gates.get i).op = PEqualNP.CircuitLowerBounds.GateOp.not → (gates.get j).op = PEqualNP.CircuitLowerBounds.GateOp.not → i = j) → (∀ x : Fin 4 → Bool, PEqualNP.CircuitLowerBounds.Circuit.eval ⟨gates, o⟩ (List.ofFn x) = Nat.testBit 61152 (∑ i : Fin 4, if x i then 2 ^ (i : ℕ) else 0)) → ∃ (gates' : List PEqualNP.CircuitLowerBounds.Gate) (o' : ℕ), (∀ g ∈ gates', (g.op = PEqualNP.CircuitLowerBounds.GateOp.and ∨ g.op = PEqualNP.CircuitLowerBounds.GateOp.or) ∧ g.inputs.length ≤ 2) ∧ gates'.length ≤ gates.length ∧ ∀ x : Fin 4 → Bool, PEqualNP.CircuitLowerBounds.Circuit.eval ⟨gates', o'⟩ (List.ofFn x) = Nat.testBit 61152 (∑ i : Fin 4, if x i then 2 ^ (i : ℕ) else 0)"),
+    ("notsave", "(∀ (gates : List PEqualNP.CircuitLowerBounds.Gate) (o : ℕ), (∀ g ∈ gates, (g.op = PEqualNP.CircuitLowerBounds.GateOp.and ∨ g.op = PEqualNP.CircuitLowerBounds.GateOp.or ∨ g.op = PEqualNP.CircuitLowerBounds.GateOp.not) ∧ g.inputs.length ≤ 2) → (∀ i j k : Fin gates.length, (gates.get i).op = PEqualNP.CircuitLowerBounds.GateOp.not → (gates.get j).op = PEqualNP.CircuitLowerBounds.GateOp.not → (gates.get k).op = PEqualNP.CircuitLowerBounds.GateOp.not → i = j ∨ i = k ∨ j = k) → (∀ x : Fin 5 → Bool, PEqualNP.CircuitLowerBounds.Circuit.eval ⟨gates, o⟩ (List.ofFn x) = Nat.testBit 2827520128 (∑ i : Fin 5, if x i then 2 ^ (i : ℕ) else 0)) → ∃ (gates' : List PEqualNP.CircuitLowerBounds.Gate) (o' : ℕ), (∀ g ∈ gates', (g.op = PEqualNP.CircuitLowerBounds.GateOp.and ∨ g.op = PEqualNP.CircuitLowerBounds.GateOp.or) ∧ g.inputs.length ≤ 2) ∧ gates'.length ≤ gates.length ∧ ∀ x : Fin 5 → Bool, PEqualNP.CircuitLowerBounds.Circuit.eval ⟨gates', o'⟩ (List.ofFn x) = Nat.testBit 2827520128 (∑ i : Fin 5, if x i then 2 ^ (i : ℕ) else 0))"),
     ("unknown", "∃ n : ℕ, n = n"),
 ]
 
