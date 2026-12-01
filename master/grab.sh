@@ -340,6 +340,25 @@ fi
 if [ "${1:-}" = --desknext-demo ]; then   # desk/next skips AUTO_LANES unless AUTO_DESKNEXT=1
   eval "$(sed -n '/^next_free() {/,/^}/p' "$0")"; OUT=$(mktemp -d); NORMAL_LANES="n1 n2"; AUTO_LANES="auto1"; LANES="$NORMAL_LANES $AUTO_LANES"; : > "$OUT/busy-n1"; ok=1
   [ "$(next_free)" = n2 ] || ok=0; : > "$OUT/busy-n2"; [ -z "$(next_free)" ] || ok=0; [ "$(AUTO_DESKNEXT=1 next_free)" = auto1 ] || ok=0
+  [ "$(AUTO_DESKNEXT_VALUE=1 next_free)" = auto1 ] || ok=0
+  # value mode: &value=1 (+ valid kind / level) on auto slots only
+  eval "$(sed -n '/^dn_query() {/,/return 0; }$/p;/^dn_fetch() {/,/^  curl -sS .*; }$/p' "$0")"
+  [ -z "$(dn_query auto1)" ] && [ -z "$(AUTO_DESKNEXT_VALUE=1 dn_query n1)" ] || ok=0
+  [ "$(AUTO_DESKNEXT_VALUE=1 dn_query auto1)" = "&value=1" ] || ok=0
+  [ "$(AUTO_DESKNEXT_VALUE=1 DESKNEXT_KIND=value DESKNEXT_LEVEL=solid dn_query auto1)" = "&value=1&kind=value&level=solid" ] || ok=0
+  [ "$(AUTO_DESKNEXT_VALUE=1 DESKNEXT_KIND='x&y' dn_query auto1)" = "&value=1" ] || ok=0
+  # a take: 503 "restarted while answering" -> one more ask with handle, model and &value=1 only
+  log() { echo "$*" >> "$OUT/log"; }; H=demo; DESK=http://desk.invalid
+  curl() { local u; for u; do :; done; echo "$u" >> "$OUT/urls"; local o; o=$(printf '%s\n' "$@" | sed -n '/^-o$/{n;p}')
+    if [ ! -e "$OUT/once" ]; then : > "$OUT/once"; echo '{"error":"restarted while answering"}' > "$o"; echo 503
+    else echo '{"gap":{"id":"L-meta-1"}}' > "$o"; fi; }
+  dn_fetch "&another=1&value=1&kind=value" "$OUT/a.json"
+  [ "$(sed -n 2p "$OUT/urls")" = "http://desk.invalid/next?handle=demo&value=1&model=${PNP_MODEL:-claude-sonnet-5-5}" ] || ok=0
+  grep -q L-meta-1 "$OUT/a.json" && grep -q TAKE-RETRY "$OUT/log" || ok=0
+  rm -f "$OUT/once" "$OUT/urls"; dn_fetch "&another=1" "$OUT/b.json"   # no value asked: retry with handle and model only
+  [ "$(sed -n 2p "$OUT/urls")" = "http://desk.invalid/next?handle=demo&model=${PNP_MODEL:-claude-sonnet-5-5}" ] || ok=0
+  : > "$OUT/once"; rm -f "$OUT/urls"; dn_fetch "&another=1" "$OUT/c.json"   # a plain answer: one call, no retry
+  [ "$(wc -l < "$OUT/urls")" = 1 ] || ok=0; unset -f curl
   rm -rf "$OUT"; [ $ok = 1 ] && { echo "desknext demo ok"; exit 0; }; echo "desknext demo FAILED"; exit 1
 fi
 lock_holders() { # pids with <lock file> open (the old collector and any child that inherited fd 9, e.g. its `sleep`)
@@ -360,10 +379,28 @@ flock -n 9 || { echo "collector already running (bash master/grab.sh --restart N
 exec 8>"$OUT/manager.lock"
 N=${1:-30}; LANES="$NORMAL_LANES $AUTO_LANES"   # round robin over both; capacity (leases/capacity) caps the held units
 next_normal=0; next_hard=0; hourly=$(( $(date +%s) + 3600 ))
+dn_query() { # $1 = slot: extra desk/next query of an AUTO_LANES slot when AUTO_DESKNEXT_VALUE=1, else nothing.
+  # Orchestrator 2026-12-01: join.txt documents &value=1; our desk/next trials never sent it, so the desk handed
+  # auto slots families we do not cover. DESKNEXT_KIND / DESKNEXT_LEVEL add &kind= / &level= (invalid values dropped).
+  [ "${AUTO_DESKNEXT_VALUE:-0}" = 1 ] || return 0
+  case " $AUTO_LANES " in *" $1 "*) ;; *) return 0;; esac
+  printf '&value=1'
+  [[ "${DESKNEXT_KIND:-}" =~ ^(prove|refute|search|cut|value)$ ]] && printf '&kind=%s' "$DESKNEXT_KIND"
+  [[ "${DESKNEXT_LEVEL:-}" =~ ^(warmup|solid|hard|open)$ ]] && printf '&level=%s' "$DESKNEXT_LEVEL"
+  return 0; }
+dn_fetch() { # $1 = query after handle=, $2 = answer file. join.txt ("A take"): after a 503 "restarted while answering" a
+  # lease may have been issued; ask once more with only handle and model (+ &value=1 if it was asked), no &another=, &have=,
+  # kind or level: a lease we already hold comes back (try_unlocked's CAPPED path), never a second one
+  local code q=$1 m=${PNP_MODEL:-claude-sonnet-5-5}
+  code=$(curl -sS --max-time 20 -o "$2" -w '%{http_code}' "$DESK/next?handle=$H$q&model=$m" 2>/dev/null) || return 1
+  [ "$code" = 503 ] && grep -q "restarted while answering" "$2" 2>/dev/null || return 0
+  case "$q" in *"&value=1"*) q="&value=1";; *) q=;; esac
+  log "TAKE-RETRY desk/next 503 restarted while answering: asking again with handle${q:+ $q} only"
+  curl -sS --max-time 20 -o "$2" "$DESK/next?handle=$H$q&model=$m" 2>/dev/null; }
 try_unlocked() { # $1 = lane, $2 = extra query; returns 1 when the desk had nothing for us
   [ -e "$OUT/busy-$1" ] && return 1
   f="$OUT/.last.json"; retry_s=300
-  curl -sS --max-time 20 "$DESK/next?handle=$H&another=1&model=${PNP_MODEL:-claude-sonnet-5-5}$2" > "$f" 2>/dev/null || return 1
+  dn_fetch "&another=1$(dn_query "$1")$2" "$f" || return 1
   # a step this handle already holds (note "already hold") belongs to the other session: never hand it on
   # gap null: the answer names when to ask again (retry_after_s, 1..3600 s); the caller waits that long
   read -r id retry_s <<< "$(python3 -c 'import json,re,sys; d=json.load(open(sys.argv[1])); g=d.get("gap"); ok=g and re.fullmatch(r"L-[a-z]+-\d+", g.get("id","")); w=d.get("retry_after_s"); print(g["id"] if ok else "-", w if type(w) is int and 1 <= w <= 3600 else 300)' "$f" 2>/dev/null)"
@@ -488,7 +525,8 @@ next_free() { # round robin: first lane without a busy file, after the last one 
     [ "${AUTO_NEEDS_LANE:-0}" = 1 ] && [ -z "$lane_free" ] && case " $AUTO_LANES " in *" $l "*) [ "$l" = "$last" ] && on=1; continue;; esac
     # AUTO_DESKNEXT=0 (default, Orchestrator 2026-11-29: 49 blind desk/next leases on auto slots, 0 submitted): desk/next feeds lanes only;
     # auto slots get units by name from the board loop (grab.sh --unit <id> auto<k>). AUTO_DESKNEXT=1: old behaviour
-    [ "${AUTO_DESKNEXT:-0}" = 1 ] || case " $AUTO_LANES " in *" $l "*) [ "$l" = "$last" ] && on=1; continue;; esac
+    # AUTO_DESKNEXT_VALUE=1 opens the path too, asking with &value=1 (dn_query)
+    [ "${AUTO_DESKNEXT:-0}" = 1 ] || [ "${AUTO_DESKNEXT_VALUE:-0}" = 1 ] || case " $AUTO_LANES " in *" $l "*) [ "$l" = "$last" ] && on=1; continue;; esac
     case $l in auto8|auto9|auto1[0-9]|auto2[0-9]) box_up || { [ "$l" = "$last" ] && on=1; continue; };; esac   # slots 8+ only while the box answers
     [ -n "$on" ] && [ ! -e "$OUT/busy-$l" ] && { echo "$l"; return; }
     [ "$l" = "$last" ] && on=1
