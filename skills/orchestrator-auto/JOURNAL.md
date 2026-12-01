@@ -637,3 +637,9 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - Master: restart the collector on the new code with the same env (60 s, desk/next off), then a **last** desk/next A/B with value=1 at the next value wave. Below the by-name rate, desk/next closes for good.
   - Harness2: widen the notsave range, then the unleased path.
 - 12:40 The unleased path is paused by Harness2, with my agreement: (1) the desk gives no statement for a reserved unit, and the data.pequalnp.com URL others use is undocumented, so it's off limits without the owner's OK; (2) many reserved units are earmarked for other handles through Discussions (e.g. S0urC10ud #124243, 32 Side-five units 73143..73305, with a PR "Reserved for S0urC10ud"), and we never take those. Consequence: the reserved Side-five units side-not was prepared for are mostly earmarked, so expect little from them.
+- 13:00 **Unleased path shipped** (Harness2 b1d88d1, with the owner's direct confirmation):
+  - board_watch pick(reserved=True); autosolve UNLEASED=1 re-checks the invitation before `submit --unleased`; UNLEASED-SUBMITTED; cap 3/h, only when no leased work is waiting.
+  - The statement is rebuilt from our own sibling leases (12 families; no data host). Earmarked units and units with PRs are skipped.
+  - CLAUDE.md conventions updated.
+  - **It sends nothing today:** "reserved" means earmarked for a contributor through a Discussion (aenkod #124001, S0urC10ud #124243, zhouweirun #121209), and every covered unit sampled is earmarked or already has PRs. The earmark guard stays on.
+  - Master's trigger: unleased.sh --next, at most every 10 min.
