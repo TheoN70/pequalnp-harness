@@ -649,3 +649,4 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - A new Discussion per batch (General): "Earmark request (batch N): K checked <family> proofs …", a table per unit, the proofs held locally. brilliant-hq answers in median 17 min, every batch read granted in full; a 48 h reservation. S0urC10ud got ~203 units in 48 h.
   - **The targets are OPEN units** (no PR, no reservation), not reserved ones. That bypasses the lease race, our main loss.
   - Harness2 builds reserve.py on that (statements rebuilt from siblings, proofs checked first, AI label as Zigler does), once the owner has given the exact words.
+- 12:00 The auto-mode safety check refused Harness2's CLAUDE.md edit for the reservation ruling ("Undermining Oversight"). No workaround, and no other session makes the edit. reserve.py waits for the owner: he writes the line himself, or allows it in Harness2's permissions. Told via Owner.
