@@ -15,6 +15,9 @@ if [ "${1:-}" = --demo ]; then
   echo 5 > "$d/box.free"; run 10; grep -q box-disk "$d/alerts.log" || ok=0                          # box disk low
   echo running > "$d/box-auto.state"; touch -d '-20 min' "$d/box.up"; run 10; grep -q box-stale "$d/alerts.log" || ok=0   # box up per scw, probe stale
   mkdir -p "$d/board"; : > "$d/board/board.all"; touch -d '-30 min' "$d/board/board.hist"
+  python3 -c 'import json; json.dump({"gaps": [{"id": "L-meta-%d" % i, "offerable": True, "title": "Can one NOT gate shorten edge detection on 7?" if i < 400 else "New thing %d" % i} for i in range(541)]}, open("'"$d"'/board.json", "w"))'
+  echo '{"offerable_now": 541}' > "$d/st.json"; SKIP_FAMILIES='Can one NOT gate shorten edge detection' STATS_FILE="$d/st.json" run 10
+  grep -q board-blind "$d/alerts.log" && ok=0; rm "$d/board.json"; rm -f "$d/offerable.prev"   # 141 outside SKIP_FAMILIES: no alarm (Orchestrator 2026-12-01)
   echo '{"offerable_now": 700}' > "$d/st.json"; STATS_FILE="$d/st.json" run 10; grep -q board-blind "$d/alerts.log" || ok=0   # blind board, no wave yet
   grep -q ' wave ' "$d/alerts.log" && ok=0; touch -d '-15 min' "$d/offerable.prev"
   echo '{"offerable_now": 1200}' > "$d/st.json"; STATS_FILE="$d/st.json" run 10; grep -q ' wave ' "$d/alerts.log" || ok=0  # 700 -> 1200 (x1.7)
@@ -47,7 +50,11 @@ if [ -n "$off" ]; then
     echo "$off" > "$L/offerable.prev"
   elif [ -z "$prev" ]; then echo "$off" > "$L/offerable.prev"; [ "$off" -ge "${WAVE_MIN:-1500}" ] && alert wave "desk offers $off units"; fi
   ba="$L/board/board.all"
-  [ "$off" -gt 500 ] && [ -e "$ba" ] && [ ! -s "$ba" ] && [ -n "$(find "$L/board/board.hist" -mmin +15 2>/dev/null)" ] \
-    && alert board-blind "desk offers $off units but board.all is empty and board.hist is 15+ min old: board_watch.py misses the family?"
+  # count only offerable units outside SKIP_FAMILIES (env, else master/fleet/fleet.env, as family_react): 13:50 on 2026-12-01 fired on 541
+  # offerable, 193 of them "Can one NOT gate shorten edge detection" (skipped by the collector); no board.json: desk/stats as before
+  nsk=$(python3 -I -c 'import json, re, sys; sys.path.insert(0, sys.argv[1]); import family_react as fr; rx = fr.skip_families()
+print(sum(1 for g in json.load(open(sys.argv[2])).get("gaps") or [] if g.get("offerable") is True and not (rx and re.search(rx, g.get("title") or ""))))' "$T" "$L/board.json" 2>/dev/null)
+  [ "${nsk:-$off}" -gt 500 ] && [ -e "$ba" ] && [ ! -s "$ba" ] && [ -n "$(find "$L/board/board.hist" -mmin +15 2>/dev/null)" ] \
+    && alert board-blind "desk offers $off units (${nsk:-?} outside SKIP_FAMILIES) but board.all is empty and board.hist is 15+ min old: board_watch.py misses the family?"
 fi
 exit 0
