@@ -693,3 +693,9 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
 - 18:09 value-rep AND/OR wired (Harness2 03f1a9a): rep_value_gen after value_promise_gen exit 3; board_watch family value-rep-andor gated k ≤ 10 (cache value_rep_k.tsv); reserve.py picks value units (template from siblings, same gate). --dry on 124088 (6x6 k = 10) in 50 s. The first 8 tables measured are all big. To come: signed 5x5 at k 9 / 11 with Kao's engine, against Lomchat's.
 - 18:25 Table 2 retries (Master): not a new-id warm but a timeout warm at 18:05 (old ids offerable again after others' leases lapsed, already PR'd), and a family going cold mid-pass kept trying (fixed in 4ad0e7b). Decided: a timeout warm tries at most 2 old ids, and if both are taken it goes cold again at once (FAMILY-PROBE); new ids are tried normally.
 - 18:26 value-rep unified (Harness2 6205929, 734e583, 34fdbfc): Kao's engine first, Lomchat's as fallback. Signed 5x5 k = 9 3.98 GB (against 6.3), k = 10 6.2 GB; 6x6 AND/OR k = 10 5.6 GB; k = 11 over 12G, so sharding stays parked. The signed gate is raised to value_max ≤ 10. Safety: a race timeout at k-1 means no claim (k is never claimed without being shown minimal).
+- 18:51 **Standing owner order: copy the leaders' methods on every wave** (CLAUDE.md efd773d; SKILL.md updated).
+  - Harness2: grayboy's 5x5 value k = 11 engine (#134390, "Sol/Live/Min hash-split").
+  - Harness4: odinfree's 6x6 k 13-15 engine (#134376; 312 offerable, ~35k pts).
+  - Each compiles the source file on the box and measures it against the ~6.5 GB checker cap first.
+  - Scout reports the leaders' methods on every wave.
+  - Point 3 (submit before the local check, close on failure) is NOT applied: an Owner-session interpretation, against the written "check stays local" rule and the owner's "never close our PRs". Asked for the owner's own words.
