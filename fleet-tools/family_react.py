@@ -82,6 +82,24 @@ def neg_cache():   # board_loop's "<id> <until epoch, 0 = for good>": units know
     except (OSError, ValueError): pass
     return out
 
+def skip_families():
+    """the collector's SKIP_FAMILIES regex: env, else master/fleet/fleet.env (what fleet_up.sh starts it with); "" = none"""
+    if "SKIP_FAMILIES" in os.environ: return os.environ["SKIP_FAMILIES"]
+    try:
+        for l in open(os.path.join(HERE, "..", "master", "fleet", "fleet.env")):
+            m = re.match(r"\s*export SKIP_FAMILIES=(['\"]?)(.*)\1\s*$", l)
+            if m: return m[2]
+    except OSError: pass
+    return "One-a-side promise"   # grab.sh's default
+
+def skipped(key):
+    """a title of this key on the board matches SKIP_FAMILIES: grab would release every lease (Orchestrator 2026-12-01: 5 SKIPPED-FAMILY)"""
+    rx = skip_families()
+    if not rx: return False
+    try: gaps = json.load(open(P("board.json"))).get("gaps") or []
+    except (OSError, ValueError): return False
+    return any(title_key(g.get("title") or "") == key and re.search(rx, g.get("title") or "") for g in gaps)
+
 def sample(key, also=()):
     try: gaps = json.load(open(P("board.json"))).get("gaps") or []
     except (OSError, ValueError): return None
@@ -174,6 +192,7 @@ def tick():
         f = line.split("\t")
         if len(f) < 3: continue
         key = f[2].strip(); refused = []; rids = []
+        if skipped(key): alert("react-skip", "%s (SKIP_FAMILIES)" % key); continue
         for _ in range(int(os.environ.get("REACT_TRIES", "5"))):   # a PR already open / passed: try the next id (Master 2026-11-30, 114369)
             i = sample(key, rids)
             if not i: break
@@ -227,6 +246,14 @@ def demo():
     json.dump(board, open(P("board.json"), "w")); os.makedirs(P("board")); open(P("board", "neg_cache.tsv"), "w").write("L-meta-72 0\n")
     open(P("family-alerts.log"), "a").write("2026-11-30T12:00:00Z\tboard: 3\tOther family N\te.g. L-meta-70\n")
     tick(); assert load_state()["cur"]["id"] == "L-meta-71", load_state()["cur"]   # 70 refused, 72 in neg_cache
+    st = load_state(); st["cur"] = None; save_state(st); open(P("busy-react"), "w").write("")
+    board["gaps"].append({"id": "L-meta-90", "title": "Can one NOT gate shorten edge detection on 7?", "points": 90, "offerable": True})
+    json.dump(board, open(P("board.json"), "w"))
+    open(P("family-alerts.log"), "a").write("2026-12-01T12:10:00Z\tboard: 765\tCan one NOT gate shorten edge detection on N?\te.g. L-meta-90\n")
+    os.environ["SKIP_FAMILIES"] = "One-a-side promise|Can one NOT gate shorten edge detection"
+    tick(); assert load_state()["cur"] is None and "react-skip" in open(P("alerts.log")).read()   # skipped: no lease
+    del os.environ["SKIP_FAMILIES"]
+    assert "Can one NOT gate shorten edge detection" in skip_families()   # read from master/fleet/fleet.env
     shutil.rmtree(d); print("family_react demo ok")
 
 if __name__ == "__main__":

@@ -61,9 +61,10 @@ if __name__ == "__main__":
     if "--board" in a:   # uncovered families on the desk board
         i = a.index("--board"); bp = a[i + 1] if len(a) > i + 1 and not a[i + 1].startswith("-") else os.path.join(L, "board.json")
         MINB = int(opt("--min", 50)); grp, pts = defaultdict(list), defaultdict(int)
+        import family_react; rx = family_react.skip_families()   # a family grab releases anyway (SKIP_FAMILIES): no alert (Orchestrator 2026-12-01)
         for g in json.load(open(bp)).get("gaps", []):
             t = g.get("title") or ""
-            if not g.get("offerable") or any(re.search(r, t) for _, r in bw.FAMILIES): continue
+            if not g.get("offerable") or any(re.search(r, t) for _, r in bw.FAMILIES) or (rx and re.search(rx, t)): continue
             k = tf.title_key(t); grp[k].append(g["id"]); pts[k] += int(g.get("points") or 0)
         for k, ids in sorted(grp.items(), key=lambda kv: -len(kv[1])):
             if len(ids) < MINB or "board:" + k in seen: continue
