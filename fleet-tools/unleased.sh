@@ -19,12 +19,15 @@ T=$(dirname "$(readlink -f "$0")"); P=$(dirname "$(dirname "$T")"); L=${UNLEASED
 log() { echo "$(date -u +%H:%M:%S) $*" >> "$L/events.log"; }
 skip() { log "UNLEASED-SKIP $id $*"; echo "$id: skipped: $*" >&2; exit 2; }
 
+ours() { # granted to us by a reservation request in the last 48 h (reserve.py --watch -> reserve.granted)
+  awk -v i="$id" -v t="$(date -u -d '48 hours ago' +%Y-%m-%dT%H:%M:%SZ)" '$1==i && $3>t {f=1} END {exit !f}' "$L/reserve.granted" 2>/dev/null; }
 gates() { # the cheap local gates; prints the reason and returns 1 when one fails
-  local n cap held
+  local n cap held lim=${UNLEASED_PER_H:-3} anyway=${UNLEASED_ANYWAY:-0}
+  ours && { lim=${UNLEASED_GRANTED_PER_H:-12}; anyway=1; }   # ours for 48 h: its own cap, and no waiting behind leased work
   n=$(bash "$T/evlog.sh" --file "$L/events.log" --since "$(date -u -d '1 hour ago' '+%Y-%m-%d %H:%M')" 2>/dev/null | grep -c " UNLEASED-SUBMITTED ")
-  [ "$n" -lt "${UNLEASED_PER_H:-3}" ] || { echo "hourly cap reached ($n >= ${UNLEASED_PER_H:-3})"; return 1; }
+  [ "$n" -lt "$lim" ] || { echo "hourly cap reached ($n >= $lim)"; return 1; }
   awk -v i="$id" -v t="$(( $(date +%s) - 86400 ))" '$1==i && $2>t {f=1} END {exit !f}' "$L/unleased.tried" 2>/dev/null && { echo "tried in the last 24 h"; return 1; }
-  if [ "${UNLEASED_ANYWAY:-0}" != 1 ]; then
+  if [ "$anyway" != 1 ]; then
     [ -s "$L/board/board.cand" ] && { echo "leased work waiting (board.cand not empty)"; return 1; }
     cap=$(cat "$L/capacity" 2>/dev/null); held=$(cat "$L"/busy-* 2>/dev/null | grep -c .)
     [ -n "$cap" ] && [ "$held" -ge "$cap" ] && { echo "at the desk's capacity ($held / $cap held)"; return 1; }
@@ -45,11 +48,18 @@ if [ "${1:-}" = --demo ]; then   # the local gates on a fake leases dir (no desk
   echo 2 > "$d/capacity"; echo L-meta-1 > "$d/busy-auto1"; echo L-meta-2 > "$d/busy-auto2"; r=$(UNLEASED_PER_H=4 gates) && ok=0
   rm -f "$d/busy-auto2"; r=$(UNLEASED_PER_H=4 gates) || ok=0
   echo L-meta-5 > "$d/busy-unl"; r=$(UNLEASED_PER_H=4 gates) && ok=0
+  rm -f "$d/busy-unl"; echo "L-meta-99 1 auto1" > "$d/board/board.cand"; : > "$d/unleased.tried"
+  printf 'L-meta-7\t12\t%s\n' "$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)" > "$d/reserve.granted"
+  r=$(gates) || ok=0                                  # granted to us: no wait behind leased work, cap 12 (3 already this hour)
+  printf 'L-meta-7\t12\t%s\n' "$(date -u -d '49 hours ago' +%Y-%m-%dT%H:%M:%SZ)" > "$d/reserve.granted"
+  r=$(gates) && ok=0                                  # the grant is over: the usual gates again
   rm -rf "$d"; [ $ok = 1 ] && { echo "unleased.sh demo ok"; exit 0; }; echo "unleased.sh demo FAILED"; exit 1
 fi
 
-if [ "${1:-}" = --next ]; then
-  id=$(python3 -I "$T/unleased.py" --list --max 5 2>/dev/null | awk 'NR==1{print $1}')
+if [ "${1:-}" = --next ]; then   # a unit granted to us first (not yet tried), else the first of unleased.py --list
+  id=$(awk -v t="$(date -u -d '48 hours ago' +%Y-%m-%dT%H:%M:%SZ)" '$3>t{print $1}' "$L/reserve.granted" 2>/dev/null | while read -r g; do
+    awk -v i="$g" '$1==i{f=1} END{exit f}' "$L/unleased.tried" 2>/dev/null && { echo "$g"; break; }; done)
+  [ -n "$id" ] || id=$(python3 -I "$T/unleased.py" --list --max 5 2>/dev/null | awk 'NR==1{print $1}')
   [ -n "$id" ] || { echo "no invited, covered, free reserved unit now" >&2; exit 2; }
   exec "$0" "$id"
 fi

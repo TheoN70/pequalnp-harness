@@ -233,7 +233,9 @@ case ${t27k:-} in 11) chk_m=7G; export HEAVY_MID_G=7;; 1[2-9]) sz=400000; chk_m=
 . "$T/heavy_lock.sh"; hk=; [ "$sz" -gt 102400 ] && hk=mid; [ "$sz" -gt 307200 ] && hk=big; [ -n "${t2polite:-}" ] && hk=polite   # Table 2 M = 14: after the mid queue
 [ -n "$hk" ] && "heavy_${hk}_acquire"
 if [ -n "$dry" ]; then
-  (cd "$wt/lean" && pin "$T/capmem" -m "$chk_m" lake build "$mod"); rc=$?; heavy_release
+  b0=$SECONDS; (cd "$wt/lean" && pin "$T/capmem" -m "$chk_m" lake build "$mod"); rc=$?; heavy_release
+  # DRY_KEEP=<file> (reserve.py --prebuild, 2026-12-01): keep the file that built, and say its size and build time
+  [ $rc = 0 ] && [ -n "${DRY_KEEP:-}" ] && cp "$wt/$file" "$DRY_KEEP" && echo "dry-keep: $(stat -c %s "$wt/$file") bytes, built in $(( SECONDS - b0 )) s -> $DRY_KEEP"
   git -C "$wt" checkout -q -f --detach upstream/main; git -C "$wt" clean -fdq lean/PEqualNP/Outside
   [ $rc = 0 ] && echo "$id: compiles (dry run, not submitted)"; exit $(( rc ? 1 : 0 ))
 fi

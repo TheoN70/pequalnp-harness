@@ -14,7 +14,7 @@ statement for a reserved unit; the data host other handles cite is not in join.t
   unleased.py --demo                           self-check on fixtures and on the saved leases
 Exit 0 ok, 2 not invited / taken / earmarked, 3 not covered / no statement.
 """
-import glob, json, os, re, subprocess, sys, time
+import calendar, glob, json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 PENP = os.path.dirname(os.path.dirname(HERE))
@@ -38,12 +38,24 @@ def step(gid):
         return None
 
 
-def invited(d, gid):
-    """desk/step answer: open, reserved, the invitation to open a PR with a finished proof and no lease, no PR open."""
+def granted(now=None):
+    """Units brilliant-hq reserved for us in the last 48 h (reserve.py --watch writes master/leases/reserve.granted)."""
+    now = now or time.time(); out = set()
+    try:
+        for l in open(os.path.join(LEASES, "reserve.granted")):
+            f = l.split()
+            if len(f) >= 3 and now - calendar.timegm(time.strptime(f[2], "%Y-%m-%dT%H:%M:%SZ")) < 48 * 3600: out.add(f[0])
+    except OSError: pass
+    return out
+
+
+def invited(d, gid, ours=None):
+    """desk/step answer: open, reserved, the invitation to open a PR with a finished proof and no lease, no PR open.
+    A unit granted to us (reserve.granted) needs only open + reserved + no PR: the desk's text for a holder may differ."""
     if not isinstance(d, dict) or d.get("gap") != gid: return False, "no answer"
     if d.get("state") != "open" or d.get("reason") != "reserved": return False, "state %s reason %s" % (d.get("state"), d.get("reason"))
     say = str(d.get("say") or "")
-    if not ("finished proof" in say and "no lease" in say): return False, "no invitation in the desk's text"
+    if gid not in (granted() if ours is None else ours) and not ("finished proof" in say and "no lease" in say): return False, "no invitation in the desk's text"
     if d.get("prs"): return False, "PR open: %s" % d["prs"]
     return True, "invited"
 
@@ -164,7 +176,15 @@ def demo():
               "Already hold a finished proof of it? Open your pull request by hand, with no lease: one added file"}
     assert invited(ok_ans, gid)[0]
     assert not invited({**ok_ans, "prs": [124334]}, gid)[0] and not invited({**ok_ans, "reason": "at_cap"}, gid)[0]
-    assert not invited({**ok_ans, "say": "leased"}, gid)[0] and not invited({**ok_ans, "gap": "L-meta-8"}, gid)[0] and not invited(None, gid)[0]
+    global LEASES
+    import tempfile; o = LEASES
+    with tempfile.TemporaryDirectory() as LEASES:
+        t = lambda h: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - h * 3600))
+        open(os.path.join(LEASES, "reserve.granted"), "w").write("L-meta-1 9 %s\nL-meta-2 9 %s\n" % (t(1), t(50)))
+        assert granted() == {"L-meta-1"}
+    LEASES = o
+    assert invited({**ok_ans, "say": "Reserved for TheoN70 until ..."}, gid, ours={gid})[0] and not invited({**ok_ans, "say": "x"}, gid, ours=set())[0]
+    assert not invited({**ok_ans, "say": "leased"}, gid, ours=set())[0] and not invited({**ok_ans, "gap": "L-meta-8"}, gid)[0] and not invited(None, gid)[0]
     s1 = {"id": "L-meta-1", "title": "Side-five table 5377089: an AND/OR/NOT circuit of at most 8 gates, fan-in two",
           "statement": "∃ C, FanInTwo C ∧ ReadsBack 10 C ∧ C.size ≤ 8 ∧ Represents (fun (i : Fin 5) (j : Fin 5) => Nat.testBit 5377089 (5 * i.val + j.val)) C"}
     s2 = {"id": "L-meta-2", "title": "Side-five table 9637954: an AND/OR/NOT circuit of at most 8 gates, fan-in two",
