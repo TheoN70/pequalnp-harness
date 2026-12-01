@@ -307,6 +307,18 @@ def fit_splits(sid, T, k, allB, workdir, log=print, cap=ROOT_CAP, maxrounds=9):
     return {t: c for t, c in cases.items() if c != [(FFm, 1)]}, max(ok.values())
 
 
+def take_slot(n=None, d=None):
+    """One of GRAYBOY_PAR (4) run slots, master/grayboy.<i>.lock, flock -n held until the process ends: a value-rep burst must not start
+    10+ fit loops of ~14 box compiles each (Orchestrator 2026-12-02). Returns the open file, or None when every slot is taken."""
+    import fcntl
+    n = n or int(os.environ.get("GRAYBOY_PAR", "4")); d = d or os.path.join(HERE, "..", "master")
+    for i in range(1, n + 1):
+        f = open(os.path.join(d, "grayboy.%d.lock" % i), "a")
+        try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB); return f
+        except OSError: f.close()
+    return None
+
+
 def main(a):
     """grayboy_gen.py <lease.json> <out.lean> [--witness JSON]: the whole unit from its table (witness search, bounds fit, split fit, render)."""
     import json, tempfile, shutil
@@ -322,6 +334,8 @@ def main(a):
     k = len(gates)
     if k != TPL_K: print("k = %d: this engine is wired for k = %d only" % (k, TPL_K), file=sys.stderr); sys.exit(3)
     sid = "V_%s__k%d" % (g["id"].replace("L-", "").replace("-", "_"), k)
+    slot = take_slot()
+    if slot is None: print("grayboy busy: every run slot is taken (GRAYBOY_PAR)", file=sys.stderr); sys.exit(2)   # released at once, not held for nothing
     wd = tempfile.mkdtemp(prefix="gb_", dir=os.path.dirname(os.path.abspath(a[1])) or ".")
     try:
         lg = lambda m: print(m, file=sys.stderr)   # stdout carries only the `k=.. module=..` line autosolve parses
@@ -335,7 +349,15 @@ def main(a):
     print("k=%d module=PEqualNP.Outside.%s" % (k, sid))
 
 
+def slot_demo():
+    import tempfile
+    d = tempfile.mkdtemp(); held = [take_slot(2, d), take_slot(2, d)]
+    assert all(held) and take_slot(2, d) is None, "two slots, the third must be refused"
+    held[0].close(); again = take_slot(2, d); assert again is not None, "a released slot is taken again"
+    print("grayboy slots ok")
+
+
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--demo"]: demo()
+    if sys.argv[1:] == ["--demo"]: demo(); slot_demo()
     elif len(sys.argv) >= 3: main(sys.argv[1:])
     else: print(__doc__, file=sys.stderr); sys.exit(1)
