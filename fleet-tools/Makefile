@@ -24,6 +24,7 @@ test: bfcirc
 	python3 -I value7_gen.py --demo
 	python3 -I table2_7_gen.py --demo
 	python3 -I notsave_gen.py --demo
+	python3 -I value_promise_gen.py --demo
 	python3 -I value7_cache.py --demo
 	python3 -I value7_wit.py --demo
 	./evlog.sh --demo

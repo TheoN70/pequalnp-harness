@@ -57,7 +57,7 @@ python3 -I "$T/sparse_wt.py" "$wt" "$lease" || { echo "sparse checkout of $wt fa
 vstep=$(python3 -I -c 'import json,sys; g=json.load(open(sys.argv[1]))["gap"]; print(g["id"] if g.get("kind") == "value" else "")' "$lease")
 if [ -n "$vstep" ]; then
   id=$vstep
-  python3 -I -c 'import json,re,sys; g=json.load(open(sys.argv[1]))["gap"]; sys.exit(0 if re.fullmatch(r"The (six|7)-input function with table [0-9]+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", g.get("title", "")) else 3)' "$lease" || { [ "$route" = value ] && { [ "$rn" = 6 ] || [ "$rn" = 7 ]; }; } || { echo "$id: value step of another family" >&2; exit 3; }
+  python3 -I -c 'import json,re,sys; g=json.load(open(sys.argv[1]))["gap"]; sys.exit(0 if re.fullmatch(r"The (six|7)-input function with table [0-9]+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", g.get("title", "")) else 3)' "$lease" || { [ "$route" = value ] && { [ "$rn" = 6 ] || [ "$rn" = 7 ]; }; } || [ "$route" = value-rep ] || { echo "$id: value step of another family" >&2; exit 3; }
   mkdir -p "$wt/.pnp"; python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); [d["gap"].pop(k, None) for k in ("file", "module", "value")]; json.dump(d, open(sys.argv[2], "w"), indent=1)' "$lease" "$wt/.pnp/$id.json"
 else
 read -r id file mod < <(python3 -I -c 'import json,sys; g=json.load(open(sys.argv[1]))["gap"]; print(g["id"], g["file"], g["module"])' "$lease") || { echo "lease JSON unreadable: $lease" >&2; exit 3; }
@@ -69,6 +69,11 @@ w=0; until core=$("$T/slots" 1 2>/dev/null) || [ -n "${box:-}" ]; do   # box up:
 if [ -n "$vstep" ]; then   # value family (Orchestrator 2026-11-29): a monotone table with AND/OR size M in 9..12 goes to the Sol
   # engine (sol_fit.py --value, VALUE_SOL_S 3000: M = 12 takes 3-4 compiles of ~7 min (78405: 1456 s); k = M proved for every AND/OR/NOT circuit), anything else to value6_gen.py (exact k by CEGAR,
   # gate-elimination chain + LRAT leaf, k <= 8); sol_gen exits 3 at once when the table is not monotone, M <= 8 or M > 12
+  if [ "$route" = value-rep ]; then   # one-a-side promise value (Harness4 2026-12-01, ~300 units): value_promise_gen.py, k by the circsat race
+    # down from value_max, lower bound by Lomchat's engine (#133136, our value7 engine on the 25 promise rows); ~275 KB, 57 s / 4.0 GB at k = 8
+    vo=$(timeout "${VALUE_PROMISE_S:-600}" "$T/sat-venv/bin/python" -I "$T/value_promise_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?
+    [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc
+  else
   v7t=$(python3 -I -c 'import json,re,sys; m=re.match(r"The 7-input function with table (\d+) ", json.load(open(sys.argv[1]))["gap"].get("title", "")); print(m[1] if m else "")' "$lease")
   [ -z "$v7t" ] && [ "$route" = value ] && [ "$rn" = 7 ] && v7t=$rtab   # a renamed title: the table from the statement
   if [ -n "$v7t" ]; then   # seven inputs (owner's order 2026-11-30, ~2,500 units): value7_gen.py on PR 101717's live-set engine, monotone tables,
@@ -94,6 +99,7 @@ if [ -n "$vstep" ]; then   # value family (Orchestrator 2026-11-29): a monotone 
   [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc
   fi
   fi
+  fi   # value-rep
   k=${vo#k=}; k=${k%% *}; echo "value generator: $vo" >&2
   vo=$(cd "$wt" && tools/pnp.sh value "$id" "$k" 2>&1) || { echo "pnp.sh value $id $k: $vo" >&2; exit 1; }
   case $vo in *"exists already"*) [ -z "$dry" ] && { echo "$id: its file for k = $k is already on main" >&2; exit 5; } ;; esac

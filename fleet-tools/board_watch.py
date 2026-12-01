@@ -35,6 +35,7 @@ FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from
     ("side-not", r"^Side-five table \d+: an AND/OR/NOT circuit of at most (?!8 gates)\d+ gates"),
     ("value7", r"^The 7-input function with table \d+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller"),   # only tables value7_cache.py compiled on the box ("ok")
     ("hull", r"^Relation \d+ on \d+ classes(: the 0/1 points of its hull modulo \d+ are (not )?exactly the relation| (equals|differs from) the set of 0/1 points of its hull modulo \d+$)"),   # hull_gen: both sides (2026-12-01)
+    ("value-rep", r"^On one active row and one active column, table \d+ needs exactly VALUE AND/OR/NOT gates of fan-in at most two$"),   # value_promise_gen: value_max <= VALUE_REP_KMAX only
     ("notsave", r"^At most (one|two) NOT gates? saves? nothing on the (four|five)-input monotone function with truth table \d+"),   # notsave_gen: M in its range only
     ("table2-7", r"^Increasing seven-input function with table \d+: each fan-in-two AND/OR/NOT circuit for it has an AND/OR one no larger"),   # table2_7_gen: a kept value7 witness (<= 11) or a compiled ok only
     ("value6", r"^The six-input function with table \d+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller"),   # kind value: only tables value6_cache.py measured "ok" (k <= 8, file fits)   # a circuit = false (exit 4, the "an" twin is leased); none at k on 5x5 = proved by side_refute
@@ -303,6 +304,7 @@ def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits
             if snok is None: snok = side_not_ok(board)
             m = re.search(r"table (\d+): an AND/OR/NOT circuit of at most (\d+) gates", g["title"])
             if not m or "%s:%s" % (m[1], m[2]) not in snok: continue
+        if f == "value-rep" and not (type(g.get("value_max")) is int and g["value_max"] <= int(os.environ.get("VALUE_REP_KMAX", "9"))): continue   # k <= value_max; k = 11+ passed 12 GB (Harness4 2026-12-01)
         if f == "notsave":
             if nsok is None: nsok = notsave_ok(board)
             m = re.search(r"(four|five)-input monotone function with truth table (\d+)", g["title"])
@@ -381,6 +383,9 @@ def demo():
         open(os.path.join(d, "box.up"), "w").close()
         assert table2_ok({}) == {"111", "222"}
     T2_TSV, LEASES = o_tsv, o_le
+    vb = {"gaps": [{"id": "L-meta-811", "title": "On one active row and one active column, table 15862817 needs exactly VALUE AND/OR/NOT gates of fan-in at most two", "offerable": True, "points": 103, "value_max": 9},
+                   {"id": "L-meta-812", "title": "On one active row and one active column, table 26988014 needs exactly VALUE AND/OR/NOT gates of fan-in at most two", "offerable": True, "points": 121, "value_max": 20}]}
+    assert [x[1] for x in pick(vb, set(), vok=set(), t2ok=set(), v7ok={})] == ["L-meta-811"]   # value_max 20 > VALUE_REP_KMAX: not offered
     nb = {"gaps": [{"id": "L-meta-801", "title": "At most two NOT gates save nothing on the five-input monotone function with truth table 2827520128, fan-in-two AND/OR/NOT lists", "offerable": True, "points": 40},
                    {"id": "L-meta-802", "title": "At most one NOT gate saves nothing on the four-input monotone function with truth table 59520 (hex e880), fan-in-two AND/OR/NOT lists", "offerable": True, "points": 30},
                    {"id": "L-meta-803", "title": "At most one NOT gate saves nothing on the four-input monotone function with truth table 61152 (hex eee0), fan-in-two AND/OR/NOT lists", "offerable": True, "points": 30}]}
