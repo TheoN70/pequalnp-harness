@@ -165,3 +165,89 @@ def demo():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--demo"]: demo()
     else: print(__doc__, file=sys.stderr); sys.exit(1)
+
+
+# ---- bounds fit: a bound (mask, L) is valid iff okE (pr T mask) (mask, L) holds; one diag compile per level tests every candidate ----
+OPT = "set_option maxRecDepth 100000 in\nset_option maxHeartbeats 0 in\n"
+
+
+def diag_prefix(sid, T):
+    """The template from its start through `okE` / `pr` (engine + instance of T): everything a bound check needs."""
+    allB = {m: 1 for lvl in combos().values() for m in lvl}
+    s = render(sid, T, TPL_K, allB, {}, [["or", [0, 1]]])
+    pr_def = re.search(r"def pr \(T : List \(ℕ × ℕ\)\) \(Z : ℕ\) : List \(ℕ × ℕ\) :=\n.*\n", open(TPL, encoding="utf-8").read())[0]
+    return s[:s.index("def row3g0")] + pr_def
+
+
+def diag_text(sid, T, level_tables, cands):
+    """cands: [(mask, L)]; level_tables: the final bound tables below the level under test (the `pr` input), defined once as Qd.
+    Returns (text, {line number of each theorem: (mask, L)})."""
+    text = diag_prefix(sid, T)
+    text += "def Qd : List (ℕ × ℕ) := [%s]\n" % ", ".join("(%d, %d)" % e for e in level_tables)
+    lines = text.count("\n"); where = {}
+    for m, L in cands:
+        text += OPT; lines += 2
+        text += "theorem d_%d_%d : okE (pr Qd %d) (%d, %d) = true := by decide +kernel\n" % (m, L, m, m, L); lines += 1
+        where[lines] = (m, L)
+    return text + "end %s\n" % sid, where
+
+
+def failed(rlog_or_out, where):
+    """The (mask, L) whose theorem got an error, from `lake env lean` output lines `path:LINE:COL: error`."""
+    bad = set()
+    for m in re.finditer(r":(\d+):\d+: error", rlog_or_out):
+        ln = int(m[1])
+        # the error is reported at the `decide` on the theorem line (or the line before for the option lines)
+        for d in (0, 1, -1):
+            if ln + d in where: bad.add(where[ln + d]); break
+    return bad
+
+
+def box_compile(paths, mem="16G", tmo="25m"):
+    """rcompile.sh on the box (master/leases/box), all files in parallel: {path: lean output}, or None when the box is unreachable."""
+    import subprocess
+    box = os.path.join(HERE, "..", "master", "leases", "box")
+    env = dict(os.environ, PNP_BOX=open(box).read().strip())
+    r = subprocess.run(["bash", os.path.join(HERE, "rcompile.sh"), "-m", mem, "-p", str(min(20, len(paths))), "-t", tmo] + list(paths), env=env, capture_output=True, text=True)
+    if r.returncode == 76 or not all(os.path.exists(p + ".rlog") for p in paths): return None
+    return {p: open(p + ".rlog").read() for p in paths}
+
+
+CHUNK = 40   # candidates per diag file: one big diag file reported errors for only its first ~11 masks (lean stopped listing them; 2026-12-02 check)
+
+
+def fit_level(sid, T, level, below, workdir, Lmax=None, k=TPL_K, log=print):
+    """The maximal valid bound of every cut set of `level` (1..3), given the final bounds `below` of the levels cut more
+    (a list of (mask, bound) in file order): candidates 1..k-1-level (an m-input cut leaves at most k-1-m gates: the cap of the
+    merged files) in diag files of CHUNK, compiled in parallel; the longest passing prefix is used (validity is not monotone)."""
+    Lmax = Lmax or k - 1 - level
+    ms = combos()[level]
+    cands = [(m, L) for m in ms for L in range(1, Lmax + 1)]
+    paths, wheres = [], {}
+    for i in range(0, len(cands), CHUNK):
+        text, where = diag_text(sid, T, below, cands[i:i + CHUNK])
+        path = os.path.join(workdir, "%s_l%d_%02d.lean" % (sid, level, i // CHUNK)); open(path, "w").write(text)
+        paths.append(path); wheres[path] = where
+    outs = box_compile(paths)
+    if outs is None: raise SystemExit("box unreachable")
+    bad = set()
+    for pth, out in outs.items():
+        if "Maximum resident set size" not in out: raise SystemExit("%s: compile did not finish" % pth)
+        bad |= failed(out, wheres[pth])
+    res = {}
+    for m in ms:
+        L = 0
+        while L < Lmax and (m, L + 1) not in bad: L += 1
+        res[m] = L
+    log("level %d: %d candidates in %d files, %d rejected" % (level, len(cands), len(paths), len(bad)))
+    return res
+
+
+def fit_bounds(sid, T, workdir, log=print):
+    """allB by three diag compiles (triples, then pairs against them, then singles against both)."""
+    b3 = fit_level(sid, T, 3, [], workdir, log=log)
+    t3 = [(m, b3[m]) for m in combos()[3]]
+    b2 = fit_level(sid, T, 2, t3, workdir, log=log)
+    t2 = [(m, b2[m]) for m in combos()[2]]
+    b1 = fit_level(sid, T, 1, t3 + t2, workdir, log=log)
+    return {**b1, **b2, **b3}
