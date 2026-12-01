@@ -179,10 +179,11 @@ for a in sys.argv[3:]:
 def side_not_race(keys):
     """Start, in the background, the circsat-with-NOT race on up to SIDE_NOT_RACE_N (3) 'none' tables (Orchestrator 2026-12-01:
     measure before leasing, never pass them blind); one measurer at a time (flock -n), results appended to side_not.tsv."""
+    keys = keys[:int(os.environ.get("SIDE_NOT_RACE_N", "3"))]
     if not keys: return
     try:
         subprocess.Popen(["flock", "-n", SN_TSV + ".lock", os.path.join(HERE, "sat-venv", "bin", "python"), "-I", "-c", SN_RACE, HERE, SN_TSV]
-                         + keys[:int(os.environ.get("SIDE_NOT_RACE_N", "3"))], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         + keys, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True)
     except OSError: pass
 
@@ -255,6 +256,7 @@ def hull_true(board, budget=None):
     return out
 
 RV_TSV = os.path.join(LEASES, "value_rep_k.tsv")
+SV_TSV = os.path.join(LEASES, "sixval_k.tsv")   # sixval_cache.py (Harness4, box, RRUN_BG): `6:T k|none|timeout <utc>`, last line per table wins
 RV_MEASURE = r"""
 import sys; sys.path.insert(0, sys.argv[1]); import autosolve as A
 for a in sys.argv[2:]:
@@ -294,7 +296,14 @@ def value_rep_ok(board, todo_max=None):
                 try:
                     with open(RV_TSV, "a") as f: f.write("%s %s %s\n" % (key, t[1], stamp))
                 except OSError: pass
-    return {i for i, k in keys.items() if i in sure or (last.get(k, "").isdigit() and int(last[k]) <= kmax)}
+    sv = {}
+    try:
+        for l in open(SV_TSV):
+            t = l.split()
+            if len(t) >= 2: sv[t[0]] = t[1]
+    except OSError: pass
+    big = int(os.environ.get("SIXVAL_KMAX", "14"))   # a measured k <= 14 (liverep exact, or lsr's upper bound: sixval_gen settles k itself)
+    return {i for i, k in keys.items() if i in sure or (last.get(k, "").isdigit() and int(last[k]) <= kmax) or (sv.get(k, "").isdigit() and int(sv[k]) <= big)}
 
 NS_TSV = os.path.join(LEASES, "notsave_m.tsv")
 def notsave_ok(board, budget=None):
@@ -365,6 +374,7 @@ def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits
     return sorted(out, key=lambda r: (-r[0], r[1]))
 
 def demo():
+    os.environ["SIDE_NOT_RACE_N"] = "0"   # the demo never starts a background race measurer
     b = {"gaps": [
         {"id": "L-meta-1", "title": "One-a-side promise: the 4 by 6 bipartite graph with mask 9 has a fan-in-two AND/OR circuit of at most 12 gates", "points": 40, "offerable": True},
         {"id": "L-meta-2", "title": "The two-lit function of the graph H on 6 points with mask 5 on shared wires has an AND/OR/NOT circuit of fan-in two with at most 9 gates", "points": 60, "offerable": True},
@@ -393,6 +403,13 @@ def demo():
         assert family(rb2["gaps"][0]["title"]) == "value-rep-andor" and value_rep_ok(rb2, todo_max=0) == {"L-meta-124088"}
         rb2["gaps"][1]["value_max"] = 14; assert value_rep_ok(rb2, todo_max=0) == {"L-meta-124088", "L-meta-124097"}   # value_max <= 14: sixval_gen's reach
         rb2["gaps"][1]["value_max"] = 15; assert value_rep_ok(rb2, todo_max=0) == {"L-meta-124088"}
+        global SV_TSV
+        o_sv = SV_TSV; SV_TSV = os.path.join(d, "sv.tsv")
+        for v, want in (("13", {"L-meta-124088", "L-meta-124097"}), ("14", {"L-meta-124088", "L-meta-124097"}), ("15", {"L-meta-124088"}),
+                        ("none", {"L-meta-124088"}), ("timeout", {"L-meta-124088"})):
+            open(SV_TSV, "w").write("6:364693565 timeout x\n6:364693565 %s y\n" % v)   # last line wins
+            assert value_rep_ok(rb2, todo_max=0) == want, v
+        SV_TSV = o_sv
     RV_TSV = o_rv
     global HULL_TSV
     o_h = HULL_TSV
