@@ -89,29 +89,43 @@ def emit(L, tr):
         q = "[%s]" % ", ".join("(0x%x, %d)" % (mask(j), L[j]) for j in arg)
         txt.append("def q_%d : List (Nat × Nat) := %s\n\n" % (i, q))
         split = L[i] >= int(os.environ.get("SIXVAL_SPLIT_L", "10"))
-        keys = SPLIT if split else ["FF"]
+        keys = (TOPSPLIT if i == 31 and TOPSPLIT else SPLIT) if split else ["FF"]
         for s, h in enumerate(keys):
             txt.append(so + "theorem p_%d_s%d : chk q_%d %s %d %s FF 1 = false := by decide +kernel\n\n" % (i, s, i, m, L[i] - 1, h))
         qproof = "(by intro e h; cases h)" if not arg else \
             "(by intro e h; simp only [q_%d, List.mem_cons, List.not_mem_nil, or_false] at h; rcases h with %s; %s)" % (
                 i, " | ".join(["rfl"] * len(arg)), "; ".join("exact p_%d" % j for j in arg))
         if split:
-            mproof = "(by intro p h; simp only [splitKeys, List.mem_cons, List.not_mem_nil, or_false] at h; rcases h with %s; %s)" % (
-                " | ".join(["rfl"] * len(keys)), "; ".join("exact p_%d_s%d" % (i, s) for s in range(len(keys))))
+            mproof = "(by intro p h; simp only [%s, List.mem_cons, List.not_mem_nil, or_false] at h; rcases h with %s; %s)" % (
+                "topKeys" if keys is TOPSPLIT else "splitKeys", " | ".join(["rfl"] * len(keys)), "; ".join("exact p_%d_s%d" % (i, s) for s in range(len(keys))))
         else:
             mproof = "(by intro p h; simp only [oneKey, List.mem_cons, List.not_mem_nil, or_false] at h; rw [h]; exact p_%d_s0)" % i
         txt.append(so1 + "theorem p_%d : Imp %s %d :=\n  imp_of_chk (Q := q_%d) (M := %s) (by decide) (by decide) (by decide)\n    %s %s\n    %s\n\n" % (
-            i, m, L[i], i, "splitKeys" if split else "oneKey", qproof, "splitComplete" if split else "oneComplete", mproof))
+            i, m, L[i], i, ("topKeys" if keys is TOPSPLIT else "splitKeys") if split else "oneKey", qproof,
+            ("topComplete" if keys is TOPSPLIT else "splitComplete") if split else "oneComplete", mproof))
     go(31)
     return "".join(txt)
 
-SPLIT = []
+SPLIT = []; TOPSPLIT = []
 
 def build(gid, T, L, wit, template):
-    global SPLIT
+    global SPLIT, TOPSPLIT
     k = L[31]; ident = "V_%s__k%d" % (gid.replace("L-", "").replace("-", "_"), k)
     s = open(TPL, encoding="utf-8").read()
     SPLIT = [h for h, _, _ in re.findall(r"\((0x[0-9a-f]+), (FF), (1)\)", re.search(r"^def splitKeys : .*$", s, re.M).group(0))]
+    P = int(os.environ.get("SIXVAL_SHARDS", "8"))
+    if P != len(SPLIT):   # a finer cover of the same first-gate keys (allKeys: his 8 masks are a round-robin split of them)
+        keys = sorted(b for h in SPLIT for b in range(int(h, 16).bit_length()) if int(h, 16) >> b & 1)
+        SPLIT = ["0x%x" % sum(1 << b for b in keys[i::P]) for i in range(P)]
+        s = re.sub(r"^def splitKeys : .*$", lambda _: "def splitKeys : List (Nat × Nat × Nat) := [%s]" % ", ".join("(%s, FF, 1)" % h for h in SPLIT), s, flags=re.M)
+    Pt = int(os.environ.get("SIXVAL_TOP_SHARDS", "0"))   # the top node alone cut finer (k = 15: its check dominates memory)
+    TOPSPLIT = []
+    if Pt:
+        keys = sorted(b for h in SPLIT for b in range(int(h, 16).bit_length()) if int(h, 16) >> b & 1)
+        TOPSPLIT = ["0x%x" % sum(1 << b for b in keys[i::Pt]) for i in range(Pt)]
+        s = s.replace("theorem splitComplete : mFull splitKeys = true := by decide +kernel\n",
+                      "theorem splitComplete : mFull splitKeys = true := by decide +kernel\n\ndef topKeys : List (Nat × Nat × Nat) := [%s]\n\n"
+                      "theorem topComplete : mFull topKeys = true := by decide +kernel\n" % ", ".join("(%s, FF, 1)" % h for h in TOPSPLIT), 1)
     a = s.index("def q_0 : List (Nat × Nat) := []"); b = s.index("def witnessCircuit")
     s = s[:a] + emit(L, tree(L)) + s[b:]
     g = ", ".join("⟨.%s, [%s]⟩" % (op, ", ".join(map(str, x))) for op, x in wit)
