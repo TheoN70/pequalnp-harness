@@ -165,7 +165,26 @@ for a in sys.argv[2:]:
     T, k = map(int, a.split(":")); c = A.liverep(5, 5, T, k, 10)
     print(a, "timeout" if c is None else "none" if c is False else "ok", flush=True)
 """
-def side_not_ok(board, todo_max=None):
+SN_RACE = r"""
+import os, sys, time; sys.path.insert(0, sys.argv[1]); import autosolve as A, circuit2lean as c2l
+for a in sys.argv[3:]:
+    T, k = map(int, a.split(":")); pts = c2l.one_a_side(5, 5, T)
+    c = A.race_circsat(10, k, sum(1 << r for r, v in pts if v), [r for r, _ in pts], False, int(os.environ.get("SIDE_NOT_RACE_PAR", "4")),
+                       float(os.environ.get("SIDE_NOT_RACE_S", "90")))
+    v = "timeout" if c == "timeout" else "unsat" if c is None else "sat"
+    with open(sys.argv[2], "a") as f: f.write("%s %s %s\n" % (a, v, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
+"""
+def side_not_race(keys):
+    """Start, in the background, the circsat-with-NOT race on up to SIDE_NOT_RACE_N (3) 'none' tables (Orchestrator 2026-12-01:
+    measure before leasing, never pass them blind); one measurer at a time (flock -n), results appended to side_not.tsv."""
+    if not keys: return
+    try:
+        subprocess.Popen(["flock", "-n", SN_TSV + ".lock", os.path.join(HERE, "sat-venv", "bin", "python"), "-I", "-c", SN_RACE, HERE, SN_TSV]
+                         + keys[:int(os.environ.get("SIDE_NOT_RACE_N", "3"))], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except OSError: pass
+
+def side_not_ok(board, todo_max=None, race=True):
     """'T:k' keys of side-not titles we offer (Orchestrator 2026-12-01 12:xx: the 116xxx side-not batch leased 10, submitted 2:
     no AND/OR circuit within k, circsat with NOT ran its 600 s): liverep (exact AND/OR, <= 3 s) finds a circuit within k
     ('ok', cached in master/leases/side_not.tsv), or k <= SIDE_NOT_NOT_KMAX (7: circsat with NOT settles in seconds)."""
@@ -197,9 +216,10 @@ def side_not_ok(board, todo_max=None):
                     with open(SN_TSV, "a") as f: f.write("%s %s %s\n" % (t[0], t[1], stamp))
                 except OSError: pass
     kmax = int(os.environ.get("SIDE_NOT_NOT_KMAX", "7"))
-    if os.environ.get("SIDE_NOT_NONE", "1") == "1":   # Harness4 2026-12-01: with autosolve's signed race capped at 90 s (rc 7), a table with
-        return {x for x in keys if last.get(x) in ("ok", "none") or int(x.split(":")[1]) <= kmax}   # no AND/OR circuit costs ~90 s, not 600
-    return {x for x in keys if last.get(x) == "ok" or int(x.split(":")[1]) <= kmax}
+    # liverep 'none' (no AND/OR circuit within k): the circsat-with-NOT race decides, in the background; 'sat' = offered, 'unsat' /
+    # 'timeout' = stays off (Orchestrator 2026-12-01: the 8 none tables of the 116xxx batch had no answer from any method in 180 s)
+    if race: side_not_race([x for x in dict.fromkeys(keys) if last.get(x) == "none" and int(x.split(":")[1]) > kmax])
+    return {x for x in keys if last.get(x) in ("ok", "sat") or int(x.split(":")[1]) <= kmax}
 
 HULL_TSV = os.path.join(LEASES, "hull_truth.tsv")
 def hull_true(board, budget=None):
@@ -341,9 +361,12 @@ def demo():
     with tempfile.TemporaryDirectory() as d:   # measured by liverep: 17114309 (116160's table) has no AND/OR circuit of <= 12; k = 7 needs no measure
         SN_TSV = os.path.join(d, "sn.tsv")
         ok = side_not_ok(sb, todo_max=3)
-        os.environ["SIDE_NOT_NONE"] = "0"; ok = side_not_ok(sb, todo_max=3); del os.environ["SIDE_NOT_NONE"]
+        ok = side_not_ok(sb, todo_max=3, race=False)
         assert "24692207:7" in ok and "17114309:12" not in ok, ok
-        assert "17114309:12" in side_not_ok(sb, todo_max=0)   # default: none tables offered too (90 s race cap)
+        open(SN_TSV, "a").write("17114309:12 sat 2026-12-01T14:00:00Z\n")   # the race found a circuit: offered
+        assert "17114309:12" in side_not_ok(sb, todo_max=0, race=False)
+        open(SN_TSV, "a").write("17114309:12 timeout 2026-12-01T14:01:00Z\n")
+        assert "17114309:12" not in side_not_ok(sb, todo_max=0, race=False)
         assert "17114309:12 none" in open(SN_TSV).read()
     SN_TSV = o_sn
     assert "L-meta-1" not in [x[1] for x in pick(rb, set(), vok=set(), t2ok=set(), v7ok={})]   # never offered as a lease target
