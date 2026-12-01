@@ -628,3 +628,4 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - Five-input M 6-10: 90 of 92 units, Zigler's 79734 sol13 data-only, no fitting; 75-141 s, 3.5-4.6 GB.
   - Dry runs pass. Fixed on the way: `live` with a full mask overcounted M on tables that ignore an input.
   - Harness2 reviews this before its other items; Master opens board_filter to `notsave`.
+- 11:05 **notsave live** (Harness4 50be9ee, reviewed by Harness2): four-input M 1-3 (8 / 13), five-input M 6-10 (90 / 92); route + autosolve + board_watch family `notsave`. Master opens board_filter to it. The 4→5 lift (5 units) is deferred. Side-five signed (36 units) moves to Harness4. Harness2 keeps &value=1, then the unleased path.
