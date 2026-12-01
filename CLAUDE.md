@@ -300,7 +300,7 @@ A new file in `fleet-tools/` appears by itself; a tool outside it is one line in
   `--disable-tools lean_build` so no agent rebuilds the shared clone. The agent writing Lean reads diagnostics and goals
   through it instead of full builds.
 - Lanes run on Sonnet; one Fable subagent writes the Lean (lane skill, step 3b).
-- `master/join-<date>.txt` is the baseline of https://pequalnp.com/join.txt: diff the live one against it to catch desk rule changes.
+- `master/join-2026-12-01.txt` is the current baseline of https://pequalnp.com/join.txt (the 2026-11-26 copy is kept): diff the live one against it to catch desk rule changes; the changes that matter to us are listed in `fleet-tools/README.md` ("JOIN.TXT 2026-12-01").
 
 ## Conventions for every session
 

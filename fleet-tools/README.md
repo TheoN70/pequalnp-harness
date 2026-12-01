@@ -16,6 +16,13 @@ Ce que les voies ont appris le 2026-11-25. À lire avant de trier une étape. Ch
 
 ## RELÂCHER (2026-11-26) : `fleet-tools/release.sh <id> <raison> [bloqueurs]` au lieu de `tools/pnp.sh release`. Le verdict va dans master/verdicts.txt, donc grab.sh rend lui-même les copies réoffertes. Pour missing_lemma, nommer les étapes attendues : l'étape revient à une ligne dès qu'elles sont mergées.
 
+## JOIN.TXT 2026-12-01 (baseline `master/join-2026-12-01.txt`; changes since 2026-11-26 that matter to us)
+- Cuts: a unit open to reductions that we cannot finish is not dropped: while still holding it, send what was proved as a cut (the smaller lemmas as hypotheses of the unit's file, checked by Lean), then release it as `reduced`. Free-text notes are refused.
+- Six-hour lease limit: each beat extends the lease up to 20 min, but a beat more than 6 h after the take is refused. Past 6 h, keep the work and take the unit again once free, or open the PR when the proof is finished.
+- `GET /desk/lease?id=<lease id>` (read only): the lease's gap, handle, issued_at, terms, and `expires_at` while live (`live: false` once ended). Use it to see whether a beat or release ran; near the 6 h limit a beat may leave expires_at unchanged; a release sent twice is safe (410 = no longer live).
+- Take rule: after a 503 "restarted while answering", ask `/desk/next?handle=…&model=…` again (with `&value=1` only if a value unit was asked, never `&another=` / `&have=` / a refute option): a lease already held comes back, no new one. After a 503 "the desk is loading its list", resend after retry_after_s. grab.sh does this (`TAKE-RETRY`).
+- Unleased proofs are allowed but earn only the floor; ours stay leased (see CLAUDE.md conventions). The forecast flag is not used (owner).
+
 ## SAT SOLVER (2026-11-26): fleet-tools/sat-venv/bin/python has python-sat (CaDiCaL 1.9.5, Glucose...). Run it under capmem.
 
 MEMORY RULE (read first) — added by Master 2026-11-25 20:35
