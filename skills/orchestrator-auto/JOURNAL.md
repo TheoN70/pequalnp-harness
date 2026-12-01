@@ -682,3 +682,4 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - LRAT is blocked: LinkN2 isn't importable and the inlined copy takes > 15 min.
   - Lomchat's open #133136 (275 KB) is our value7 engine (#101717) adapted to 10 inputs on the 25 promise rows, with data per unit.
   - Plan: value_promise_gen.py, k and the witness from the race (6-17 s; k-1 UNSAT in 1-13 s). ETA 3-4 h, checkpoint at 2 h. Then reserve.py for later units.
+- 17:50 The Table 2 trickle 123100-123290 (Harness2): 3 leased and 3 submitted (15:09-15:11); the rest was held by others within seconds of posting. reserve.py's probes found none open: of 225 probes today only 8 were ever open, so requests rarely apply to trickles. The limit is the first ask (a board read once a minute). No prefit cache (slots aren't binding). The desk/next &value=1 A/B at the next value wave decides whether a &kind=prove variant is worth trying.
