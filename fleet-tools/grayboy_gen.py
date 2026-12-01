@@ -307,13 +307,13 @@ def fit_splits(sid, T, k, allB, workdir, log=print, cap=ROOT_CAP, maxrounds=9):
     return {t: c for t, c in cases.items() if c != [(FFm, 1)]}, max(ok.values())
 
 
-def take_slot(n=None, d=None):
+def take_slot(n=None, d=None, name="grayboy"):
     """One of GRAYBOY_PAR (4) run slots, master/grayboy.<i>.lock, flock -n held until the process ends: a value-rep burst must not start
     10+ fit loops of ~14 box compiles each (Orchestrator 2026-12-02). Returns the open file, or None when every slot is taken."""
     import fcntl
-    n = n or int(os.environ.get("GRAYBOY_PAR", "4")); d = d or os.path.join(HERE, "..", "master")
+    n = n or int(os.environ.get("%s_PAR" % name.upper(), "4")); d = d or os.path.join(HERE, "..", "master")
     for i in range(1, n + 1):
-        f = open(os.path.join(d, "grayboy.%d.lock" % i), "a")
+        f = open(os.path.join(d, "%s.%d.lock" % (name, i)), "a")
         try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB); return f
         except OSError: f.close()
     return None

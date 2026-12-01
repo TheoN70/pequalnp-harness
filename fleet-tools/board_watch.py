@@ -34,6 +34,9 @@ FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from
     # AND/OR circuit within k (liverep / lsr, <= 111 s at k = 17); k = 8 left out: 61922 / 69942 have none, circsat with NOT UNSAT (5 min a lease)
     ("side-not", r"^Side-five table \d+: an AND/OR/NOT circuit of at most (?!8 gates)\d+ gates"),
     ("value7", r"^The 7-input function with table \d+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller"),   # only tables value7_cache.py compiled on the box ("ok")
+    # "at most one NOT" 6x6 value (koolkao's #135831 shape, rep_value_gen notcount mode, Harness2 2026-12-02): offered only when a one-NOT witness
+    # of <= NC_KMAX (11) gates is kept in master/leases/valuenot/<table>.json ({"gates": [[op, [a, b]]..], "output": n}; Harness4's search)
+    ("value-rep-not", r"^Six-by-six table \d+ needs exactly VALUE AND/OR/NOT gates with at most one NOT"),
     ("hull", r"^Relation \d+ on \d+ classes(: the 0/1 points of its hull modulo \d+ are (not )?exactly the relation| (equals|differs from) the set of 0/1 points of its hull modulo \d+$)"),   # hull_gen: both sides (2026-12-01)
     ("value-rep-andor", r"^(Five|Six)-by-(five|six) table \d+ on one active row and one active column needs exactly VALUE AND/OR gates"),   # rep_value_gen: liverep k <= REP_VALUE_KMAX only
     ("value-rep", r"^On one active row and one active column, table \d+ needs exactly VALUE AND/OR/NOT gates of fan-in at most two$"),   # value_promise_gen: value_max <= VALUE_REP_KMAX only
@@ -360,6 +363,12 @@ def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits
             m = re.search(r"table (\d+): an AND/OR/NOT circuit of at most (\d+) gates", g["title"])
             if not m or "%s:%s" % (m[1], m[2]) not in snok: continue
         if f == "value-rep" and not (type(g.get("value_max")) is int and g["value_max"] <= int(os.environ.get("VALUE_REP_KMAX", "11"))): continue   # k <= value_max; grayboy_gen k = 11 (Harness2 2026-12-02: ~11 min on the box, 5.3-5.4 GB), rep_value_gen signed k = 10 6.2 GB / 32 s (Harness2, Eklund's 123890 table); k = 11+ passed 12 GB (Harness4 2026-12-01)
+        if f == "value-rep-not":
+            m = re.search(r"table (\d+) needs", g["title"])
+            try: w = json.load(open(os.path.join(LEASES, "valuenot", m[1] + ".json")))
+            except Exception: continue
+            nots = sum(1 for op, _ in w.get("gates", []) if str(op).lower() == "not"); kw = len(w.get("gates", []))
+            if nots > 1 or not 1 <= kw <= min(int(os.environ.get("NC_KMAX", "11")), g["value_max"] if type(g.get("value_max")) is int else 99): continue
         if f == "notsave":
             if nsok is None: nsok = notsave_ok(board)
             m = re.search(r"(four|five)-input monotone function with truth table (\d+)", g["title"])

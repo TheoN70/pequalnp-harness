@@ -21,3 +21,4 @@ __pycache__/
 master/heavy.lock
 master/long-true.txt
 master/grayboy.*.lock
+master/repnot.*.lock
