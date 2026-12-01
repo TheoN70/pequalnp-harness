@@ -17,7 +17,11 @@ Five inputs: Jonathan M Zigler's merged L-meta-79734 (#80635, read from upstream
 12 cut masks (spacers never cut, an "x_j := 1" cut drops all 64 rows), f / EF, both witnesses, roots t = 0..3 at M - 1,
 root_hi [4..M-1], rt empty (filter M + 1). --demo rebuilds 79734 byte for byte. Measured 2026-12-01 on reserved tables,
 M = 6..10: 248-250 KB, local compile 75-141 s, 3.5-4.6 GB. Four inputs M = 1..3: ~13 KB, 5 s, 2.9 GB.
-Exit 0 written, 2 no witness / over 512 KiB, 3 not this family or M outside the measured range (n = 4: 1..3, n = 5: 6..10).
+Five inputs at M = 4 / 5: the same file with fewer roots (M = 5: root_hi [4]; M = 4: no root_hi), 63-68 s, 3.5 GB.
+Four inputs at M >= 4 (2026-12-01, grayboy's search passed 6 GB at M = 5): the five-input file for T | T << 16 (x4 unread)
+plus 79734's lift copied one arity down (l4C, target4_lift, lowerV4) and the 4-input theorem: M = 5 / 7 compile in
+58-60 s, 3.5 GB, ~252 KB; `autosolve --dry` M = 5 71 s.
+Exit 0 written, 2 no witness / over 512 KiB, 3 not this family or M outside the measured range (n = 4: 1..10, n = 5: 4..10).
 """
 import json, os, re, subprocess, sys
 
@@ -127,8 +131,13 @@ def build5(gid, T, stmt, gates, clone, w6=None):
     hs = list(range(4, M))
     sub(r"^theorem root_hi : okT \[\] rt 0 6 \[4, 5\]", "theorem root_hi : okT [] rt 0 %d [%s]" % (M, ", ".join(map(str, hs))))
     sub(r"^lemma iroot : Imp \[\] 0 6 ", "lemma iroot : Imp [] 0 %d " % M)
-    sub(r"^  obtain ⟨h4, h5⟩ := h$", "  obtain ⟨%s⟩ := h" % ", ".join("h%d" % i for i in hs))
-    sub(r"^  · exact one h4\n  · exact one h5\)$", "\n".join("  · exact one h%d" % i for i in hs) + ")")
+    if M >= 6: sub(r"^  obtain ⟨h4, h5⟩ := h$", "  obtain ⟨%s⟩ := h" % ", ".join("h%d" % i for i in hs))
+    elif M == 5: sub(r"^  obtain ⟨h4, h5⟩ := h$", "  have h4 := h")   # one root above 3: h is the fact itself
+    else:   # M = 4: the four roots cover t < 4, no root_hi
+        sub(r"^set_option maxRecDepth 100000 in\nset_option maxHeartbeats 0 in\ntheorem root_hi : .*\n", "")
+        sub(r"^  have h := root_hi\n  simp only \[okT, .*\] at h\n  obtain ⟨h4, h5⟩ := h\n", "")
+        sub(r"^  · exact one root_3$", "  · exact one root_3)")
+    sub(r"^  · exact one h4\n  · exact one h5\)\n", "".join("  · exact one h%d\n" % i for i in hs)[:-1] + ")\n" if hs else "")
     sub(r"have hws : witness\.size = 6 := rfl", "have hws : witness.size = %d := rfl" % M)
     sub(r"have hge : 6 ≤ gates\.length", "have hge : %d ≤ gates.length" % M)
     sub(r"\(h : HasCircuitSize 5 target5 t\) : 6 ≤ t", "(h : HasCircuitSize 5 target5 t) : %d ≤ t" % M)
@@ -137,6 +146,42 @@ def build5(gid, T, stmt, gates, clone, w6=None):
     s = re.sub(r"\b4278124200\b", str(T), s)
     h = "theorem PEqualNP.Outside.%s : " % sid; a = s.index(h) + len(h)
     return s[:a] + stmt.strip() + s[s.index(" := by\n", a):]
+
+
+def build4lift(gid, T, stmt, gates, clone):
+    """four inputs, M >= 4 (grayboy's kernel search does not scale): the five-input file for T5 = T | T << 16 (x4 unread),
+    then 79734's 5 -> 6 lift copied one arity down (l4C: a 4-input circuit read as a 5-input one) and the 4-input theorem"""
+    M, sid = len(gates), gid.replace("-", "_")
+    T5, g5 = T | T << 16, [(op, a + (a >= 4), b + (b >= 4)) for op, a, b in gates]
+    s = build5(gid, T5, "True", g5, clone)
+    a, b = s.index("def l5r "), s.index("def target5 ")
+    lift = s[a:b].replace("l5", "l4").replace("l4ofFn6", "l4ofFn5")
+    lift = re.sub(r"\b5\b", "4", lift); lift = re.sub(r"\b6\b", "5", lift)
+    ns = "PEqualNP.Outside.%s" % sid
+    so = "set_option maxRecDepth 16000 in\nset_option maxHeartbeats 0 in\n"
+    tail = (lift +
+        "def target4 : (Fin 4 → Bool) → Bool := fun x : Fin 4 → Bool => (%d : ℕ).testBit (PEqualNP.MetaComplexity.tableIndex x)\n\n" % T +
+        so + "theorem target4_lift : ∀ y : Fin 5 → Bool, target5 y = target4 (fun i => y i.castSucc) := by\n  decide +kernel\n\n"
+        "def wit4 : Circuit :=\n  ⟨[%s], %d⟩\n\n" % (", ".join("⟨.%s, [%d, %d]⟩" % g for g in gates), 4 + M - 1) +
+        so + "theorem wit4_eval : ∀ x : Fin 4 → Bool, wit4.eval (List.ofFn x) = target4 x := by\n  decide +kernel\n\n"
+        "theorem lowerV4 (t : ℕ) (h : HasCircuitSize 4 target4 t) : %d ≤ t := by\n" % M +
+        "  obtain ⟨C, fits, size, computes⟩ := h\n  obtain ⟨fits', size', ev'⟩ := l4all C fits\n"
+        "  exact lowerV t ⟨l4C C, fits', by rw [size']; exact size, fun y => by rw [ev' y, computes, target4_lift]⟩\n\n"
+        "theorem wit4_ops : ∀ g ∈ wit4.gates, (g.op = PEqualNP.CircuitLowerBounds.GateOp.and ∨ g.op = PEqualNP.CircuitLowerBounds.GateOp.or) ∧ g.inputs.length ≤ 2 := by\n  simp [wit4]\n\n"
+        "theorem wit4_size : wit4.gates.length = %d := rfl\n\n" % M +
+        so + "theorem fn_eq4 : ∀ x : Fin 4 → Bool, Nat.testBit %d (∑ i : Fin 4, if x i then 2 ^ (i : ℕ) else 0) = target4 x := by\n  decide +kernel\n\n" % T)
+    e = s.index("end sixin\n")
+    s = s[:e] + tail + s[e:s.index("theorem %s : " % ns)]
+    return s + ("theorem %s : %s := by\n" % (ns, stmt.strip()) +
+        "  intro gates o hops _ hcomp\n"
+        "  have fan : PEqualNP.MetaComplexity.FanInTwo ⟨gates, o⟩ := by\n    intro g hg\n    obtain ⟨h1, h2⟩ := hops g hg\n"
+        "    refine ⟨?_, h2⟩\n    rcases h1 with h | h | h <;> simp [h]\n"
+        "  have comp : ∀ x : Fin 4 → Bool, PEqualNP.CircuitLowerBounds.Circuit.eval ⟨gates, o⟩ (List.ofFn x) = %s.target4 x :=\n" % ns +
+        "    fun x => (hcomp x).trans (%s.fn_eq4 x)\n" % ns +
+        "  have hk := %s.lowerV4 gates.length ⟨⟨gates, o⟩, fan, le_refl _, comp⟩\n" % ns +
+        "  refine ⟨%s.wit4.gates, %s.wit4.output, %s.wit4_ops, ?_, fun x => ?_⟩\n" % (ns, ns, ns) +
+        "  · rw [%s.wit4_size]\n    exact hk\n" % ns +
+        "  · exact (%s.wit4_eval x).trans (%s.fn_eq4 x).symm\n" % (ns, ns))
 
 
 def main():
@@ -150,11 +195,12 @@ def main():
     if "--witness" in sys.argv: gates = [tuple(x) for x in json.load(open(sys.argv[sys.argv.index("--witness") + 1]))]; M = len(gates)
     else: M, gates = witness(T, n)
     if not gates or not check(T, n, gates): print("no AND/OR witness", file=sys.stderr); sys.exit(2)
-    lo, hi = (1, int(os.environ.get("NOTSAVE4_MAX", "3"))) if n == 4 else (6, int(os.environ.get("NOTSAVE5_MAX", "10")))
+    lo, hi = (1, int(os.environ.get("NOTSAVE4_MAX", "10"))) if n == 4 else (4, int(os.environ.get("NOTSAVE5_MAX", "10")))
     if not lo <= M <= hi:   # n = 4, M = 5: the kernel search passed 6 GB in 5 min; n = 5, M < 6: 79734's four roots need M >= 6
         print("n = %d, M = %d outside the measured range %d..%d" % (n, M, lo, hi), file=sys.stderr); sys.exit(3)
     clone = sys.argv[sys.argv.index("--clone") + 1] if "--clone" in sys.argv else os.path.join(HERE, "..", "..", "pequalnp-proofs")
-    src = build4(g["id"], T, stmt, M, gates) if n == 4 else build5(g["id"], T, stmt, gates, clone)
+    src = (build4 if M <= 3 else build4lift)(*((g["id"], T, stmt, M, gates) if M <= 3 else (g["id"], T, stmt, gates, clone))) if n == 4 \
+        else build5(g["id"], T, stmt, gates, clone)
     if len(src.encode()) > 512 * 1024: print("over 512 KiB", file=sys.stderr); sys.exit(2)
     open(outp, "w", encoding="utf-8").write(src)
     print("wrote %s: n=%d M=%d %d bytes module=%s" % (outp, n, M, len(src.encode()), g["module"]))
@@ -182,6 +228,11 @@ def demo():
         h = "theorem PEqualNP.Outside.%s : " % TID5; a = src.index(h) + len(h)
         assert build5("L-meta-79734", 4278124200, src[a:src.index(" := by\n", a)], w[1], clone, w6=w[0]) == src
         assert witness(4278124200, 5)[0] == 6
+        s4 = build4lift("L-meta-990402", 60136, stmt.replace("61152", "60136"), witness(60136, 4)[1], clone)   # M = 5: the lift
+        assert "theorem lowerV4 (t : ℕ) (h : HasCircuitSize 4 target4 t) : 5 ≤ t" in s4 and "theorem root_hi : okT [] rt 0 5 [4]" in s4
+        assert "l5" not in s4[s4.index("def l4r "):s4.index("def target4 ")] and s4.count("theorem PEqualNP.Outside.") == 1
+        s5 = build5("L-meta-1", 2827520136, "True", witness(2827520136, 5)[1], clone)   # M = 4: no root_hi
+        assert "root_hi" not in s5 and "  · exact one root_3)\n" in s5
     else: print("no shared clone: five-input check skipped")
     print("notsave_gen demo ok")
 
