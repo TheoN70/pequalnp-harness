@@ -72,6 +72,10 @@ if [ -n "$vstep" ]; then   # value family (Orchestrator 2026-11-29): a monotone 
   if [ "$route" = value-rep ]; then   # one-a-side promise value (Harness4 2026-12-01, ~300 units): value_promise_gen.py, k by the circsat race
     # down from value_max, lower bound by Lomchat's engine (#133136, our value7 engine on the 25 promise rows); ~275 KB, 57 s / 4.0 GB at k = 8
     vo=$(timeout "${VALUE_PROMISE_S:-600}" "$T/sat-venv/bin/python" -I "$T/value_promise_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?
+    if [ $rc = 3 ]; then   # AND/OR (Monotone2), 6x6 or any n x n (Harness2 2026-12-01): rep_value_gen.py on Kao's merged CircP engine (#133031),
+      # k = liverep's exact AND/OR size (signed: circsat race), <= REP_VALUE_KMAX (10); 6x6 k = 10 ~110 KB, 5.6 GB on the box; k = 11 13.1 GB (refused)
+      vo=$(timeout "${REP_VALUE_S:-600}" "$T/sat-venv/bin/python" -I "$T/rep_value_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?; rvg=1
+    fi
     [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc
   else
   v7t=$(python3 -I -c 'import json,re,sys; m=re.match(r"The 7-input function with table (\d+) ", json.load(open(sys.argv[1]))["gap"].get("title", "")); print(m[1] if m else "")' "$lease")
@@ -239,7 +243,8 @@ if [ -n "$bp" ]; then g=$(( bp / 1048576 + 3 )); [ $g -lt 8 ] && g=8; [ $g -gt 1
 # and Table 2 M >= 12 (~10 GB, Harness4: 84713's diag file 10.2 GB on the box) take heavy.gate + heavy.lock exclusive: alone
 sz=$(stat -c %s "$wt/$file" 2>/dev/null || echo 0)
 case $file in *V_*__k1[2-9].lean) sz=400000; chk_m=12G;; esac   # value Sol M = 12 (~274 KB) peaks at ~11 GB: 12G, alone
-case $file in *V_*__k11.lean) chk_m=7G; export HEAVY_MID_G=7;; esac   # value7 k = 11 peaks at 3.8-5.4 GB on the box (value7_k.tsv): 7G cap, counted as 7 GB in heavy_room
+case $file in *V_*__k11.lean) chk_m=7G; export HEAVY_MID_G=7;; esac
+[ -n "${rvg:-}" ] && case $file in *V_*__k10.lean) chk_m=8G; export HEAVY_MID_G=8;; esac   # rep_value_gen 6x6 k = 10: 5.6 GB on the box   # value7 k = 11 peaks at 3.8-5.4 GB on the box (value7_k.tsv): 7G cap, counted as 7 GB in heavy_room
 case ${t27k:-} in 11) chk_m=7G; export HEAVY_MID_G=7;; 1[2-9]) sz=400000; chk_m=12G;; esac   # Table 2 on 7 inputs: the value7 file plus a few lines, charged the same
 [ "${t2m:-0}" -ge 12 ] 2>/dev/null && { sz=400000; chk_m=12G; }
 . "$T/heavy_lock.sh"; hk=; [ "$sz" -gt 102400 ] && hk=mid; [ "$sz" -gt 307200 ] && hk=big; [ -n "${t2polite:-}" ] && hk=polite   # Table 2 M = 14: after the mid queue

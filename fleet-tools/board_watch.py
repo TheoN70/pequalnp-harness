@@ -35,6 +35,7 @@ FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from
     ("side-not", r"^Side-five table \d+: an AND/OR/NOT circuit of at most (?!8 gates)\d+ gates"),
     ("value7", r"^The 7-input function with table \d+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller"),   # only tables value7_cache.py compiled on the box ("ok")
     ("hull", r"^Relation \d+ on \d+ classes(: the 0/1 points of its hull modulo \d+ are (not )?exactly the relation| (equals|differs from) the set of 0/1 points of its hull modulo \d+$)"),   # hull_gen: both sides (2026-12-01)
+    ("value-rep-andor", r"^(Five|Six)-by-(five|six) table \d+ on one active row and one active column needs exactly VALUE AND/OR gates"),   # rep_value_gen: liverep k <= REP_VALUE_KMAX only
     ("value-rep", r"^On one active row and one active column, table \d+ needs exactly VALUE AND/OR/NOT gates of fan-in at most two$"),   # value_promise_gen: value_max <= VALUE_REP_KMAX only
     ("notsave", r"^At most (one|two) NOT gates? saves? nothing on the (four|five)-input monotone function with truth table \d+"),   # notsave_gen: M in its range only
     ("table2-7", r"^Increasing seven-input function with table \d+: each fan-in-two AND/OR/NOT circuit for it has an AND/OR one no larger"),   # table2_7_gen: a kept value7 witness (<= 11) or a compiled ok only
@@ -253,6 +254,45 @@ def hull_true(board, budget=None):
         except OSError: pass
     return out
 
+RV_TSV = os.path.join(LEASES, "value_rep_k.tsv")
+RV_MEASURE = r"""
+import sys; sys.path.insert(0, sys.argv[1]); import autosolve as A
+for a in sys.argv[2:]:
+    n, T, kmax = map(int, a.split(":")); c = A.liverep(n, n, T, kmax, 10)
+    print(a, "timeout" if c is None else "big" if c is False else len(c["gates"]), flush=True)
+"""
+def value_rep_ok(board, todo_max=None):
+    """ids of AND/OR one-a-side value titles (value-rep-andor) whose exact AND/OR size (liverep, 10 s) is <= REP_VALUE_KMAX (10):
+    rep_value_gen's reach (6x6 k = 11 peaks at 13.1 GB). Cached per n:T in master/leases/value_rep_k.tsv (`n:T k|big`), at most
+    VALUE_REP_MEASURE_N (8) new tables per run; a liverep timeout is measured again next time."""
+    kmax = int(os.environ.get("REP_VALUE_KMAX", "10")); last = {}
+    try:
+        for l in open(RV_TSV):
+            t = l.split()
+            if len(t) >= 2: last[t[0]] = t[1]
+    except OSError: pass
+    keys = {}
+    for g in sorted(board.get("gaps") or [], key=lambda g: g.get("offerable") is not True):
+        if family(g.get("title")) != "value-rep-andor": continue
+        m = re.match(r"(Five|Six)-by-\w+ table (\d+) ", g["title"])
+        if m: keys[g["id"]] = "%d:%s" % (5 if m[1] == "Five" else 6, m[2])
+    todo = [k for k in dict.fromkeys(keys.values()) if k not in last][:todo_max if todo_max is not None else int(os.environ.get("VALUE_REP_MEASURE_N", "8"))]
+    if todo:
+        try:
+            o = subprocess.run([os.path.join(HERE, "sat-venv", "bin", "python"), "-I", "-c", RV_MEASURE, HERE] + ["%s:%d" % (k, kmax) for k in todo],
+                               capture_output=True, text=True, timeout=float(os.environ.get("VALUE_REP_MEASURE_S", "100"))).stdout
+        except (subprocess.TimeoutExpired, OSError) as e: o = getattr(e, "stdout", "") or ""
+        if isinstance(o, bytes): o = o.decode()
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        for l in o.splitlines():
+            t = l.split()
+            if len(t) == 2 and t[1] != "timeout":
+                key = t[0].rsplit(":", 1)[0]; last[key] = t[1]
+                try:
+                    with open(RV_TSV, "a") as f: f.write("%s %s %s\n" % (key, t[1], stamp))
+                except OSError: pass
+    return {i for i, k in keys.items() if last.get(k, "").isdigit() and int(last[k]) <= kmax}
+
 NS_TSV = os.path.join(LEASES, "notsave_m.tsv")
 def notsave_ok(board, budget=None):
     """notsave titles whose table notsave_gen covers (n = 4: M 1..3, n = 5: M 6..10); M measured once per table (cached)"""
@@ -278,7 +318,7 @@ def notsave_ok(board, budget=None):
     rng = {"4": (1, int(os.environ.get("NOTSAVE4_MAX", "10"))), "5": (4, int(os.environ.get("NOTSAVE5_MAX", "10")))}   # 90d5acb: four inputs M >= 4 by the 4 -> 5 lift, five inputs M 4 / 5 with fewer roots
     return {k for k, v in last.items() if v.isdigit() and rng[k[0]][0] <= int(v) <= rng[k[0]][1]}
 
-def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits7=None, shapes=None, nsok=None, reserved=False, snok=None, hok=None):
+def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits7=None, shapes=None, nsok=None, reserved=False, snok=None, hok=None, rvok=None):
     # reserved=True (unleased.py --list, owner 2026-12-01): only `reserved` units of covered families, same gates, tag '<family> reserved'
     now = now or time.time(); out = []; vok = value6_ok() if vok is None else vok; v7ok = value7_ok() if v7ok is None else v7ok
     v7w = None
@@ -297,6 +337,9 @@ def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits
             boost = table2_7_offer(int(re.search(r"table (\d+)", g["title"])[1]), v7ok, v7w)
             if boost is None: continue
         if f == "table2" and t2_table(g["title"]) not in t2ok: continue
+        if f == "value-rep-andor":
+            if rvok is None: rvok = value_rep_ok(board)
+            if gid not in rvok: continue
         if f == "hull":
             if hok is None: hok = hull_true(board)
             if gid not in hok: continue
@@ -338,6 +381,14 @@ def demo():
     assert family("Relation 48573 on 4 classes: the 0/1 points of its hull modulo 2 are not exactly the relation") == "hull"
     assert family("Relation 15 on 2 classes: the 0/1 points of its hull modulo 4 are exactly the relation") == "hull"
     import tempfile
+    global RV_TSV
+    o_rv = RV_TSV
+    with tempfile.TemporaryDirectory() as d:   # 6x6 AND/OR value titles: offered only at a cached / measured k <= REP_VALUE_KMAX
+        RV_TSV = os.path.join(d, "rv.tsv"); open(RV_TSV, "w").write("6:123015106 10 x\n6:364693565 big x\n")
+        tt = "Six-by-six table %d on one active row and one active column needs exactly VALUE AND/OR gates of fan-in at most two, each reading earlier wires. No NOT."
+        rb2 = {"gaps": [{"id": "L-meta-124088", "title": tt % 123015106, "offerable": True}, {"id": "L-meta-124097", "title": tt % 364693565, "offerable": True}]}
+        assert family(rb2["gaps"][0]["title"]) == "value-rep-andor" and value_rep_ok(rb2, todo_max=0) == {"L-meta-124088"}
+    RV_TSV = o_rv
     global HULL_TSV
     o_h = HULL_TSV
     with tempfile.TemporaryDirectory() as d:   # 3632's relation (48573 on 4 classes, mod 2) has a bigger hull: only the refute is true

@@ -77,13 +77,18 @@ def earmark(gid):
     return None
 
 
+def text(g):
+    """The unit's statement: `statement`, or a value unit's `template` (k is the hole @@VALUE@@)."""
+    return g.get("statement") or g.get("template") or ""
+
+
 def leases_by_key():
     """Saved lease answers (master/leases/L-*.json) grouped by board_watch's title key."""
     by = {}
     for f in glob.glob(os.path.join(LEASES, "L-*.json")):
         try: g = json.load(open(f))["gap"]
         except Exception: continue
-        if isinstance(g, dict) and g.get("title") and g.get("statement"):
+        if isinstance(g, dict) and g.get("title") and text(g):
             by.setdefault(B.title_key(g["title"]), {})[g["id"]] = g
     return by
 
@@ -99,18 +104,18 @@ def rebuild(sib, title):
             if m.get(x, y) != y: return None
             m[x] = y
     if any(y in m and m[y] != y for y in m.values()): return None   # a chain a->b, b->c: ambiguous in one pass
-    return NUM.sub(lambda t: m.get(t.group(0), t.group(0)), sib["statement"])
+    return NUM.sub(lambda t: m.get(t.group(0), t.group(0)), text(sib))
 
 
 def template(sibs, title):
     """A sibling whose rebuild reproduces EVERY other saved sibling exactly (at least 2; a family whose statements carry data
     not in the title, e.g. the candidate-family graphs, fails here), then the rebuilt statement; else None."""
     ids = sorted(sibs, key=lambda i: int(re.sub(r"\D", "", i) or 0), reverse=True)
-    if any(re.search(r"0x[0-9a-fA-F]|\[[^\]]{200,}", g["statement"]) for g in sibs.values()):
+    if any(re.search(r"0x[0-9a-fA-F]|\[[^\]]{200,}", text(g)) for g in sibs.values()):
         return None   # data literals in the statement (hex words, long lists): not a function of the title alone
     for t in ids[:12]:
         others = [o for o in ids if o != t]
-        if len(others) >= 2 and all(rebuild(sibs[t], sibs[o]["title"]) == sibs[o]["statement"] for o in others):
+        if len(others) >= 2 and all(rebuild(sibs[t], sibs[o]["title"]) == text(sibs[o]) for o in others):
             st = rebuild(sibs[t], title)
             if st: return t, st
     return None
@@ -124,6 +129,16 @@ def lease_json(gid, title, by=None):
     if not r: return None, None
     t, st = r
     n = gid.split("-")[-1]; pre = "_".join(gid.split("-")[:2])
+    if sibs[t].get("kind") == "value":   # a value unit: no file until k is chosen (pnp.sh value writes V_<id>__k<k> from file_form)
+        g = {"id": gid, "title": title, "template": st, "kind": "value", "imports": sibs[t].get("imports") or ["PEqualNP.Defs"],
+             "file_form": "lean/PEqualNP/Outside/V_%s__k<k>.lean" % gid.replace("-", "_").replace("L_", "", 1)}
+        for f in ("value_holes", "value_max_basis", "size_in_words"):
+            if f in sibs[t]: g[f] = sibs[t][f]
+        try:   # value_max is per unit: the board's, never a sibling's
+            vm = next((x.get("value_max") for x in json.load(open(os.path.join(LEASES, "board.json"))).get("gaps") or [] if x.get("id") == gid), None)
+            if vm is not None: g["value_max"] = vm
+        except (OSError, ValueError): pass
+        return {"gap": g, "lease": {"id": ""}, "unleased": True, "template": t}, t
     g = {"id": gid, "title": title, "statement": st, "file": "lean/PEqualNP/Outside/%s_%s.lean" % (pre, n),
          "module": "PEqualNP.Outside.%s_%s" % (pre, n), "imports": sibs[t].get("imports") or ["PEqualNP.Defs"]}
     if sibs[t].get("kind"): g["kind"] = sibs[t]["kind"]
@@ -205,7 +220,7 @@ def demo():
         last = sorted(sibs)[0]; rest = {i: g for i, g in sibs.items() if i != last}
         r = template(rest, sibs[last]["title"])
         if r is None: continue
-        fams += 1; ok += r[1] == sibs[last]["statement"]
+        fams += 1; ok += r[1] == text(sibs[last])
     assert fams and ok == fams, (ok, fams)
     print("unleased demo ok (%d saved families rebuilt exactly)" % fams); return 0
 

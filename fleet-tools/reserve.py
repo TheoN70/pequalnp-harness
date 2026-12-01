@@ -209,8 +209,8 @@ def bad_ids():
 
 def unit_json(gid, title, exact, by):
     """The lease-shaped JSON for autosolve: our saved answer's exact statement when we have it, else the sibling rebuild."""
-    if exact:
-        g = {k: exact[k] for k in ("id", "title", "statement", "file", "module", "imports", "kind") if k in exact}
+    if exact:   # every field of our saved answer but the live ones (a value unit keeps template / file_form / value_max ...)
+        g = {k: v for k, v in exact.items() if k not in ("held_now", "holders_now", "offerable_now", "pr_open", "pr_numbers")}
         return {"gap": g, "lease": {"id": ""}, "unleased": True, "template": "saved"}
     return U.lease_json(gid, title, by)[0]
 
@@ -232,10 +232,11 @@ def pick(family=None, mx=30):
     bd = board(); grow_titles(bd); by = U.leases_by_key(); tt = titles(bd)
     skip = B.held() | requested() | set(held()) | probed() | bad_ids() | failed()
     pts = {g["id"]: g.get("points") or 0 for g in bd.get("gaps") or []}
-    cand = []
+    cand = []; gated = {"hull": B.hull_true(bd), "value-rep-andor": B.value_rep_ok(bd)}   # per-unit gates: board units only
     for gid, (title, exact) in tt.items():
         f = B.family(title)
         if not f or (family and f != family) or gid in skip or not re.fullmatch(r"L-[a-z]+-\d+", gid): continue
+        if f in gated and gid not in gated[f]: continue   # hull: the true side only; AND/OR value: liverep k <= REP_VALUE_KMAX
         cand.append((gid in pts, pts.get(gid, 0), int(gid.split("-")[-1]), gid, f, title, exact))
     cand.sort(reverse=True)   # on the board now first, then the most points, then the newest ids
     res, n, gap_s = [], 0, float(os.environ.get("RESERVE_PROBE_S", 10))
@@ -380,6 +381,7 @@ def demo():
         assert probed(now) == {"L-meta-1"}
     PROBE = o_p
     ex = {"id": "L-meta-5", "title": "T", "statement": "S", "file": "f", "module": "m", "imports": ["PEqualNP.Defs"]}
+    assert unit_json("L-meta-5", "T", {**ex, "held_now": True}, {})["gap"] == ex
     assert unit_json("L-meta-5", "T", ex, {}) == {"gap": ex, "lease": {"id": ""}, "unleased": True, "template": "saved"}
     print("reserve demo ok"); return 0
 
