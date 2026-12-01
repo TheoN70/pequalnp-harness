@@ -34,7 +34,7 @@ FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from
     # AND/OR circuit within k (liverep / lsr, <= 111 s at k = 17); k = 8 left out: 61922 / 69942 have none, circsat with NOT UNSAT (5 min a lease)
     ("side-not", r"^Side-five table \d+: an AND/OR/NOT circuit of at most (?!8 gates)\d+ gates"),
     ("value7", r"^The 7-input function with table \d+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller"),   # only tables value7_cache.py compiled on the box ("ok")
-    ("hull", r"^Relation \d+ on \d+ classes: the 0/1 points of its hull modulo \d+ are (not )?exactly the relation"),   # hull_gen: both sides (2026-12-01)
+    ("hull", r"^Relation \d+ on \d+ classes(: the 0/1 points of its hull modulo \d+ are (not )?exactly the relation| (equals|differs from) the set of 0/1 points of its hull modulo \d+$)"),   # hull_gen: both sides (2026-12-01)
     ("notsave", r"^At most (one|two) NOT gates? saves? nothing on the (four|five)-input monotone function with truth table \d+"),   # notsave_gen: M in its range only
     ("table2-7", r"^Increasing seven-input function with table \d+: each fan-in-two AND/OR/NOT circuit for it has an AND/OR one no larger"),   # table2_7_gen: a kept value7 witness (<= 11) or a compiled ok only
     ("value6", r"^The six-input function with table \d+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller"),   # kind value: only tables value6_cache.py measured "ok" (k <= 8, file fits)   # a circuit = false (exit 4, the "an" twin is leased); none at k on 5x5 = proved by side_refute
@@ -215,13 +215,15 @@ def hull_true(board, budget=None):
     for g in sorted(board.get("gaps") or [], key=lambda g: g.get("offerable") is not True):
         if family(g.get("title")) != "hull": continue
         m = re.match(r"Relation (\d+) on (\d+) classes: the 0/1 points of its hull modulo (\d+) are (not )?exactly", g["title"])
-        if not m: continue
-        key = (m[1], m[2], m[3])
+        m2 = re.match(r"Relation (\d+) on (\d+) classes (equals|differs from) the set of 0/1 points of its hull modulo (\d+)$", g["title"])
+        if m2: key, refute = (m2[1], m2[2], m2[4]), m2[3] == "differs from"   # second wording (2026-12-01 13:10)
+        elif m: key, refute = (m[1], m[2], m[3]), bool(m[4])
+        else: continue
         if key not in last:
             if time.time() - t0 > budget: continue
-            n, N, k = int(m[2]), int(m[1]), int(m[3])
+            n, N, k = int(key[1]), int(key[0]), int(key[2])
             last[key] = "exact" if H.hull_is_rel([c for c in range(2 ** n) if N >> c & 1], n, k) else "bigger"; new.append(key)
-        if (last[key] == "exact") != bool(m[4]): out.add(g["id"])
+        if (last[key] == "exact") != refute: out.add(g["id"])
     if new:
         try:
             with open(HULL_TSV, "a") as f: f.write("".join("%s %s %s %s\n" % (k + (last[k],)) for k in new))
@@ -318,9 +320,12 @@ def demo():
         HULL_TSV = os.path.join(d, "h.tsv")
         hb = {"gaps": [{"id": "L-lib-3631", "title": "Relation 48573 on 4 classes: the 0/1 points of its hull modulo 2 are exactly the relation", "offerable": True},
                        {"id": "L-lib-3632", "title": "Relation 48573 on 4 classes: the 0/1 points of its hull modulo 2 are not exactly the relation", "offerable": True},
-                       {"id": "L-lib-3511", "title": "Relation 15 on 2 classes: the 0/1 points of its hull modulo 2 are exactly the relation", "offerable": True}]}
-        assert hull_true(hb) == {"L-lib-3632", "L-lib-3511"}
-        assert "48573 4 2 bigger" in open(HULL_TSV).read() and hull_true(hb, budget=0) == {"L-lib-3632", "L-lib-3511"}   # from the cache
+                       {"id": "L-lib-3511", "title": "Relation 15 on 2 classes: the 0/1 points of its hull modulo 2 are exactly the relation", "offerable": True},
+                       {"id": "L-lib-4409", "title": "Relation 126 on 3 classes differs from the set of 0/1 points of its hull modulo 2", "offerable": True},
+                       {"id": "L-lib-4451", "title": "Relation 29262 on 4 classes equals the set of 0/1 points of its hull modulo 2", "offerable": True}]}
+        assert family(hb["gaps"][3]["title"]) == family(hb["gaps"][4]["title"]) == "hull"
+        assert hull_true(hb) == {"L-lib-3632", "L-lib-3511", "L-lib-4409"}   # 4451 (equals) is false: point 0 is in its hull
+        assert "48573 4 2 bigger" in open(HULL_TSV).read() and hull_true(hb, budget=0) == {"L-lib-3632", "L-lib-3511", "L-lib-4409"}   # from the cache
     HULL_TSV = o_h
     assert family(sn % 8) is None and family("It is false that: " + sn % 11) is None and family((sn % 11).replace("an AND", "no AND")) is None
     rb = {"gaps": [{**b["gaps"][0], "offerable": False, "reason": "reserved"}, {**b["gaps"][1], "offerable": False, "reason": "at_cap"}, b["gaps"][4]]}

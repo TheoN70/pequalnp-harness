@@ -28,14 +28,30 @@ PAT = re.compile(r"(¬\s*\()?\s*let rel : Finset \(Fin (\d+) → Bool\) :=\s*Fin
                  r"Finset\.univ\s*hull (\d+) rel = rel\)?\s*$", re.S)
 
 
+BLOCKS = ["let rel : Finset (Fin {n} → Bool) := Finset.univ.filter (fun p => ((∑ i : Fin {n}, if p i = true then 2 ^ (i : Nat) else 0 : Nat) ∈ ({{{S}}} : Finset Nat) ↔ ({b} : Nat) = 1))",
+          "let bit : (k : Nat) → Bool → ZMod k := fun k v => if v then 1 else 0",
+          "let InHull : (k : Nat) → Finset (Fin {n} → Bool) → (Fin {n} → Bool) → Prop := fun k R x => ∃ c : (Fin {n} → Bool) → ZMod k, (∑ p ∈ R, c p) = 1 ∧ ∀ i, (∑ p ∈ R, c p * bit k (p i)) = bit k (x i)",
+          "let hull : (k : Nat) → Finset (Fin {n} → Bool) → Finset (Fin {n} → Bool) := fun k R => @Finset.filter (Fin {n} → Bool) (fun x => InHull k R x) (fun x => Classical.propDecidable (InHull k R x)) Finset.univ"]
+
+
 def parse(st):
-    """(negated, n, R as a sorted list of codes, k) or None."""
-    m = PAT.fullmatch(st.strip())
-    if not m or bool(m[1]) != st.strip().endswith(")"): return None   # ¬ ( ... ) closes; the positive ends with "rel = rel"
-    n, k, b = int(m[2]), int(m[5]), int(m[4])
-    S = {int(x) for x in m[3].replace(" ", "").split(",") if x}
+    """(negated, n, R as a sorted list of codes, k, S, b, flipped) or None. Two wordings seen (2026-12-01): "are (not) exactly
+    the relation" (lets rel, bit, InHull, hull; `hull k rel = rel`) and "equals / differs from the set of 0/1 points of its hull"
+    (lets bit, InHull, hull, rel; `rel = hull k rel`, flipped). Any order of the four lets, either side of the equation; each
+    let must be exactly the expected text (whitespace aside)."""
+    f = " ".join(st.split())
+    m = re.fullmatch(r"¬ ?\((.*)\)", f); neg = bool(m); body = m[1] if m else f
+    if neg and "¬" in body: return None
+    e = re.search(r" (?:hull (\d+) rel = rel|rel = hull (\d+) rel)$", body)
+    n = re.search(r"Fin (\d+) → Bool", body); r = re.search(r"∈ \(\{([\d, ]*)\} : Finset Nat\) ↔ \((\d+) : Nat\) = 1\)\)", body)
+    if not (e and n and r): return None
+    n, k, flipped = int(n[1]), int(e[1] or e[2]), e[2] is not None
+    blocks = [b.format(n=n, S=r[1], b=r[2]) for b in BLOCKS]
+    lets = body[:e.start()]
+    if not any(lets == " ".join(blocks[i] for i in perm) for perm in itertools.permutations(range(4))): return None
+    S = {int(x) for x in r[1].replace(" ", "").split(",") if x}; b = int(r[2])
     R = sorted(c for c in range(2 ** n) if (c in S) == (b == 1))
-    return bool(m[1]), n, R, k, sorted(S), b
+    return neg, n, R, k, sorted(S), b, flipped
 
 
 def vec(c, n):   # (1, p_0, .., p_{n-1}) of the point with code c
@@ -163,7 +179,7 @@ theorem eq_of_cert {{n k : Nat}} (R : Finset (Fin n → Bool)) (W : (Fin n → B
 """
 
 
-def render(g, neg, n, R, k, S, b, res):
+def render(g, neg, n, R, k, S, b, res, flipped=False):
     ns = g.module
     head = "import PEqualNP.Defs\n\nnamespace %s\n\n" % ns + LEMMAS.format(n=n, S=", ".join(map(str, S)), b=b)
     if neg:
@@ -176,8 +192,9 @@ def render(g, neg, n, R, k, S, b, res):
                 "set_option maxRecDepth 100000 in\ntheorem X_out : X ∉ R := by decide +kernel\n"
                 "set_option maxRecDepth 100000 in\ntheorem C_sum : (∑ p ∈ R, C p) = 1 := by decide +kernel\n"
                 "set_option maxRecDepth 100000 in\ntheorem C_pt : ∀ i, (∑ p ∈ R, C p * bt {k} (p i)) = bt {k} (X i) := by decide +kernel\n\n"
-                "end {ns}\n\ntheorem {ns} :\n{st} :=\n  {ns}.not_eq {ns}.R {ns}.X {ns}.X_out {ns}.C {ns}.C_sum {ns}.C_pt\n"
-                ).format(n=n, x=x, k=k, ct=", ".join(map(str, ct)), ns=ns, st=g.statement)
+                "end {ns}\n\ntheorem {ns} :\n{st} :=\n  {pre}{ns}.not_eq {ns}.R {ns}.X {ns}.X_out {ns}.C {ns}.C_sum {ns}.C_pt{post}\n"
+                ).format(n=n, x=x, k=k, ct=", ".join(map(str, ct)), ns=ns, st=g.statement,
+                         pre="fun h => " if flipped else "", post=" (Eq.symm h)" if flipped else "")
     else:
         cert = res[1]
         wt = [cert[x][0] if x in cert else [0] * n for x in range(2 ** n)]
@@ -189,19 +206,20 @@ def render(g, neg, n, R, k, S, b, res):
                 "set_option maxRecDepth 100000 in\n"
                 "theorem cert : ∀ x, x ∉ R → (∀ p ∈ R, (∑ i, W x i * bt {k} (p i)) = T x) ∧ (∑ i, W x i * bt {k} (x i)) ≠ T x := by\n"
                 "  decide +kernel\n\n"
-                "end {ns}\n\ntheorem {ns} :\n{st} :=\n  {ns}.eq_of_cert {ns}.R {ns}.W {ns}.T {ns}.cert\n"
-                ).format(n=n, k=k, wt=", ".join("[%s]" % ", ".join(map(str, w)) for w in wt), tt=", ".join(map(str, tt)), ns=ns, st=g.statement)
+                "end {ns}\n\ntheorem {ns} :\n{st} :=\n  {pre}{ns}.eq_of_cert {ns}.R {ns}.W {ns}.T {ns}.cert{post}\n"
+                ).format(n=n, k=k, wt=", ".join("[%s]" % ", ".join(map(str, w)) for w in wt), tt=", ".join(map(str, tt)), ns=ns, st=g.statement,
+                         pre="Eq.symm (" if flipped else "", post=")" if flipped else "")
     return head + body
 
 
 def main(a):
     g = load_lease(a[0]); p = parse(g.statement)
     if not p: die(OTHER, "%s: not the hull statement" % g.id)
-    neg, n, R, k, S, b = p
+    neg, n, R, k, S, b, flipped = p
     res = decide(R, n, k)
     if neg and res[0] == "equal": die(FALSE, "%s: hull %d of the relation is exactly it: the refute is false (its twin holds)" % (g.id, k))
     if not neg and res[0] == "bigger": die(FALSE, "%s: point %d is in the hull mod %d but not in the relation: false" % (g.id, res[1], k))
-    write(a[1], render(g, neg, n, R, k, S, b, res))
+    write(a[1], render(g, neg, n, R, k, S, b, res, flipped))
     print("%s: %s, n=%d k=%d |R|=%d" % (g.id, "refuted by point %d" % res[1] if neg else "hull = relation (%d certificates)" % len(res[1]), n, k, len(R)))
 
 
@@ -229,10 +247,12 @@ def demo():
           "let bit : (k : Nat) → Bool → ZMod k := fun k v => if v then 1 else 0\n"
           "let InHull : (k : Nat) → Finset (Fin 3 → Bool) → (Fin 3 → Bool) → Prop := fun k R x =>\n  ∃ c : (Fin 3 → Bool) → ZMod k,\n    (∑ p ∈ R, c p) = 1 ∧ ∀ i, (∑ p ∈ R, c p * bit k (p i)) = bit k (x i)\n"
           "let hull : (k : Nat) → Finset (Fin 3 → Bool) → Finset (Fin 3 → Bool) := fun k R =>\n  @Finset.filter (Fin 3 → Bool) (fun x => InHull k R x) (fun x => Classical.propDecidable (InHull k R x))\n    Finset.univ\nhull 3 rel = rel)")
-    p = parse(st); assert p and p[0] and p[1] == 3 and p[2] == [0, 2, 3, 4, 5, 7] and p[3] == 3, p   # 3526 (dennisjtaylor): complement of {1, 6}
+    p = parse(st); assert p and p[0] and p[1] == 3 and p[2] == [0, 2, 3, 4, 5, 7] and p[3] == 3 and not p[6], p   # 3526 (dennisjtaylor): complement of {1, 6}
+    lines = st.split("\n"); new = "\n".join([lines[0][:3] + lines[2]] + lines[3:9] + [lines[0][3:], lines[1], "rel = hull 3 rel)"])   # 4409's wording
+    q2 = parse(new); assert q2 and q2[0] and q2[6] and q2[2] == p[2] and q2[3] == 3, (q2, new)
     assert decide(p[2], 3, 3)[0] == "bigger"
     pos = st[3:-1]; q = parse(pos); assert q and not q[0]
-    assert parse(st.replace("hull 3 rel", "hull 3 rel'")) is None
+    assert parse(st.replace("hull 3 rel", "hull 3 rel'")) is None and parse(st.replace("then 1 else 0", "then 1 else 1")) is None
     print("hull_gen demo ok")
 
 

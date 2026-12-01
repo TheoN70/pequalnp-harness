@@ -133,7 +133,7 @@ elif [ "$route" = table2 ] || grep -q '"title": "Table 2: for the monotone six-i
   [ $rc = 124 ] && exit 2; [ $rc = 3 ] && exit 3; [ $rc = 0 ] || exit 2
   [ -n "$dry" ] && [ -z "$t2polite" ] && { git -C "$wt" checkout -q -f --detach upstream/main; git -C "$wt" clean -fdq lean/PEqualNP/Outside
     echo "$id: compiles (sol_fit, dry run, not submitted)"; exit 0; }   # sol_fit already compiled this exact file
-elif [ "$route" = hull ] || [ "$route" = hull-no ] || grep -qE '"title": "Relation [0-9]+ on [0-9]+ classes: the 0/1 points of its hull modulo [0-9]+ are (not )?exactly the relation' "$lease"; then
+elif [ "$route" = hull ] || [ "$route" = hull-no ] || grep -qE '"title": "Relation [0-9]+ on [0-9]+ classes(: the 0/1 points of its hull modulo [0-9]+ are (not )?exactly the relation| (equals|differs from) the set of 0/1 points of its hull modulo [0-9]+)' "$lease"; then
   # Harness2 2026-12-01 (L-lib family posted 12:20, ~400 units, prove + refute): hull_gen.py, the ZMod k span of (1, p), p in R, by
   # BFS: a witness point (refute) or one separating functional per point outside R (prove); 5-9 KB, check 4-20 s / <= 4.6 GB.
   # Exit 4 = the unit is false (its twin holds)
