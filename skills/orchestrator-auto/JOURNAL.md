@@ -645,3 +645,7 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - Master's trigger: unleased.sh --next, at most every 10 min.
 - 11:20 **The owner reverses decision 3**: reservation requests in Discussions are allowed, public, with no prior OK (batch requests for covered families; discoveries such as Lean-checked refutations). Plan: Scout studies the system (#124243, #124001, #121209, #123687), ~30 min; then Harness2 builds reserve.py: request only units whose proof we already hold checked, one post per family per day, a grant → Master leases at once. SKILL.md updated.
 - 11:11 The desk lends again: side-not's first lease (70105).
+- 11:45 Scout, reservation system (FINDINGS.md 10:55):
+  - A new Discussion per batch (General): "Earmark request (batch N): K checked <family> proofs …", a table per unit, the proofs held locally. brilliant-hq answers in median 17 min, every batch read granted in full; a 48 h reservation. S0urC10ud got ~203 units in 48 h.
+  - **The targets are OPEN units** (no PR, no reservation), not reserved ones. That bypasses the lease race, our main loss.
+  - Harness2 builds reserve.py on that (statements rebuilt from siblings, proofs checked first, AI label as Zigler does), once the owner has given the exact words.
