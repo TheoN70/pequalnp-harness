@@ -197,6 +197,8 @@ def side_not_ok(board, todo_max=None):
                     with open(SN_TSV, "a") as f: f.write("%s %s %s\n" % (t[0], t[1], stamp))
                 except OSError: pass
     kmax = int(os.environ.get("SIDE_NOT_NOT_KMAX", "7"))
+    if os.environ.get("SIDE_NOT_NONE", "1") == "1":   # Harness4 2026-12-01: with autosolve's signed race capped at 90 s (rc 7), a table with
+        return {x for x in keys if last.get(x) in ("ok", "none") or int(x.split(":")[1]) <= kmax}   # no AND/OR circuit costs ~90 s, not 600
     return {x for x in keys if last.get(x) == "ok" or int(x.split(":")[1]) <= kmax}
 
 HULL_TSV = os.path.join(LEASES, "hull_truth.tsv")
@@ -339,7 +341,9 @@ def demo():
     with tempfile.TemporaryDirectory() as d:   # measured by liverep: 17114309 (116160's table) has no AND/OR circuit of <= 12; k = 7 needs no measure
         SN_TSV = os.path.join(d, "sn.tsv")
         ok = side_not_ok(sb, todo_max=3)
+        os.environ["SIDE_NOT_NONE"] = "0"; ok = side_not_ok(sb, todo_max=3); del os.environ["SIDE_NOT_NONE"]
         assert "24692207:7" in ok and "17114309:12" not in ok, ok
+        assert "17114309:12" in side_not_ok(sb, todo_max=0)   # default: none tables offered too (90 s race cap)
         assert "17114309:12 none" in open(SN_TSV).read()
     SN_TSV = o_sn
     assert "L-meta-1" not in [x[1] for x in pick(rb, set(), vok=set(), t2ok=set(), v7ok={})]   # never offered as a lease target

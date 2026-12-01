@@ -268,13 +268,13 @@ def shrink1(c, n, table, rows, no_not, secs=20):
     return None
 
 
-def race_circsat(n, k, table, rows, no_not, par=None):
+def race_circsat(n, k, table, rows, no_not, par=None, timeout=None):
     """circsat on par input orders at once (natural, reversed, then seeded shuffles), one process each; the first answer
     wins and the others are killed. A circuit is mapped back to the original inputs; an UNSAT on any order is an UNSAT
     (complete solver). par: RACE_PAR, else 8 on the 32-core box (run over ssh by rrun.sh; 4 on the old 16-core box), 2 locally. L-meta-58249: 10 min on
     the natural order, < 1 min reversed (Master 2026-11-28)."""
     import multiprocessing as mp, random
-    par = int(os.environ.get("RACE_PAR") or (8 if os.environ.get("SSH_CONNECTION") else 2))
+    par = int(par or os.environ.get("RACE_PAR") or (8 if os.environ.get("SSH_CONNECTION") else 2))
     orders = [list(range(n)), list(range(n))[::-1]]
     rnd = random.Random(1)
     while len(orders) < par:
@@ -293,12 +293,15 @@ def race_circsat(n, k, table, rows, no_not, par=None):
         q.put((p, c))
     q = mp.Queue(); ps = [mp.Process(target=solve, args=(p, q), daemon=True) for p in orders[:par]]
     for x in ps: x.start()
+    import queue
     try:
-        p, c = q.get()
+        p, c = q.get(timeout=timeout)
+    except queue.Empty:   # no order answered in time: no claim either way
+        p, c = None, "timeout"
     finally:
         for x in ps:
             if x.is_alive(): x.kill()
-    if c is not None: print("circsat race: order %s won" % p, file=sys.stderr)
+    if c is not None and c != "timeout": print("circsat race: order %s won" % p, file=sys.stderr)
     return c
 
 
@@ -348,11 +351,18 @@ def main(lease, out):
             print(f"UNSAT (live): no AND/OR circuit of <= {k} gates", file=sys.stderr); sys.exit(2)
     if sk and fits(sk, n, table, rows, no_not):
         c, how = sk, "liverep/lsr" if rep else "sketch" if not no_not else "live"
+    elif rep and not no_not:   # signed one-a-side (Harness4 2026-12-01: 11 side-not units queued 600 s on sat_slot; alone they take
+        # 5-16 s): <= 25 rows, ~55 MB a solver, so no slot; a race of SIGNED_REP_PAR (6 locally, 8 on the box) orders, SIGNED_REP_S (90) s
+        c = race_circsat(n, k, table, rows, False, int(os.environ.get("SIGNED_REP_PAR") or (8 if os.environ.get("SSH_CONNECTION") else 6)),
+                         float(os.environ.get("SIGNED_REP_S", 90)))
+        if c == "timeout":
+            print(f"no answer from the circsat race in {os.environ.get('SIGNED_REP_S', 90)} s: no claim", file=sys.stderr); sys.exit(7)
+        how = "circsat race (signed one-a-side)"
+        if c is None:
+            print(f"UNSAT (circsat): no AND/OR/NOT circuit of <= {k} gates on the one-a-side points", file=sys.stderr); sys.exit(8)
     else:
         slot = sat_slot()
         c, how = (race_circsat(n, k, table, rows, no_not), "circsat race") if mt else (circsat.solve(n, k, table, rows, no_not), "circsat")
-        if c is None and rep and not no_not:   # signed one-a-side: circsat alone (one method), rc 8 = out_of_time, no verdict
-            print(f"UNSAT (circsat): no AND/OR/NOT circuit of <= {k} gates on the one-a-side points", file=sys.stderr); sys.exit(8)
         if c is None:
             print(f"UNSAT: no circuit of <= {k} gates", file=sys.stderr); sys.exit(2)
     json.dump(c, open(out, "w"))
