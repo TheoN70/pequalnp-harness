@@ -4,7 +4,7 @@
 # After a reboot or a Desktop restart: bash master/fleet/fleet_up.sh. Idempotent: a unit already active is left alone.
 # State and logs stay in master/leases/ (gitignored); the code here. --list: the unit names, one per line.
 D=$(dirname "$(readlink -f "$0")"); P=$(readlink -f "$D/../../.."); cd "$P"
-UNITS="pnp-collector pnp-board pnp-lanes-closed pnp-value6-cache pnp-value7-cache pnp-value7-wit pnp-table2-m14 pnp-submitted-link"
+UNITS="pnp-collector pnp-board pnp-lanes-closed pnp-value6-cache pnp-value7-cache pnp-value7-wit pnp-table2-m14 pnp-submitted-link pnp-sixval-cache"
 [ "${1:-}" = --list ] && { printf '%s\n' $UNITS; exit 0; }
 . "$D/fleet.env"
 # KillMode: process for pnp-collector and pnp-board (autosolve runs they started must outlive a restart), mixed for the
@@ -43,3 +43,4 @@ run pnp-value7-cache bash "$D/value7_cache_loop.sh"
 run pnp-value7-wit bash "$D/value7_wit_loop.sh"
 run pnp-table2-m14 bash "$D/table2_m14_loop.sh"
 run pnp-submitted-link bash "$D/submitted_link.sh"
+run pnp-sixval-cache bash "$D/sixval_cache_loop.sh"
