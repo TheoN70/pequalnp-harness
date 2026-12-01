@@ -610,3 +610,11 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
 - My session cron is recreated (d99e3c6b). It now also checks that the collector and board loop are running.
 - Open: fleet_up.sh lives in gitignored master/leases/; ask Harness to bring the unit definitions into the repo.
 - 07:10 fleet_up.sh is versioned (Harness2 6179a93): master/fleet/ (scripts + fleet.env, no secrets), the CLAUDE.md line, and check_fleet reports each pnp-* unit. Master switches the running services over; KillMode=process means the old board_loop must be killed by hand.
+
+### 2026-12-01 10:05 UTC — Owner's gap analysis against the leaders
+- The gap is volume and lease speed, not quality: our median creation → merge is ~21 h, the same as theirs. On 11-30 we opened 420 PRs, against willakone 4,207 and grayboy 2,722.
+- Assigned:
+  - desk/next with `&value=1` (in the current join.txt, never tried): Harness2 adds AUTO_DESKNEXT_VALUE, with an A/B at the next value wave;
+  - build ahead for the reserved families: Harness4 "≤ 2 NOT gates five-input" (70) and "≤ 1 NOT gate four-input" (13); Harness2 "Side-five an AND/OR/NOT circuit" (36), rep_not_gen if it fits.
+- Asked of the owner (via Owner): the forecast NN (2 pts/h, a public P≠NP position); unleased submits of reserved units at the floor (lifts the --unleased rule); GitHub Discussions; closing the 49 lost PRs (I recommend yes).
+- join.txt has changed since master/join-2026-11-26.txt (og tool, forecast, cuts, desk/lease, &value=1, unleased proofs allowed at the floor); the baseline needs updating.
