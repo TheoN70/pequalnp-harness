@@ -252,9 +252,12 @@ if [ -n "$bp" ]; then g=$(( bp / 1048576 + 3 )); [ $g -lt 8 ] && g=8; [ $g -gt 1
 # pass -> release submitted; fail -> close the PR, release out_of_time, verdict, EARLY-FAIL (early_submit.sh). Default off; never for a dry run or
 # an unleased unit; a route without a native port never sets `native`.
 epr=
-# early-submit trigger (b) (the owner, 2026-12-01, CLAUDE.md ff4b3b9): sixval_gen's file compiled on the box, byte for byte after tidy
-# (box_ok.sh), counts as the check; only on an EARLY_SUBMIT route, never a dry run
-if [ -n "${sxv:-}" ] && [ -z "$dry" ] && case ",${EARLY_SUBMIT:-}," in *",${route%-no},"*|*",all,"*) true;; *) false;; esac; then
+# early-submit trigger (b) (the owner, 2026-12-01, CLAUDE.md ff4b3b9): the final file compiled on the box, byte for byte after tidy
+# (box_ok.sh), counts as the check. Any route in EARLY_SUBMIT without a native re-check, and only where a box compile beats the local check
+# (EARLY_SUBMIT_BOX, default value-rep,table2; Table 2 at M >= 12 only: M <= 11 checks locally in ~1 min; value7 off: ~40 s local, Harness2)
+if [ -z "${native:-}" ] && [ -z "$dry" ] && [ "${UNLEASED:-0}" != 1 ] && case ",${EARLY_SUBMIT:-}," in *",${route%-no},"*|*",all,"*) true;; *) false;; esac \
+   && case ",${EARLY_SUBMIT_BOX:-value-rep,table2}," in *",${route%-no},"*) true;; *) false;; esac \
+   && { [ "${route%-no}" != table2 ] || [ "${t2m:-0}" -ge 12 ] 2>/dev/null; }; then
   bo=$(bash "$T/box_ok.sh" "$wt" "$id"); echo "${bo:-box_ok: no BOX-OK (normal path)}" >&2; case $bo in BOX-OK*) native=1;; esac
 fi
 if [ -n "${native:-}" ] && [ -z "$dry" ] && [ "${UNLEASED:-0}" != 1 ] && case ",${EARLY_SUBMIT:-}," in *",${route%-no},"*|*",all,"*) true;; *) false;; esac; then
