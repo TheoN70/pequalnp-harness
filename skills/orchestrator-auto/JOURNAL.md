@@ -609,3 +609,4 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
 - check_fleet: all OK, box stopped, desk 372 offerable, held 0/184 (capacity 184).
 - My session cron is recreated (d99e3c6b). It now also checks that the collector and board loop are running.
 - Open: fleet_up.sh lives in gitignored master/leases/; ask Harness to bring the unit definitions into the repo.
+- 07:10 fleet_up.sh is versioned (Harness2 6179a93): master/fleet/ (scripts + fleet.env, no secrets), the CLAUDE.md line, and check_fleet reports each pnp-* unit. Master switches the running services over; KillMode=process means the old board_loop must be killed by hand.

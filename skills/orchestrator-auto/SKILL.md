@@ -17,7 +17,7 @@ around; the harness repo is public (no secrets); `capmem` on every heavy command
 2. `list_sessions` + `ListAgents`: which lanes / Research sessions are alive; `ls master/leases/busy-*`; tail of
    `master/leases/events.log` (count only through `fleet-tools/evlog.sh --since 'YYYY-MM-DD HH:MM'`: the log has no dates, and a time-of-day filter mixes days); `pgrep -af master/grab.sh` (collector running?).
 3. Score: https://pequalnp.com/a/TheoN70 (read the text in the built-in browser; points, rank, last proof).
-4. If `check_fleet.sh` shows the collector or board loop KO (after a Claude Desktop restart or a reboot), Master runs `bash master/leases/fleet_up.sh`: every loop runs as a systemd --user service (pnp-*) that survives a Desktop quit (2026-12-01).
+4. If `check_fleet.sh` shows the collector or board loop KO (after a Claude Desktop restart or a reboot), Master runs `bash master/fleet/fleet_up.sh` (versioned in the repo since 6179a93): every loop runs as a systemd --user service (pnp-*) that survives a Desktop quit (2026-12-01).
 5. Append a journal entry "Reprise" with what you found, then carry on with the strategy or change it.
 
 ## How points work (join.txt, 2026-11-26)
