@@ -19,7 +19,7 @@ while true; do
   touch $S/warmmax.tsv; awk -v now="$(date +%s)" 'FILENAME==ARGV[1]{if($2>now) c[$1]=1; next} FILENAME==ARGV[2]{if($2==0||$2>now) n[$1]=1; next} FILENAME==ARGV[3]{w[$1]=$2; next} {i=$1; sub(/.*-/,"",i)} !($3 in c) && !($1 in n) && !(($3 in w) && i+0<=w[$3])' $S/famcold.tsv $S/neg_cache.tsv $S/warmmax.tsv $S/board.all > $S/board.box 2>/dev/null
   [ -e $S/deskhold.until ] && [ "$(date +%s)" -lt "$(cat $S/deskhold.until)" ] && : > $S/board.box   # desk hands out nothing: no box start for it
   BOX_BOARD=$S/board.box bash fleet-tools/box_auto.sh >> $S/box_auto.out 2>&1   # owner OK 2026-11-28 ~21:00: start/stop the remote box from board.cand (no-op without master/leases/box.scw)
-  cap=$(cat master/leases/capacity 2>/dev/null || echo 12); k=0
+  cap=$(cat master/leases/capacity 2>/dev/null || echo 12); k=0; t0=$(date +%s)
   # desk rations leases while its check queue is long (Orchestrator 2026-11-29 ~15:00): after a "check queue" refusal,
   # no attempt for 10 min, then ONE probe (highest points); the burst resumes only after a lease succeeds.
   [ -e $S/pause.until ] && [ "$(date +%s)" -lt "$(cat $S/pause.until)" ] && { sleep 60; continue; }
@@ -63,5 +63,6 @@ except Exception: print("")'); k=$((k+1))
     case "$r" in leased*) rm -f $Q;; *"check queue"*) echo $(( $(date +%s) + 300 )) > $Q; echo "PAUSE-QUEUE $(date -u +%T) $id: check-queue cap, no lease attempt for 5 min"; break;; esac
     case "$r" in *429*|*[Rr]ate*[Ll]imit*|*[Tt]oo*[Mm]any*) echo "BACKOFF $(date -u +%T) 429, 60 s"; sleep 60; break;; esac   # Orchestrator 21:06
   done < $S/board.cand
-  sleep 60
+  # a burst pass that used its whole try budget starts again as the desk minute turns, not 60 s after it ended (Orchestrator 2026-12-01: hull batch 2, median 153 s board -> LEASED)
+  if [ "${k:-0}" -ge "$lim" ] && [ "$lim" -gt 1 ]; then now=$(date +%s); w=$(( 61 - now % 60 )); [ $(( t0 + 61 - now )) -gt $w ] && w=$(( t0 + 61 - now )); sleep $w; else sleep 60; fi
 done
