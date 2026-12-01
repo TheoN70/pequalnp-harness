@@ -83,7 +83,7 @@ A wave ends when the board's offerable count for its family falls back (or the a
 - No public writing outside proof PRs, EXCEPT (owner, 2026-12-01 ~11:15 UTC: « On va ajouter le système de réservation, pas besoin de me demander même si c'est public ») reservation requests in open-goat/pequalnp-proofs Discussions under TheoN70, no prior OK: batch requests for covered families (as S0urC10ud #124243) and discoveries such as a Lean-checked refutation against a reserved unit (as koolkao #123687). No other public writing.
 - Lost open PRs stay open: never close our PRs.
 
-- **Copy the leaders, always** (owner, 2026-12-01 ~19:00 UTC: « Je veux copier leurs méthodes en général et pour les prochaines vagues aussi, pas seulement maintenant. Le but est d'être compétitif en permanence »; CLAUDE.md efd773d): on every wave Scout reports the top handles' engines, ranges and workflow; Harness ports what works, citing the source PR and author (Apache-2.0). Before building on a leader's unmerged file, compile it as is on the box and check it against the checker's ~6.5 GB cap.
+- **Copy the leaders, always** (owner, 2026-12-01 ~19:00 UTC: « Je veux copier leurs méthodes en général et pour les prochaines vagues aussi, pas seulement maintenant. Le but est d'être compétitif en permanence »; CLAUDE.md efd773d): on every wave Scout reports the top handles' engines, ranges and workflow; Harness ports what works, citing the source PR and author (Apache-2.0). Before building on a leader's unmerged file, compile it as is on the box and check it against the checker's ~6.5 GB cap. Never copy "submit before the local check": the owner said « Non, compiler d'abord » (2026-12-01 ~19:10 UTC).
 
 ## Journal discipline
 

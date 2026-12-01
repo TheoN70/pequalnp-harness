@@ -699,3 +699,4 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - Each compiles the source file on the box and measures it against the ~6.5 GB checker cap first.
   - Scout reports the leaders' methods on every wave.
   - Point 3 (submit before the local check, close on failure) is NOT applied: an Owner-session interpretation, against the written "check stays local" rule and the owner's "never close our PRs". Asked for the owner's own words.
+- 18:52 The owner on point 3: « Non, compiler d'abord ». The local check stays before every submit; CLAUDE.md is corrected by the Owner session, and SKILL.md here too.
