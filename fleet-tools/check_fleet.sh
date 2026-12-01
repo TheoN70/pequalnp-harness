@@ -8,8 +8,9 @@ T=$(dirname "$(readlink -f "$0")"); L=${CHECK_LEASES:-$(dirname "$T")/master/lea
 if [ "${1:-}" = --demo ]; then
   d=$(mktemp -d); mkdir -p "$d/board"; echo 12 > "$d/capacity"; echo 42 > "$d/busy-auto1"; : > "$d/busy-normal"
   touch "$d/lanes.closed" "$d/offerable.prev" "$d/board.json"; echo "$(date -u +%T) LEASED auto1 L-meta-42 x" > "$d/events.log"
-  out=$(CHECK_LEASES="$d" COLLECTOR_PAT='[n]o-such-collector' BOARD_PAT='[n]o-such-board' STATS_FILE=/dev/null "$0"); rc=$?
+  out=$(CHECK_LEASES="$d" COLLECTOR_PAT='[n]o-such-collector' BOARD_PAT='[n]o-such-board' STATS_FILE=/dev/null CHECK_UNIT_STATE=inactive "$0"); rc=$?
   ok=1; echo "$out" | grep -q '^KO collector' || ok=0; echo "$out" | grep -q '^OK cron-stall_alert' || ok=0
+  echo "$out" | grep -q '^KO unit-pnp-collector inactive' || ok=0; echo "$out" | grep -q '^WARN unit-pnp-value7-wit inactive' || ok=0
   echo "$out" | grep -q '^MODE lanes closed' || ok=0; echo "$out" | grep -q '^MODE held 1/12' || ok=0; [ $rc = 2 ] || ok=0
   rm -rf "$d"; [ $ok = 1 ] && { echo "check_fleet demo ok"; exit 0; }; echo "check_fleet demo FAILED"; echo "$out"; exit 1
 fi
@@ -21,6 +22,12 @@ cp=$(pgrep -f "${COLLECTOR_PAT:-[b]ash master/grab.sh (--restart )?[0-9]+$}" | h
 [ -n "$cp" ] && say OK collector "pid $cp" || say KO collector "grab.sh is not running"
 pgrep -f "${BOARD_PAT:-[b]oard_loop.sh$}" >/dev/null && say OK board-loop running || say KO board-loop "board_loop.sh is not running"
 [ -e "$L/lanes.closed" ] && { pgrep -f "${CLOSED_PAT:-[l]anes_closed.sh$}" >/dev/null && say OK lanes-closed-keeper running || say WARN lanes-closed-keeper "lanes.closed set but lanes_closed.sh not running"; }
+# systemd --user services of master/fleet/fleet_up.sh (Orchestrator 2026-12-01): collector and board KO when down, the others WARN
+for u in $(bash "$(dirname "$T")/master/fleet/fleet_up.sh" --list 2>/dev/null); do
+  st=${CHECK_UNIT_STATE:-$(systemctl --user show -p ActiveState --value "$u" 2>/dev/null)}; st=${st:-unknown}
+  if [ "$st" = active ]; then say OK "unit-$u" active
+  else case $u in pnp-collector|pnp-board) lv=KO;; *) lv=WARN;; esac; say $lv "unit-$u" "$st (restart: bash master/fleet/fleet_up.sh)"; fi
+done
 a=$(age "$L/board.json"); [ "$a" -le 3 ] && say OK board-read "board.json ${a} min old" || say KO board-read "board.json ${a} min old (> 3)"
 a=$(age "$L/events.log"); [ "$a" -le 15 ] && say OK events "last line ${a} min ago" || say WARN events "no collector event for ${a} min"
 # cron jobs leave fresh files behind
