@@ -157,6 +157,47 @@ def table2_ok(board, lo=None, hi=None):
         except OSError: pass
     return {t for t, v in last.items() if v.isdigit() and lo <= int(v) <= hi}
 
+SN_TSV = os.path.join(LEASES, "side_not.tsv")
+SN_MEASURE = r"""
+import sys, time; sys.path.insert(0, sys.argv[1]); import autosolve as A
+for a in sys.argv[2:]:
+    T, k = map(int, a.split(":")); c = A.liverep(5, 5, T, k, 10)
+    print(a, "timeout" if c is None else "none" if c is False else "ok", flush=True)
+"""
+def side_not_ok(board, todo_max=None):
+    """'T:k' keys of side-not titles we offer (Orchestrator 2026-12-01 12:xx: the 116xxx side-not batch leased 10, submitted 2:
+    no AND/OR circuit within k, circsat with NOT ran its 600 s): liverep (exact AND/OR, <= 3 s) finds a circuit within k
+    ('ok', cached in master/leases/side_not.tsv), or k <= SIDE_NOT_NOT_KMAX (7: circsat with NOT settles in seconds)."""
+    last = {}
+    try:
+        for l in open(SN_TSV):
+            t = l.split()
+            if len(t) >= 2: last[t[0]] = t[1]
+    except OSError: pass
+    keys = []
+    for g in sorted(board.get("gaps") or [], key=lambda g: g.get("offerable") is not True):
+        if family(g.get("title")) != "side-not": continue
+        m = re.search(r"table (\d+): an AND/OR/NOT circuit of at most (\d+) gates", g["title"])
+        if m: keys.append("%s:%s" % (m[1], m[2]))
+    todo = [x for x in dict.fromkeys(keys) if x not in last and int(x.split(":")[1]) > int(os.environ.get("SIDE_NOT_NOT_KMAX", "7"))]
+    todo = todo[:todo_max or int(os.environ.get("SIDE_NOT_MEASURE_N", "8"))]
+    if todo:
+        try:
+            o = subprocess.run([os.path.join(HERE, "sat-venv", "bin", "python"), "-I", "-c", SN_MEASURE, HERE] + todo,
+                               capture_output=True, text=True, timeout=float(os.environ.get("SIDE_NOT_MEASURE_S", "60"))).stdout
+        except (subprocess.TimeoutExpired, OSError) as e: o = getattr(e, "stdout", "") or ""
+        if isinstance(o, bytes): o = o.decode()
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        for l in o.splitlines():
+            t = l.split()
+            if len(t) == 2 and t[1] in ("ok", "none"):   # a timeout is measured again next time
+                last[t[0]] = t[1]
+                try:
+                    with open(SN_TSV, "a") as f: f.write("%s %s %s\n" % (t[0], t[1], stamp))
+                except OSError: pass
+    kmax = int(os.environ.get("SIDE_NOT_NOT_KMAX", "7"))
+    return {x for x in keys if last.get(x) == "ok" or int(x.split(":")[1]) <= kmax}
+
 NS_TSV = os.path.join(LEASES, "notsave_m.tsv")
 def notsave_ok(board, budget=None):
     """notsave titles whose table notsave_gen covers (n = 4: M 1..3, n = 5: M 6..10); M measured once per table (cached)"""
@@ -182,7 +223,7 @@ def notsave_ok(board, budget=None):
     rng = {"4": (1, int(os.environ.get("NOTSAVE4_MAX", "10"))), "5": (4, int(os.environ.get("NOTSAVE5_MAX", "10")))}   # 90d5acb: four inputs M >= 4 by the 4 -> 5 lift, five inputs M 4 / 5 with fewer roots
     return {k for k, v in last.items() if v.isdigit() and rng[k[0]][0] <= int(v) <= rng[k[0]][1]}
 
-def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits7=None, shapes=None, nsok=None, reserved=False):
+def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits7=None, shapes=None, nsok=None, reserved=False, snok=None):
     # reserved=True (unleased.py --list, owner 2026-12-01): only `reserved` units of covered families, same gates, tag '<family> reserved'
     now = now or time.time(); out = []; vok = value6_ok() if vok is None else vok; v7ok = value7_ok() if v7ok is None else v7ok
     v7w = None
@@ -201,6 +242,10 @@ def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits
             boost = table2_7_offer(int(re.search(r"table (\d+)", g["title"])[1]), v7ok, v7w)
             if boost is None: continue
         if f == "table2" and t2_table(g["title"]) not in t2ok: continue
+        if f == "side-not":
+            if snok is None: snok = side_not_ok(board)
+            m = re.search(r"table (\d+): an AND/OR/NOT circuit of at most (\d+) gates", g["title"])
+            if not m or "%s:%s" % (m[1], m[2]) not in snok: continue
         if f == "notsave":
             if nsok is None: nsok = notsave_ok(board)
             m = re.search(r"(four|five)-input monotone function with truth table (\d+)", g["title"])
@@ -234,6 +279,18 @@ def demo():
     assert family(sn % 8) is None and family("It is false that: " + sn % 11) is None and family((sn % 11).replace("an AND", "no AND")) is None
     rb = {"gaps": [{**b["gaps"][0], "offerable": False, "reason": "reserved"}, {**b["gaps"][1], "offerable": False, "reason": "at_cap"}, b["gaps"][4]]}
     assert [(x[1], x[2]) for x in pick(rb, set(), reserved=True, vok=set(), t2ok=set(), v7ok={})] == [("L-meta-1", "one-a-side reserved")]
+    sb = {"gaps": [{"id": "L-meta-%d" % i, "title": sn % k, "points": 30, "offerable": True} for i, k in ((21, 11), (22, 7), (23, 12))]}
+    sb["gaps"][0]["title"] = sb["gaps"][0]["title"].replace("24692207", "24619299"); sb["gaps"][2]["title"] = sb["gaps"][2]["title"].replace("24692207", "17114309")
+    assert [x[1] for x in pick(sb, set(), snok={"24619299:11", "24692207:7"})] == ["L-meta-21", "L-meta-22"]   # 17114309:12 not measured ok
+    import tempfile
+    global SN_TSV
+    o_sn = SN_TSV
+    with tempfile.TemporaryDirectory() as d:   # measured by liverep: 17114309 (116160's table) has no AND/OR circuit of <= 12; k = 7 needs no measure
+        SN_TSV = os.path.join(d, "sn.tsv")
+        ok = side_not_ok(sb, todo_max=3)
+        assert "24692207:7" in ok and "17114309:12" not in ok, ok
+        assert "17114309:12 none" in open(SN_TSV).read()
+    SN_TSV = o_sn
     assert "L-meta-1" not in [x[1] for x in pick(rb, set(), vok=set(), t2ok=set(), v7ok={})]   # never offered as a lease target
     assert "L-meta-9" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={})] and "L-meta-8" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={})]
     import tempfile
