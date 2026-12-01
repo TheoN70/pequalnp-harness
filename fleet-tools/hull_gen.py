@@ -212,6 +212,26 @@ def render(g, neg, n, R, k, S, b, res, flipped=False):
     return head + body
 
 
+def native_check(neg, n, R, k, res):
+    """Every `decide +kernel` fact of the file, re-checked here (EARLY_SUBMIT, owner 2026-12-01): refute X_out, C_sum, C_pt;
+    prove: cert for every x outside R. Returns the number of checks; raises AssertionError on any failure."""
+    Rs, bit = set(R), lambda x, i: x >> i & 1
+    if neg:
+        _, x, c = res
+        assert x not in Rs and 0 <= x < 2 ** n                                                      # X_out
+        assert sum(c) % k == 1 % k                                                                   # C_sum
+        assert all(sum(cj * bit(p, i) for cj, p in zip(c, R)) % k == bit(x, i) for i in range(n))  # C_pt
+        return 3
+    cert, m = res[1], 0
+    for x in range(2 ** n):
+        if x in Rs: continue
+        W, T = cert[x]
+        assert all(sum(w * bit(p, i) for i, w in enumerate(W)) % k == T % k for p in R)
+        assert sum(w * bit(x, i) for i, w in enumerate(W)) % k != T % k
+        m += 1
+    return m
+
+
 def main(a):
     g = load_lease(a[0]); p = parse(g.statement)
     if not p: die(OTHER, "%s: not the hull statement" % g.id)
@@ -220,6 +240,7 @@ def main(a):
     if neg and res[0] == "equal": die(FALSE, "%s: hull %d of the relation is exactly it: the refute is false (its twin holds)" % (g.id, k))
     if not neg and res[0] == "bigger": die(FALSE, "%s: point %d is in the hull mod %d but not in the relation: false" % (g.id, res[1], k))
     write(a[1], render(g, neg, n, R, k, S, b, res, flipped))
+    print("NATIVE-OK %d kernel checks re-checked in Python" % native_check(neg, n, R, k, res))
     print("%s: %s, n=%d k=%d |R|=%d" % (g.id, "refuted by point %d" % res[1] if neg else "hull = relation (%d certificates)" % len(res[1]), n, k, len(R)))
 
 
@@ -236,6 +257,13 @@ def demo():
                 if all(t in (0, 1) for t in v): hull.add(sum(t << i for i, t in enumerate(v)))
             res = decide(R, n, k)
             assert (res[0] == "equal") == (hull == set(R)) == hull_is_rel(R, n, k), (n, k, R, hull, res[0])
+            assert native_check(res[0] == "bigger", n, R, k, res) >= 0
+            if res[0] == "bigger":   # a corrupted coefficient vector must fail the native check
+                bad = (res[0], res[1], ((res[2][0] + 1) % k,) + tuple(res[2][1:]))
+                caught = False
+                try: native_check(True, n, R, k, bad)
+                except AssertionError: caught = True
+                assert caught
             if res[0] == "bigger":
                 x, c = res[1], res[2]
                 assert sum(c) % k == 1 and all(sum(cj * (code >> i & 1) for cj, code in zip(c, R)) % k == (x >> i & 1) for i in range(n))

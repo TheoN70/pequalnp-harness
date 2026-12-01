@@ -149,7 +149,8 @@ elif [ "$route" = hull ] || [ "$route" = hull-no ] || grep -qE '"title": "Relati
   # Harness2 2026-12-01 (L-lib family posted 12:20, ~400 units, prove + refute): hull_gen.py, the ZMod k span of (1, p), p in R, by
   # BFS: a witness point (refute) or one separating functional per point outside R (prove); 5-9 KB, check 4-20 s / <= 4.6 GB.
   # Exit 4 = the unit is false (its twin holds)
-  timeout "${HULL_S:-120}" ${core:+taskset -c $core} python3 -I "$T/hull_gen.py" "$lease" "$wt/$file"; rc=$?
+  hv=$(timeout "${HULL_S:-120}" ${core:+taskset -c $core} python3 -I "$T/hull_gen.py" "$lease" "$wt/$file"); rc=$?; echo "$hv"
+  case $hv in *NATIVE-OK*) native=1;; esac   # every kernel fact re-checked in Python (EARLY_SUBMIT)
   [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc
 elif [ "$route" = notsave ] || grep -qE '"title": "At most (one|two) NOT gates? saves? nothing on the (four|five)-input monotone function with truth table' "$lease"; then
   # Harness4 2026-12-01 (reserved families, 13 + 92 units): notsave_gen.py, four inputs on grayboywilliams's open #124078
@@ -243,6 +244,16 @@ if [ -n "$bp" ]; then g=$(( bp / 1048576 + 3 )); [ $g -lt 8 ] && g=8; [ $g -gt 1
 # local check locks (heavy_lock.sh; Orchestrator 2026-11-29, wave #3): 100-300 KB (Table 2 / value M <= 11, 3.6-4.5 GB) take one
 # of heavy.c1..c3 (c2, c3 only with memory and pnpfleet.slice room for 6 GB more) and heavy.lock shared; > 300 KB, value M = 12
 # and Table 2 M >= 12 (~10 GB, Harness4: 84713's diag file 10.2 GB on the box) take heavy.gate + heavy.lock exclusive: alone
+# EARLY_SUBMIT=<routes, comma-separated, or all> (owner 2026-12-01 ~19:15 UTC, CLAUDE.md Conventions; Orchestrator's order): for a route whose generator
+# printed NATIVE-OK (every `decide +kernel` fact re-checked natively), open the PR before the local compile, keep the lease, compile in parallel:
+# pass -> release submitted; fail -> close the PR, release out_of_time, verdict, EARLY-FAIL (early_submit.sh). Default off; never for a dry run or
+# an unleased unit; a route without a native port never sets `native`.
+epr=
+if [ -n "${native:-}" ] && [ -z "$dry" ] && [ "${UNLEASED:-0}" != 1 ] && case ",${EARLY_SUBMIT:-}," in *",${route%-no},"*|*",all,"*) true;; *) false;; esac; then
+  eo=$(bash "$T/early_submit.sh" --send "$wt" "$id" "$lease"); erc=$?; echo "$eo" >&2
+  [ $erc = 3 ] && exit 2   # lease withdrawn: nothing sent
+  [ $erc = 0 ] && epr=${eo##*PR }
+fi
 sz=$(stat -c %s "$wt/$file" 2>/dev/null || echo 0)
 case $file in *V_*__k1[2-9].lean) sz=400000; chk_m=12G;; esac   # value Sol M = 12 (~274 KB) peaks at ~11 GB: 12G, alone
 case $file in *V_*__k11.lean) chk_m=7G; export HEAVY_MID_G=7;; esac
@@ -258,7 +269,15 @@ if [ -n "$dry" ]; then
   git -C "$wt" checkout -q -f --detach upstream/main; git -C "$wt" clean -fdq lean/PEqualNP/Outside
   [ $rc = 0 ] && echo "$id: compiles (dry run, not submitted)"; exit $(( rc ? 1 : 0 ))
 fi
-(cd "$wt" && pin "$T/capmem" -m "$chk_m" tools/pnp.sh check "$id") || { heavy_release; exit 1; }; heavy_release
+if ! (cd "$wt" && pin "$T/capmem" -m "$chk_m" tools/pnp.sh check "$id"); then
+  heavy_release
+  [ -n "$epr" ] && { bash "$T/early_submit.sh" --fail "$id" "$lease" "$epr" "${slot:-?}" >&2; git -C "$wt" checkout -q -f --detach upstream/main; exit 9; }
+  exit 1
+fi; heavy_release
+if [ -n "$epr" ]; then   # the PR is open since before the compile: the compile passed, release submitted
+  bash "$T/early_submit.sh" --done "$id" "$lease" "$epr" >&2; echo "submitted: PR #$epr open (https://github.com/open-goat/pequalnp-proofs/pull/$epr), early" >&2
+  git -C "$wt" checkout -q -f --detach upstream/main; exit 0
+fi
 sleep $(( RANDOM % 8 ))   # spread the submits of parallel slots (Orchestrator 2026-11-29: 8 desk calls got 429 at once)
 # a push GitHub rejects transiently ("! [remote rejected] ... (failed)", 70944 / 70948 at 14:14, no branch left on the fork) gets
 # up to 2 more tries, 20 and 60 s apart; pnp.sh submit reruns cleanly (checkout -b || checkout, commit only if needed); its
