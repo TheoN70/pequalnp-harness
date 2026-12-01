@@ -148,6 +148,11 @@ def main(a):
     if T & mask(0) in (0, mask(0)): print("base subgrid constant: his tree does not start", file=sys.stderr); sys.exit(2)
     L = sizes(T, float(os.environ.get("SIXVAL_LIVE_S", "300")))
     if not L.get(31) or not L.get("wit"): print("no exact AND/OR size for the whole grid (liverep time-out)", file=sys.stderr); sys.exit(2)
+    tout = [i for i in range(31) if L[i] is None]
+    if tout and os.environ.get("SIXVAL_ALLOW_TIMEOUTS") != "1":
+        # L-meta-124472 (2026-12-01): 4 inner subgrids timed out, their bounds fell back to the children's, the tree had 10 nodes
+        # and the file was killed at 8G locally and at 40G on the box. Every file that compiled had exact inner bounds.
+        print("liverep time-out on inner subgrid(s) %s: the tree would be too weak (no claim)" % tout, file=sys.stderr); sys.exit(2)
     for i in range(32):   # a node liverep could not settle: the largest child bound is still a lower bound (inherit)
         if L[i] is None: L[i] = max([L[i & ~(1 << b)] or 0 for b in range(5) if i >> b & 1] or [0]) or 0
     wit = [(op, list(x)) for op, x in L["wit"]["gates"]]
