@@ -623,3 +623,8 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - "≤ 2 NOTs five-input" (92 units): Zigler's merged cluster (79734 #80635) is our Sol engine on the table lifted to 6 inputs (k = M, the NOT hypothesis unused), then the l5C lift and an M-gate witness, ~3-4 h. M on 51 of them: 8-10 mostly.
   - Order: four-input first, each family committed separately, the k < 9 floor as a per-route env.
 - 10:30 **Owner's decisions** (via Owner): no forecast; unleased at the floor only for reserved units with a finished-proof invitation, in covered families, when no lease is possible; no GitHub Discussions; the 49 lost PRs stay open. Added to SKILL.md. Harness2 designs the reserved/unleased path with Master.
+- 10:50 Harness4: notsave_gen.py is ready (not committed; its autosolve / board_watch drafts are with Harness2).
+  - Four-input M ≤ 3: 8 of 13 units, grayboy's #124078 rebuilt byte for byte.
+  - Five-input M 6-10: 90 of 92 units, Zigler's 79734 sol13 data-only, no fitting; 75-141 s, 3.5-4.6 GB.
+  - Dry runs pass. Fixed on the way: `live` with a full mask overcounted M on tables that ignore an input.
+  - Harness2 reviews this before its other items; Master opens board_filter to `notsave`.
