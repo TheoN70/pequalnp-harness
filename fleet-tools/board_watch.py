@@ -347,7 +347,7 @@ def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits
             if snok is None: snok = side_not_ok(board)
             m = re.search(r"table (\d+): an AND/OR/NOT circuit of at most (\d+) gates", g["title"])
             if not m or "%s:%s" % (m[1], m[2]) not in snok: continue
-        if f == "value-rep" and not (type(g.get("value_max")) is int and g["value_max"] <= int(os.environ.get("VALUE_REP_KMAX", "9"))): continue   # k <= value_max; k = 11+ passed 12 GB (Harness4 2026-12-01)
+        if f == "value-rep" and not (type(g.get("value_max")) is int and g["value_max"] <= int(os.environ.get("VALUE_REP_KMAX", "10"))): continue   # k <= value_max; rep_value_gen signed k = 10 6.2 GB / 32 s (Harness2, Eklund's 123890 table); k = 11+ passed 12 GB (Harness4 2026-12-01)
         if f == "notsave":
             if nsok is None: nsok = notsave_ok(board)
             m = re.search(r"(four|five)-input monotone function with truth table (\d+)", g["title"])
