@@ -179,7 +179,7 @@ def notsave_ok(board, budget=None):
         try:
             with open(NS_TSV, "a") as f: f.write("%s %s %s %s\n" % (k[0], k[1], last[k], time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
         except OSError: pass
-    rng = {"4": (1, int(os.environ.get("NOTSAVE4_MAX", "3"))), "5": (6, int(os.environ.get("NOTSAVE5_MAX", "10")))}
+    rng = {"4": (1, int(os.environ.get("NOTSAVE4_MAX", "10"))), "5": (4, int(os.environ.get("NOTSAVE5_MAX", "10")))}   # 90d5acb: four inputs M >= 4 by the 4 -> 5 lift, five inputs M 4 / 5 with fewer roots
     return {k for k, v in last.items() if v.isdigit() and rng[k[0]][0] <= int(v) <= rng[k[0]][1]}
 
 def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits7=None, shapes=None, nsok=None):
@@ -245,8 +245,9 @@ def demo():
     with tempfile.TemporaryDirectory() as d:   # notsave: M 7 (five inputs) and 3 (four) offered, 7 (four) not; M measured once
         global NS_TSV
         o_ns = NS_TSV; NS_TSV = os.path.join(d, "ns.tsv")
-        assert notsave_ok(nb) == {("5", "2827520128"), ("4", "61152")}
-        assert sorted(x[1] for x in pick(nb, set(), vok=set(), t2ok=set(), v7ok={})) == ["L-meta-801", "L-meta-803"]
+        assert notsave_ok(nb) == {("5", "2827520128"), ("4", "61152"), ("4", "59520")}   # four-input M = 7: the lift
+        os.environ["NOTSAVE4_MAX"] = "3"; assert ("4", "59520") not in notsave_ok(nb); del os.environ["NOTSAVE4_MAX"]
+        assert sorted(x[1] for x in pick(nb, set(), vok=set(), t2ok=set(), v7ok={})) == ["L-meta-801", "L-meta-802", "L-meta-803"]
         assert len(open(NS_TSV).read().split("\n")) == 4
         NS_TSV = o_ns
     assert "L-meta-7" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={})]   # Table 2 with M unmeasured or out of 9..13: never offered
