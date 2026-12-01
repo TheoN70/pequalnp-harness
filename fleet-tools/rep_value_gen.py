@@ -91,10 +91,15 @@ def search(n, T, signed, kmax):
         if c is not False: best = c; break
     if not signed: return (len(best["gates"]), best) if best else (None, None)
     pts = c2l.one_a_side(n, n, T); table = sum(1 << r for r, v in pts if v); rows = [r for r, _ in pts]
-    k = len(best["gates"]) if best else kmax
+    if best is None:   # no AND/OR circuit within kmax: the signed race at kmax itself first
+        c = A.race_circsat(2 * n, kmax, table, rows, False, 6, 90)
+        if c is None or c == "timeout": return None, None
+        best = c
+    k = len(best["gates"])
     while k > 1:
         c = A.race_circsat(2 * n, k - 1, table, rows, False, 6, 90)
-        if c is None or c == "timeout": break
+        if c == "timeout": return None, None   # k - 1 neither found nor refuted: k is not known minimal, no claim
+        if c is None: break                    # UNSAT at k - 1: k is the signed value
         best, k = c, len(c["gates"])
     return (len(best["gates"]), best) if best else (None, None)
 
