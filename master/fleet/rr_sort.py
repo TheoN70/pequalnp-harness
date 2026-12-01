@@ -25,14 +25,13 @@ except OSError: pass
 skip, keep = set(), []
 for fam, (until, mx) in ent.items():
     if fmax.get(fam, 0) > mx and mx > 0:
-        print("FAMILY-WARM %s %s new-id (%d > %d)" % (time.strftime("%H:%M:%S", time.gmtime()), fam, fmax[fam], mx)); wm.pop(fam, None)
+        print("FAMILY-WARM %s %s new-id (%d > %d)" % (time.strftime("%H:%M:%S", time.gmtime()), fam, fmax[fam], mx)); wm[fam] = mx   # old ids stay probe-limited (board_loop FAMILY-PROBE), new ones flow
     elif until <= now:
         print("FAMILY-WARM %s %s timeout" % (time.strftime("%H:%M:%S", time.gmtime()), fam)); wm[fam] = mx
     else:
         skip.add(fam); keep.append("%s %d %d\n" % (fam, until, mx))
 open(cold, "w").writelines(keep)
-for fam in list(wm):
-    if fmax.get(fam, 0) > wm[fam]: wm.pop(fam)   # a fresh id arrived: full family again
+# wm entries stay until board_loop's probe finds an old id free (Orchestrator 2026-12-01 19:xx: probe-2 rule)
 if cold != "/dev/null": open(WM, "w").writelines("%s %d\n" % kv for kv in wm.items())
 by = collections.OrderedDict()
 for p in rows:
