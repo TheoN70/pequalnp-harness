@@ -28,9 +28,10 @@ while true; do
   # pass.list: this pass's order. After a "held" / PR-open refusal the next ~5 ids of the same run (same family, id within +12) go to
   # the end of the list (Orchestrator 2026-12-01: others lease in order, the held ones cluster right after a refusal); appended
   # lines carry "D" and are tried normally then; nothing is dropped, the next pass sees them again.
-  cp $S/board.cand $S/pass.list; : > $S/pass.defer; pb=0
+  cp $S/board.cand $S/pass.list; : > $S/pass.defer; pb=0; coldp=""
   while read -r id pts fam _key; do
     [ "$k" -lt "$lim" ] || break
+    case " $coldp " in *" $fam "*) continue;; esac   # family went cold earlier in this pass: no more tries on it (Orchestrator 2026-12-01: 3 Table 2 tries after its FAMILY-COLD at 18:13)
     if [ "$_key" != D ] && grep -qx "$id" $S/pass.defer; then echo "$id $pts $fam D" >> $S/pass.list; pb=$((pb+1)); continue; fi
     held=$(grep -l . master/leases/busy-* 2>/dev/null | wc -l); [ "$held" -lt $((cap-3)) ] || break
     if [ "$fam" = table2 ]; then   # cap: at most 2 Table 2 held at once (68 leased since 20:40, 0 PRs, box load 37; Orchestrator 21:27)
@@ -61,7 +62,7 @@ except Exception: print("")'); k=$((k+1))
     echo "BOARD $(date -u +%T) $id $pts $fam -> $slot: $r"; k=$((k+1))
     case "$r" in *"list of open pull requests"*) echo $(( $(date +%s) + 120 )) > $S/pause.until; echo "PAUSE-PRLIST $(date -u +%T) desk PR list stale: whole pass paused 2 min"; break;; esac   # desk-wide, never per id (Orchestrator 10:5x)
     FR=$S/fam-$fam.recent; case "$r" in *"another handle's PR"*|*"(held)"*) echo pr >> $FR;; leased*) echo ok >> $FR;; esac   # held by another counts as taken (Orchestrator 18:3x)
-    if [ "$(tail -10 $FR 2>/dev/null | grep -c '^pr$')" -ge 8 ]; then mx=$(awk -v f="$fam" '$3==f{sub(/.*-/,"",$1); if($1+0>m) m=$1+0} END{print m+0}' $S/board.all); echo "$fam $(( $(date +%s) + 3600 )) $mx" >> $S/famcold.tsv; : > $FR; echo "FAMILY-COLD $(date -u +%T) $fam: 8 of its last 10 tries had another handle's PR, cold until a new id or 60 min"; fi
+    if [ "$(tail -10 $FR 2>/dev/null | grep -c '^pr$')" -ge 8 ]; then mx=$(awk -v f="$fam" '$3==f{sub(/.*-/,"",$1); if($1+0>m) m=$1+0} END{print m+0}' $S/board.all); echo "$fam $(( $(date +%s) + 3600 )) $mx" >> $S/famcold.tsv; : > $FR; coldp="$coldp $fam"; echo "FAMILY-COLD $(date -u +%T) $fam: 8 of its last 10 tries had another handle's PR, cold until a new id or 60 min"; fi
     case "$r" in *"another handle's PR"*) echo "$id 0" >> $NC; echo pr >> $RC;;
                  *"(held)"*|*resting_after_submit*|*"already looked"*) echo "$id $((now+1800))" >> $NC;;
                  leased*) echo ok >> $RC;; esac   # only lease outcomes (leased / another handle's PR) feed the precheck window
