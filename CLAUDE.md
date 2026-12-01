@@ -334,9 +334,9 @@ A new file in `fleet-tools/` appears by itself; a tool outside it is one line in
   order, every wave. Scout watches what the top handles do (engines, unit ranges, workflow, speed); the Orchestrator
   has Harness copy what works: their proof engines and templates (the repo is Apache-2.0: name the source PR and
   author in the file and the commit; measure one of their files on the box first when the checker has not yet
-  accepted any) and their workflow, including submitting before the local Lean compile when a native twin of the
-  kernel search has checked every kernel check (as grayboywilliams does): the local compile still runs and the PR is
-  closed at once if it fails. The lease, the 512 KiB / 6.5 GB checker limits and the rules above still apply.
+  accepted any) and their workflow, EXCEPT submitting before the local Lean compile: the owner refused it
+  (2026-12-01 ~19:10 UTC, « Non, compiler d'abord »), the local check still runs before every submit. The lease, the
+  512 KiB / 6.5 GB checker limits and the rules above still apply.
 - Python that reads desk JSON runs with `python3 -I`.
 - Learned something reusable → one line in `fleet-tools/README.md`. A new reusable tool → this repo (ask Harness), with
   script-relative paths, never `/home/...`; then a row in this file.
