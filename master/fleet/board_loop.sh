@@ -36,6 +36,11 @@ while true; do
     # on its old ids (<= the max when it went cold); both taken -> cold again 60 min; one free -> family fully warm (warmmax entry dropped).
     wmx=$(awk -v f="$fam" '$1==f{print $2}' $S/warmmax.tsv 2>/dev/null); old=0
     if [ -n "$wmx" ] && [ "${id##*-}" -le "$wmx" ]; then old=1; PF=$S/probe-$fam; pm=; read -r pm pt pk 2>/dev/null < $PF; [ "$pm" = "$wmx" ] || { pt=0; pk=0; }
+      [ "$pt" -lt 2 ] || continue; fi
+    # new-id probe (Orchestrator 2026-12-01): after a new-id warm a family tries at most 2 ids above its cold-time max; both taken ->
+    # cold again at once; one free -> fully warm (entry dropped).
+    npx=$(awk -v f="$fam" '$1==f{print $2}' $S/newprobe.tsv 2>/dev/null); nw=0
+    if [ -n "$npx" ] && [ "${id##*-}" -gt "$npx" ]; then nw=1; NPF=$S/probe-new-$fam; pm=; read -r pm pt pk 2>/dev/null < $NPF; [ "$pm" = "$npx" ] || { pt=0; pk=0; }
       [ "$pt" -lt 2 ] || continue; fi   # family went cold earlier in this pass: no more tries on it (Orchestrator 2026-12-01: 3 Table 2 tries after its FAMILY-COLD at 18:13)
     if [ "$_key" != D ] && grep -qx "$id" $S/pass.defer; then echo "$id $pts $fam D" >> $S/pass.list; pb=$((pb+1)); continue; fi
     held=$(grep -l . master/leases/busy-* 2>/dev/null | wc -l); [ "$held" -lt $((cap-3)) ] || break
@@ -75,6 +80,10 @@ except Exception: print("")'); k=$((k+1))
       if [ "$pt" -ge 2 ] || [ "$pk" -lt "$pt" ]; then echo "FAMILY-PROBE $(date -u +%T) $fam $pk taken/$pt"
         if [ "$pk" -ge 2 ]; then echo "$fam $(( $(date +%s) + 3600 )) $wmx" >> $S/famcold.tsv; coldp="$coldp $fam"; echo "FAMILY-COLD $(date -u +%T) $fam: probe 2/2 taken, cold 60 min"
         else awk -v f="$fam" '$1!=f' $S/warmmax.tsv > $S/warmmax.tmp && mv $S/warmmax.tmp $S/warmmax.tsv; fi; rm -f $PF; fi; fi
+    if [ "$nw" = 1 ]; then pt=$((pt+1)); case "$r" in *"another handle's PR"*|*"(held)"*) pk=$((pk+1));; esac; echo "$npx $pt $pk" > $NPF
+      if [ "$pt" -ge 2 ] || [ "$pk" -lt "$pt" ]; then echo "FAMILY-PROBE $(date -u +%T) $fam $pk taken/$pt new-id"
+        if [ "$pk" -ge 2 ]; then cmx=$(awk -v f="$fam" '$3==f{sub(/.*-/,"",$1); if($1+0>m) m=$1+0} END{print m+0}' $S/board.all); echo "$fam $(( $(date +%s) + 3600 )) $cmx" >> $S/famcold.tsv; coldp="$coldp $fam"; echo "FAMILY-COLD $(date -u +%T) $fam: new-id probe 2/2 taken, cold until a newer id or 60 min"; fi
+        awk -v f="$fam" '$1!=f' $S/newprobe.tsv > $S/newprobe.tmp && mv $S/newprobe.tmp $S/newprobe.tsv; rm -f $NPF; fi; fi
     case "$r" in *"another handle's PR"*|*"(held)"*) n0=${id##*-}; awk -v f="$fam" -v n="$n0" -v p="${id%-*}-" '$3==f && index($1,p)==1 {m=substr($1,length(p)+1)+0; if (m>n && m<=n+12) print m, $1}' $S/board.cand | sort -n | head -5 | cut -d" " -f2 >> $S/pass.defer;; esac
     case "$r" in leased*) rm -f $Q;; *"check queue"*) echo $(( $(date +%s) + 300 )) > $Q; echo "PAUSE-QUEUE $(date -u +%T) $id: check-queue cap, no lease attempt for 5 min"; break;; esac
     case "$r" in *429*|*[Rr]ate*[Ll]imit*|*[Tt]oo*[Mm]any*) echo "BACKOFF $(date -u +%T) 429, 60 s"; sleep 60; break;; esac   # Orchestrator 21:06

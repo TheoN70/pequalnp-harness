@@ -23,15 +23,22 @@ try:
         if len(f) == 2: wm[f[0]] = int(f[1])
 except OSError: pass
 skip, keep = set(), []
+NP = cold.replace("famcold.tsv", "newprobe.tsv"); npro = {}
+try:
+    for l in open(NP):
+        f = l.split()
+        if len(f) == 2: npro[f[0]] = int(f[1])
+except OSError: pass
 for fam, (until, mx) in ent.items():
     if fmax.get(fam, 0) > mx and mx > 0:
-        print("FAMILY-WARM %s %s new-id (%d > %d)" % (time.strftime("%H:%M:%S", time.gmtime()), fam, fmax[fam], mx)); wm[fam] = mx   # old ids stay probe-limited (board_loop FAMILY-PROBE), new ones flow
+        print("FAMILY-WARM %s %s new-id (%d > %d)" % (time.strftime("%H:%M:%S", time.gmtime()), fam, fmax[fam], mx)); wm[fam] = mx; npro[fam] = mx   # new-id probe (board_loop): at most 2 new ids tried; old ids stay probe-limited (board_loop FAMILY-PROBE), new ones flow
     elif until <= now:
         print("FAMILY-WARM %s %s timeout" % (time.strftime("%H:%M:%S", time.gmtime()), fam)); wm[fam] = mx
     else:
         skip.add(fam); keep.append("%s %d %d\n" % (fam, until, mx))
 open(cold, "w").writelines(keep)
 # wm entries stay until board_loop's probe finds an old id free (Orchestrator 2026-12-01 19:xx: probe-2 rule)
+if cold != "/dev/null": open(NP, "w").writelines("%s %d\n" % kv for kv in npro.items())
 if cold != "/dev/null": open(WM, "w").writelines("%s %d\n" % kv for kv in wm.items())
 by = collections.OrderedDict()
 for p in rows:
