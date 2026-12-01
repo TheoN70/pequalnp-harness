@@ -34,6 +34,7 @@ FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from
     # AND/OR circuit within k (liverep / lsr, <= 111 s at k = 17); k = 8 left out: 61922 / 69942 have none, circsat with NOT UNSAT (5 min a lease)
     ("side-not", r"^Side-five table \d+: an AND/OR/NOT circuit of at most (?!8 gates)\d+ gates"),
     ("value7", r"^The 7-input function with table \d+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller"),   # only tables value7_cache.py compiled on the box ("ok")
+    ("hull", r"^Relation \d+ on \d+ classes: the 0/1 points of its hull modulo \d+ are (not )?exactly the relation"),   # hull_gen: both sides (2026-12-01)
     ("notsave", r"^At most (one|two) NOT gates? saves? nothing on the (four|five)-input monotone function with truth table \d+"),   # notsave_gen: M in its range only
     ("table2-7", r"^Increasing seven-input function with table \d+: each fan-in-two AND/OR/NOT circuit for it has an AND/OR one no larger"),   # table2_7_gen: a kept value7 witness (<= 11) or a compiled ok only
     ("value6", r"^The six-input function with table \d+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller"),   # kind value: only tables value6_cache.py measured "ok" (k <= 8, file fits)   # a circuit = false (exit 4, the "an" twin is leased); none at k on 5x5 = proved by side_refute
@@ -276,6 +277,8 @@ def demo():
     assert r[4][2] == "onenot-pos soon" and r[1][2] == "table2" and r[0][2] == "value6"
     sn = "Side-five table 24692207: an AND/OR/NOT circuit of at most %d gates, fan-in two, earlier wires, right on one row and one column"
     assert family(sn % 11) == "side-not" and family(sn % 7) == "side-not" and family(sn % 18) == "side-not"
+    assert family("Relation 48573 on 4 classes: the 0/1 points of its hull modulo 2 are not exactly the relation") == "hull"
+    assert family("Relation 15 on 2 classes: the 0/1 points of its hull modulo 4 are exactly the relation") == "hull"
     assert family(sn % 8) is None and family("It is false that: " + sn % 11) is None and family((sn % 11).replace("an AND", "no AND")) is None
     rb = {"gaps": [{**b["gaps"][0], "offerable": False, "reason": "reserved"}, {**b["gaps"][1], "offerable": False, "reason": "at_cap"}, b["gaps"][4]]}
     assert [(x[1], x[2]) for x in pick(rb, set(), reserved=True, vok=set(), t2ok=set(), v7ok={})] == [("L-meta-1", "one-a-side reserved")]
