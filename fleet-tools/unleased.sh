@@ -71,7 +71,8 @@ bash "$P/master/grab.sh" --unit "$id" unl; rc=$?   # a lease, if the desk grants
 [ $rc = 0 ] && { log "UNLEASED-LEASED $id (lease granted: the normal leased path runs)"; exit 0; }
 [ $rc = 4 ] || skip "lease attempt failed (grab.sh rc=$rc), not a refusal"
 mkdir -p "$L/unleased"; j=$L/unleased/$id.json
-python3 -I "$T/unleased.py" --lease "$id" "$j" >&2 || skip "no statement (family not rebuilt or not routed)"
+if [ -s "$L/reserve/$id.json" ]; then cp "$L/reserve/$id.json" "$j"   # a reservation request's unit: the JSON it was prebuilt from
+else python3 -I "$T/unleased.py" --lease "$id" "$j" >&2 || skip "no statement (family not rebuilt or not routed)"; fi
 UNLEASED=1 bash "$T/autosolve.sh" "$j" >> "$L/auto-$id.log" 2>&1; rc=$?
 if [ $rc = 0 ]; then log "UNLEASED-SUBMITTED $id (log leases/auto-$id.log)"; exit 0; fi
 log "UNLEASED-FAIL $id rc=$rc (log leases/auto-$id.log)"; exit 1

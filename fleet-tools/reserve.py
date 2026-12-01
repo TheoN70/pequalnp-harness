@@ -130,39 +130,145 @@ def grants(comments, ids):
     return out
 
 
+PROBE, TITLES = os.path.join(RDIR, "probe.tsv"), os.path.join(RDIR, "titles.tsv")
+
+
+def titles(bd=None):
+    """id -> (title, exact statement or None): our saved lease answers (exact statement), then every title the board ever
+    showed (titles.tsv, grown from each board.json: desk/step gives no title, and only ~750 of ~2,600 open units are listed)."""
+    out = {}
+    for r in read_tsv(TITLES, 2): out[r[0]] = (r[1], None)
+    for g in (bd or {}).get("gaps") or []:
+        if g.get("id") and g.get("title"): out[g["id"]] = (g["title"], None)
+    for k, sibs in U.leases_by_key().items():
+        for gid, g in sibs.items(): out[gid] = (g["title"], g)
+    return out
+
+
+def grow_titles(bd):
+    known = {r[0] for r in read_tsv(TITLES, 2)}; os.makedirs(RDIR, exist_ok=True)
+    new = [(g["id"], g["title"].replace("\t", " ").replace("\n", " ")) for g in bd.get("gaps") or []
+           if g.get("id") and g.get("title") and g["id"] not in known and B.family(g["title"])]
+    if new: open(TITLES, "a").write("".join("%s\t%s\n" % x for x in new))
+    return len(new)
+
+
+def probe_gate(now=None, L=None):
+    """(ok, why): no desk/step probe while the board loop bursts (board.cand), a PAUSE-* holds (pause.until / deskhold.until in
+    the future; RESERVE_PROBE_IN_HOLD=1 lifts the deskhold one), or a 429 came in the last 5 min (ours or the collector's)."""
+    now, L = now or time.time(), L or LEASES
+    rd = lambda p: open(os.path.join(L, p)).read().strip()
+    try:
+        if os.path.getsize(os.path.join(L, "board", "board.cand")) > 0: return False, "board burst under way"
+    except OSError: pass
+    for f in ("board/pause.until",) + (() if os.environ.get("RESERVE_PROBE_IN_HOLD") == "1" else ("board/deskhold.until",)):
+        try:
+            if float(rd(f)) > now: return False, "%s in the future" % f
+        except (OSError, ValueError): pass
+    try:
+        if now - float(rd("reserve/probe.429")) < 300: return False, "our probe got a 429 < 5 min ago"
+    except (OSError, ValueError): pass
+    try:
+        if now - os.path.getmtime(os.path.join(L, "events.log")) < 300 and subprocess.run(
+                ["bash", os.path.join(HERE, "evlog.sh"), "--file", os.path.join(L, "events.log"), "--since",
+                 time.strftime("%Y-%m-%d %H:%M", time.gmtime(now - 300))], capture_output=True, text=True).stdout.count("RATE-LIMITED"):
+            return False, "a 429 (RATE-LIMITED) in events.log < 5 min ago"
+    except Exception: pass
+    return True, "ok"
+
+
+def failed(now=None):
+    """ids whose prebuild failed in the last RESERVE_RETRY_H (24) h (failed.tsv: id rc utc)."""
+    return {r[0] for r in read_tsv(os.path.join(RDIR, "failed.tsv"), 3) if age_h(r[2], now) < float(os.environ.get("RESERVE_RETRY_H", 24))}
+
+
+def probed(now=None):
+    """ids probed in the last 6 h (probe.tsv: id state utc)."""
+    return {r[0] for r in read_tsv(PROBE, 3) if age_h(r[2], now) < 6}
+
+
+def bad_ids():
+    """Units we know are not worth a request: a verdict other than out_of_time / other, or an autosolve rc 4 / 8 (false or
+    no circuit at the bound by one method)."""
+    out = set()
+    for r in read_tsv(os.path.join(PENP, "master", "verdicts.txt"), 1):
+        f = r[0].split()
+        if len(f) >= 2 and f[1] not in ("out_of_time", "other"): out.add(f[0])
+    try:
+        for l in open(os.path.join(LEASES, "events.log")):
+            m = re.search(r"AUTO-FAIL \S+ (L-[a-z]+-\d+) rc=[48]\b", l)
+            if m: out.add(m[1])
+    except OSError: pass
+    return out
+
+
+def unit_json(gid, title, exact, by):
+    """The lease-shaped JSON for autosolve: our saved answer's exact statement when we have it, else the sibling rebuild."""
+    if exact:
+        g = {k: exact[k] for k in ("id", "title", "statement", "file", "module", "imports", "kind") if k in exact}
+        return {"gap": g, "lease": {"id": ""}, "unleased": True, "template": "saved"}
+    return U.lease_json(gid, title, by)[0]
+
+
+def step_code(gid):
+    """desk/step with its HTTP code: (code, dict or None)."""
+    try:
+        out = subprocess.run(["curl", "-sSG", "--max-time", "15", "-w", "\n%{http_code}", U.DESK + "/step", "--data-urlencode", "gap=" + gid],
+                             capture_output=True, text=True, timeout=30).stdout
+        body, _, code = out.rpartition("\n"); d = json.loads(body) if body.strip().startswith("{") else None
+        return code, d if isinstance(d, dict) else None
+    except Exception:
+        return "", None
+
+
 def pick(family=None, mx=30):
-    bd = board(); by = U.leases_by_key(); skip = B.held() | requested() | set(held())
-    out = []
-    for g in bd.get("gaps") or []:
-        f = B.family(g.get("title")); gid = g.get("id", "")
-        if not f or (family and f != family) or gid in skip: continue
-        if g.get("reason") in ("reserved",) or not U.lease_json(gid, g["title"], by)[0]: continue
-        out.append(((g.get("points") or 0), gid, f))
-    res = []
-    for pts, gid, f in sorted(out, reverse=True):
-        if len(res) >= mx: break
-        d = U.step(gid); time.sleep(3)
-        if not is_open(d, gid): print("# %s not open: %s" % (gid, (d or {}).get("state")), file=sys.stderr); continue
+    """Open units of covered families, probed through desk/step at most one per RESERVE_PROBE_S (10) s and RESERVE_PROBE (30)
+    per call, never while probe_gate() says no; each id probed at most once in 6 h."""
+    bd = board(); grow_titles(bd); by = U.leases_by_key(); tt = titles(bd)
+    skip = B.held() | requested() | set(held()) | probed() | bad_ids() | failed()
+    pts = {g["id"]: g.get("points") or 0 for g in bd.get("gaps") or []}
+    cand = []
+    for gid, (title, exact) in tt.items():
+        f = B.family(title)
+        if not f or (family and f != family) or gid in skip or not re.fullmatch(r"L-[a-z]+-\d+", gid): continue
+        cand.append((gid in pts, pts.get(gid, 0), int(gid.split("-")[-1]), gid, f, title, exact))
+    cand.sort(reverse=True)   # on the board now first, then the most points, then the newest ids
+    res, n, gap_s = [], 0, float(os.environ.get("RESERVE_PROBE_S", 10))
+    for _, p, _, gid, f, title, exact in cand:
+        if len(res) >= mx or n >= int(os.environ.get("RESERVE_PROBE", 30)): break
+        d = unit_json(gid, title, exact, by)
+        if not d: continue
+        ok, why = probe_gate()
+        if not ok: print("# probes stopped: " + why, file=sys.stderr); break
+        code, st = step_code(gid); n += 1
+        if code == "429":
+            open(os.path.join(RDIR, "probe.429"), "w").write(str(time.time())); print("# 429 on desk/step: stopped", file=sys.stderr); break
+        state = "open" if is_open(st, gid) else str((st or {}).get("reason") or (st or {}).get("state") or "none")
+        open(PROBE, "a").write("%s\t%s\t%s\n" % (gid, state, utc())); time.sleep(gap_s)
+        if state != "open": print("# %s %s" % (gid, state), file=sys.stderr); continue
         e = U.earmark(gid)
         if e: print("# %s earmarked %s" % (gid, e), file=sys.stderr); continue
-        res.append((gid, pts, f)); print(gid, pts, f, flush=True)
+        json.dump(d, open(os.path.join(RDIR, gid + ".json"), "w"), indent=1, ensure_ascii=False)
+        res.append((gid, p, f)); print(gid, p, f, flush=True)
     return res
 
 
 def prebuild(ids):
-    os.makedirs(RDIR, exist_ok=True); bd = board(); rc_all = 0
+    os.makedirs(RDIR, exist_ok=True); rc_all = 0; tt = None
     for gid in ids:
-        g = next((x for x in bd.get("gaps") or [] if x.get("id") == gid), None)
-        f = B.family(g["title"]) if g else None
-        d, t = U.lease_json(gid, g["title"]) if f else (None, None)
-        if not d: print("%s: not on the board, not covered or no statement" % gid, file=sys.stderr); rc_all = 3; continue
         j, keep = os.path.join(RDIR, gid + ".json"), os.path.join(RDIR, gid + ".lean")
-        json.dump(d, open(j, "w"), indent=1, ensure_ascii=False)
+        if not os.path.exists(j):   # not from --pick: build its JSON now
+            tt = tt or titles(board()); t = tt.get(gid)
+            d = unit_json(gid, t[0], t[1], U.leases_by_key()) if t and B.family(t[0]) else None
+            if not d: print("%s: unknown title, not covered or no statement" % gid, file=sys.stderr); rc_all = 3; continue
+            json.dump(d, open(j, "w"), indent=1, ensure_ascii=False)
+        f = B.family(json.load(open(j))["gap"]["title"])
         env = dict(os.environ, UNLEASED="1", DRY_KEEP=keep)
         out = subprocess.run(["bash", os.path.join(HERE, "autosolve.sh"), j, "--dry"], env=env, capture_output=True, text=True)
         open(os.path.join(RDIR, gid + ".log"), "w").write(out.stdout + out.stderr)
         m = re.search(r"dry-keep: (\d+) bytes, built in (\d+) s", out.stdout + out.stderr)
         if out.returncode or not m or not os.path.exists(keep):
+            open(os.path.join(RDIR, "failed.tsv"), "a").write("%s\t%d\t%s\n" % (gid, out.returncode, utc()))
             print("%s: not built (autosolve rc=%d, log reserve/%s.log)" % (gid, out.returncode, gid), file=sys.stderr); rc_all = rc_all or 2; continue
         open(HELD, "a").write("%s\t%s\t%s\t%s\t%s\n" % (gid, f, m[1], m[2], utc()))
         print("%s: held, %s bytes, built in %s s" % (gid, m[1], m[2]))
@@ -172,15 +278,17 @@ def prebuild(ids):
 def post(family, dry):
     ok, why = may_post(family)
     if not ok: print("no post: " + why, file=sys.stderr); return 2
-    bd = {g["id"]: g for g in board().get("gaps") or []}
-    have = [(i, v) for i, v in held().items() if v[0] == family and i not in requested() and i in bd]
+    bd = {g["id"]: g for g in board().get("gaps") or []}; tt = titles()
+    have = [(i, v) for i, v in held().items() if v[0] == family and i not in requested() and i in tt]
     rows = []
-    for gid, (f, b, c, _) in sorted(have, key=lambda x: -(bd[x[0]].get("points") or 0)):
+    for gid, (f, b, c, _) in sorted(have, key=lambda x: -((bd.get(x[0]) or {}).get("points") or 0)):
         if len(rows) >= int(os.environ.get("RESERVE_MAX", 30)): break
-        d = U.step(gid); time.sleep(3)
+        ok, why = probe_gate()
+        if not ok: print("no post: " + why, file=sys.stderr); return 2
+        code, d = step_code(gid); time.sleep(float(os.environ.get("RESERVE_PROBE_S", 10)))
         if not is_open(d, gid): print("# %s no longer open" % gid, file=sys.stderr); continue
         if U.earmark(gid): print("# %s earmarked" % gid, file=sys.stderr); continue
-        rows.append((gid, bd[gid]["title"], b, c))
+        rows.append((gid, tt[gid][0], b, c))
     if len(rows) < int(os.environ.get("RESERVE_MIN", 5)):
         print("no post: %d held open units of %s (min %s)" % (len(rows), family, os.environ.get("RESERVE_MIN", 5)), file=sys.stderr); return 2
     title, body = compose(family, rows, len(posts()) + 1)
@@ -216,7 +324,7 @@ def tick():
     except (OSError, ValueError): last = 0
     if time.time() - last < 60 * float(os.environ.get("RESERVE_PICK_MIN", 30)): return 0
     open(st, "w").write(str(time.time()))
-    ids = [g for g, _, _ in pick(mx=int(os.environ.get("RESERVE_PICK", 10)))]
+    ids = [g for g, _, _ in pick(mx=int(os.environ.get("RESERVE_PICK", 10)))]   # grows titles.tsv from board.json too
     if ids: prebuild(ids)
     for f in sorted({v[0] for i, v in held().items() if i not in requested()}):
         post(f, False)
@@ -244,6 +352,26 @@ def demo():
     assert is_open({"gap": "L-meta-1", "state": "open", "say": "Open: ..."}, "L-meta-1")
     assert not is_open({"gap": "L-meta-1", "state": "open", "reason": "reserved"}, "L-meta-1") and not is_open({"gap": "L-meta-1", "state": "open", "prs": [5]}, "L-meta-1")
     assert not is_open({"gap": "L-meta-1", "state": "leased"}, "L-meta-1")
+    import tempfile
+    with tempfile.TemporaryDirectory() as L:   # probe gates on a fake leases dir
+        os.makedirs(os.path.join(L, "board")); os.makedirs(os.path.join(L, "reserve"))
+        w = lambda p, x: open(os.path.join(L, p), "w").write(x)
+        assert probe_gate(now, L)[0]
+        w("board/board.cand", "L-meta-1 30 table2\n"); assert not probe_gate(now, L)[0]; w("board/board.cand", "")
+        w("board/pause.until", str(int(now) + 60)); assert not probe_gate(now, L)[0]; w("board/pause.until", str(int(now) - 1))
+        w("board/deskhold.until", str(int(now) + 60)); assert not probe_gate(now, L)[0]
+        os.environ["RESERVE_PROBE_IN_HOLD"] = "1"; assert probe_gate(now, L)[0]; del os.environ["RESERVE_PROBE_IN_HOLD"]
+        w("board/deskhold.until", "0"); w("reserve/probe.429", str(now - 60)); assert not probe_gate(now, L)[0]
+        w("reserve/probe.429", str(now - 400)); assert probe_gate(now, L)[0]
+        w("events.log", time.strftime("%H:%M:%S", time.gmtime(now - 30)) + " RATE-LIMITED stats http=429\n"); assert not probe_gate(now, L)[0]
+    global PROBE
+    o_p = PROBE
+    with tempfile.TemporaryDirectory() as d:   # the 6 h probe cache
+        PROBE = os.path.join(d, "p.tsv"); open(PROBE, "w").write("L-meta-1\topen\t%s\nL-meta-2\tleased\t%s\n" % (ts(1), ts(7)))
+        assert probed(now) == {"L-meta-1"}
+    PROBE = o_p
+    ex = {"id": "L-meta-5", "title": "T", "statement": "S", "file": "f", "module": "m", "imports": ["PEqualNP.Defs"]}
+    assert unit_json("L-meta-5", "T", ex, {}) == {"gap": ex, "lease": {"id": ""}, "unleased": True, "template": "saved"}
     print("reserve demo ok"); return 0
 
 
