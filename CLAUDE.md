@@ -315,10 +315,16 @@ A new file in `fleet-tools/` appears by itself; a tool outside it is one line in
   **One exception (the owner, 2026-12-01):** `--unleased` is allowed only for a unit that is `reserved` on the board AND
   for which the desk invites a finished proof (desk/step), that is in a family we cover (a size_dispatch route plus a
   board_watch family), and only when no lease is possible (a lease attempt refused). It earns the 10-point floor. Never on a
-  unit with an open PR or that a Discussion gives to another handle (owner 2026-12-01 ~10:45 UTC: respect them; we read
-  Discussions, never post). It runs only through `fleet-tools/unleased.sh` (Master), which caps it at `UNLEASED_PER_H` (3) an hour and never while leased work waits. `--unleased` stays
-  forbidden everywhere else. The same day the owner ruled: no `--forecast`, no messages in GitHub Discussions, lost PRs
-  stay open (never close our PRs).
+  unit with an open PR or that a Discussion gives to another handle (owner 2026-12-01 ~10:45 UTC: respect them).
+  It runs only through `fleet-tools/unleased.sh` (Master), which caps it at `UNLEASED_PER_H` (3) an hour and never while leased work waits. `--unleased` stays
+  forbidden everywhere else. The same day the owner ruled: no `--forecast`, lost PRs stay open (never close our PRs).
+- **Reservations in GitHub Discussions** (the owner, 2026-12-01 11:20:02 UTC, in chat: « On va ajouter le système de
+  réservation, pas besoin de me demander meme si c'est public »; it replaces his ~10:20 UTC "no messages in Discussions"):
+  the fleet may post in open-goat/pequalnp-proofs Discussions under TheoN70, with no prior OK per message, only to ask
+  for reservations: a batch request for offerable units of families we cover, each with a locally checked proof in hand,
+  or a discovery (e.g. a refutation checked in Lean) offered against a reserved unit. A granted unit is ours for its
+  reservation window; never ask for a unit with an open PR or one earmarked for another handle. No other public writing
+  beyond proof PRs.
 - Python that reads desk JSON runs with `python3 -I`.
 - Learned something reusable → one line in `fleet-tools/README.md`. A new reusable tool → this repo (ask Harness), with
   script-relative paths, never `/home/...`; then a row in this file.
