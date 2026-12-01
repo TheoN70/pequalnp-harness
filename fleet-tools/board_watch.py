@@ -271,11 +271,14 @@ def value_rep_ok(board, todo_max=None):
             t = l.split()
             if len(t) >= 2: last[t[0]] = t[1]
     except OSError: pass
-    keys = {}
+    keys, sure = {}, set()
     for g in sorted(board.get("gaps") or [], key=lambda g: g.get("offerable") is not True):
         if family(g.get("title")) != "value-rep-andor": continue
         m = re.match(r"(Five|Six)-by-\w+ table (\d+) ", g["title"])
         if m: keys[g["id"]] = "%d:%s" % (5 if m[1] == "Five" else 6, m[2])
+        # 6x6 above rep_value_gen's reach: sixval_gen (odinfree's #134376 engine, Harness4) proves k = 11..14 (box 4.3-5.2 GB). The desk's value_max
+        # bounds k from above, so value_max <= SIXVAL_KMAX (14) puts the unit in reach whatever its exact k
+        if m and m[1] == "Six" and type(g.get("value_max")) is int and g["value_max"] <= int(os.environ.get("SIXVAL_KMAX", "14")): sure.add(g["id"])
     todo = [k for k in dict.fromkeys(keys.values()) if k not in last][:todo_max if todo_max is not None else int(os.environ.get("VALUE_REP_MEASURE_N", "8"))]
     if todo:
         try:
@@ -291,7 +294,7 @@ def value_rep_ok(board, todo_max=None):
                 try:
                     with open(RV_TSV, "a") as f: f.write("%s %s %s\n" % (key, t[1], stamp))
                 except OSError: pass
-    return {i for i, k in keys.items() if last.get(k, "").isdigit() and int(last[k]) <= kmax}
+    return {i for i, k in keys.items() if i in sure or (last.get(k, "").isdigit() and int(last[k]) <= kmax)}
 
 NS_TSV = os.path.join(LEASES, "notsave_m.tsv")
 def notsave_ok(board, budget=None):
@@ -388,6 +391,8 @@ def demo():
         tt = "Six-by-six table %d on one active row and one active column needs exactly VALUE AND/OR gates of fan-in at most two, each reading earlier wires. No NOT."
         rb2 = {"gaps": [{"id": "L-meta-124088", "title": tt % 123015106, "offerable": True}, {"id": "L-meta-124097", "title": tt % 364693565, "offerable": True}]}
         assert family(rb2["gaps"][0]["title"]) == "value-rep-andor" and value_rep_ok(rb2, todo_max=0) == {"L-meta-124088"}
+        rb2["gaps"][1]["value_max"] = 14; assert value_rep_ok(rb2, todo_max=0) == {"L-meta-124088", "L-meta-124097"}   # value_max <= 14: sixval_gen's reach
+        rb2["gaps"][1]["value_max"] = 15; assert value_rep_ok(rb2, todo_max=0) == {"L-meta-124088"}
     RV_TSV = o_rv
     global HULL_TSV
     o_h = HULL_TSV
