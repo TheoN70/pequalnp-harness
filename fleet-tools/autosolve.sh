@@ -71,10 +71,12 @@ if [ -n "$vstep" ]; then   # value family (Orchestrator 2026-11-29): a monotone 
   # gate-elimination chain + LRAT leaf, k <= 8); sol_gen exits 3 at once when the table is not monotone, M <= 8 or M > 12
   if [ "$route" = value-rep ]; then   # one-a-side promise value (Harness4 2026-12-01, ~300 units): value_promise_gen.py, k by the circsat race
     # down from value_max, lower bound by Lomchat's engine (#133136, our value7 engine on the 25 promise rows); ~275 KB, 57 s / 4.0 GB at k = 8
-    vo=$(timeout "${VALUE_PROMISE_S:-600}" "$T/sat-venv/bin/python" -I "$T/value_promise_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?
-    if [ $rc = 3 ]; then   # AND/OR (Monotone2), 6x6 or any n x n (Harness2 2026-12-01): rep_value_gen.py on Kao's merged CircP engine (#133031),
-      # k = liverep's exact AND/OR size (signed: circsat race), <= REP_VALUE_KMAX (10); 6x6 k = 10 ~110 KB, 5.6 GB on the box; k = 11 13.1 GB (refused)
-      vo=$(timeout "${REP_VALUE_S:-600}" "$T/sat-venv/bin/python" -I "$T/rep_value_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?; rvg=1
+    # rep_value_gen.py first (Harness2 / Harness4 2026-12-01): Kao's merged CircP engine (#133031), signed or AND/OR, any n x n; k = liverep's
+    # exact AND/OR size (signed: circsat race), <= REP_VALUE_KMAX (10). Signed 5x5 k = 9: 104 KB / 3.98 GB (Lomchat's: 275 KB / 6.3 GB);
+    # 6x6 AND/OR k = 10: ~110 KB / 5.6 GB. value_promise_gen.py (Lomchat's engine) only as the fallback, on rc 2 / 3
+    vo=$(timeout "${REP_VALUE_S:-600}" "$T/sat-venv/bin/python" -I "$T/rep_value_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?; rvg=1
+    if [ $rc = 2 ] || [ $rc = 3 ] || [ $rc = 124 ]; then rvg=
+      vo=$(timeout "${VALUE_PROMISE_S:-600}" "$T/sat-venv/bin/python" -I "$T/value_promise_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?
     fi
     [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc
   else
