@@ -656,3 +656,4 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - A grant goes to reserve.granted, then unleased.sh submits it first.
   - Nothing posted yet: board.json shows ~750 of ~2,600 open units and the covered ones are held or earmarked.
   - Decided: widen the supply by desk/step probing of covered families' id ranges (documented, ≤ 1 per 10 s, none during a BURST / PAUSE / 429, cache 6 h).
+- 13:20 The owner confirmed to Master directly. reserve.py --tick runs every 5 min from board_loop (d064816); granted units go first through unleased.sh. Probes continue during desk holds (5a07b02). To measure: the first batch posted, its answer time and the share granted, then points per granted unit against by-name leases.
