@@ -75,8 +75,11 @@ if [ -n "$vstep" ]; then   # value family (Orchestrator 2026-11-29): a monotone 
     # exact AND/OR size (signed: circsat race), <= REP_VALUE_KMAX (10). Signed 5x5 k = 9: 104 KB / 3.98 GB (Lomchat's: 275 KB / 6.3 GB);
     # 6x6 AND/OR k = 10: ~110 KB / 5.6 GB. value_promise_gen.py (Lomchat's engine) only as the fallback, on rc 2 / 3
     vo=$(timeout "${REP_VALUE_S:-600}" "$T/sat-venv/bin/python" -I "$T/rep_value_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?; rvg=1
-    if [ $rc = 2 ] || [ $rc = 3 ] || [ $rc = 124 ]; then rvg=
-      vo=$(timeout "${VALUE_PROMISE_S:-600}" "$T/sat-venv/bin/python" -I "$T/value_promise_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?
+    if [ $rc = 2 ] || [ $rc = 3 ] || [ $rc = 124 ]; then rvg=   # 6x6 AND/OR above rep_value_gen's k: odinfree's engine (Harness4 2026-12-01,
+      # sixval_gen.py on #134376's DP over sub-rectangles; k = 13 / 14 4.25 / 5.15 GB on the box): liverep per node, on the box through heavy()
+      [ -n "${PNP_BOX:-}" ] || box_need sixval   # box-only in practice: a local 40G capmem refuses in the 20G slice
+      sxv=1; vo=$(heavy 40G 45m "$lease" "$wt/.pnp/$id.value.lean" env SIXVAL_PAR="${SIXVAL_PAR:-24}" python3 -I "$T/sixval_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?
+      [ $rc = 3 ] && { sxv=; vo=$(timeout "${VALUE_PROMISE_S:-600}" "$T/sat-venv/bin/python" -I "$T/value_promise_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?; }
     fi
     [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc
   else
@@ -260,6 +263,7 @@ case $file in *V_*__k11.lean) chk_m=7G; export HEAVY_MID_G=7;; esac
 [ -n "${rvg:-}" ] && case $file in *V_*__k10.lean) chk_m=8G; export HEAVY_MID_G=8;; esac   # rep_value_gen 6x6 k = 10: 5.6 GB on the box   # value7 k = 11 peaks at 3.8-5.4 GB on the box (value7_k.tsv): 7G cap, counted as 7 GB in heavy_room
 case ${t27k:-} in 11) chk_m=7G; export HEAVY_MID_G=7;; 1[2-9]) sz=400000; chk_m=12G;; esac   # Table 2 on 7 inputs: the value7 file plus a few lines, charged the same
 [ "${t2m:-0}" -ge 12 ] 2>/dev/null && { sz=400000; chk_m=12G; }
+[ -n "${sxv:-}" ] && case $file in *V_*__k1[1-4].lean) sz=$(stat -c %s "$wt/$file" 2>/dev/null || echo 0); chk_m=8G; export HEAVY_MID_G=8;; esac   # sixval_gen k = 13 / 14: ~290 KB, 4.25 / 5.15 GB on the box: a mid check at 8G (Harness2)
 . "$T/heavy_lock.sh"; hk=; [ "$sz" -gt 102400 ] && hk=mid; [ "$sz" -gt 307200 ] && hk=big; [ -n "${t2polite:-}" ] && hk=polite   # Table 2 M = 14: after the mid queue
 [ -n "$hk" ] && "heavy_${hk}_acquire"
 if [ -n "$dry" ]; then
