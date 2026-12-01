@@ -602,3 +602,10 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
 - 19:00 becb851 (Harness4, Harness2 reviewed): box_wait in every route that needs the box: Table 2 M = 14, one-NOT M = 16 and M = 15, Table 2 / value M ≥ 12 (one wait, then the local 12G fallback). Left out with reasons: value7 / table2-7 (local), heavy() / cs8 (local fallback), REFUTED-LEAN in grab (collector restart; an out_of_time refute comes back). Cost: up to 6 min of slot per unit that waits.
 - 19:05 **desk/next retrial (18:24-18:54), on the auto slots during a quiet set:** ~100 desk calls, ~90 auto-released on verdicts, 7 leased (rc 3 ×4, rc 2 ×3), 0 submits. **Verdict: AUTO_DESKNEXT=0 for good**; the trial script is disarmed. desk/next hands out mostly uncovered or false units; the units we can win come by name.
 - 19:58 **Desk-wide lease hold since ~18:44** ("Handing out new steps is paused while the queue of submitted proofs is checked and merged"), still on at 19:52; it applies to every handle. 18:55-19:55 was empty: 0 leased, 0 submitted. PAUSE-DESKHOLD every 5 min, the box doesn't start for it, and the sampler waits for the hold to lift (24f9b37). Our ~374 PRs of the day are in that queue. Nothing to do on our side.
+
+### 2026-12-01 06:40 UTC — Restart after Claude Desktop quit
+- Claude Desktop restarted at 06:28: the collector, board_loop and lanes_closed died with it. A first restart (06:29) died again when the app quit at ~06:31 (setsid children went too).
+- Master now runs every loop as a systemd --user service through master/leases/fleet_up.sh, so they survive a Desktop quit: pnp-collector (AUTO_DESKNEXT=0, FAST_S=60, poll 60), pnp-board (BURST_LIM 8, PRECHECK 0, round robin, FAMILY-COLD, neg_cache, board.box, deskhold), pnp-lanes-closed, pnp-value6-cache, pnp-value7-cache, pnp-value7-wit, pnp-table2-m14, pnp-submitted-link.
+- check_fleet: all OK, box stopped, desk 372 offerable, held 0/184 (capacity 184).
+- My session cron is recreated (d99e3c6b). It now also checks that the collector and board loop are running.
+- Open: fleet_up.sh lives in gitignored master/leases/; ask Harness to bring the unit definitions into the repo.
