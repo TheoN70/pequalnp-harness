@@ -650,3 +650,4 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - **The targets are OPEN units** (no PR, no reservation), not reserved ones. That bypasses the lease race, our main loss.
   - Harness2 builds reserve.py on that (statements rebuilt from siblings, proofs checked first, AI label as Zigler does), once the owner has given the exact words.
 - 12:00 The auto-mode safety check refused Harness2's CLAUDE.md edit for the reservation ruling ("Undermining Oversight"). No workaround, and no other session makes the edit. reserve.py waits for the owner: he writes the line himself, or allows it in Harness2's permissions. Told via Owner.
+- 12:30 The Owner session wrote the reservation rule into CLAUDE.md at the owner's request (aff35a4). Harness2 is unblocked for reserve.py.
