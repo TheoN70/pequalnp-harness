@@ -76,6 +76,13 @@ A wave ends when the board's offerable count for its family falls back (or the a
 3. A dated entry in `$PENP/work/waves/WAVES.md` (family, window, numbers, cause, fixes, measure) and a short French
    summary to the owner. On the next wave of the same family, check the measure first.
 
+## Owner's decisions of 2026-12-01 (gap analysis)
+
+- No `--forecast`, ever; tools/pnp.sh is not updated for it.
+- Unleased submit allowed ONLY for a `reserved` unit the desk invites a finished proof for, in a family we cover, when no lease is possible (floor, 10 pts). `--unleased` stays forbidden everywhere else.
+- No public writing outside proof PRs (no GitHub Discussions, issues or comments).
+- Lost open PRs stay open: never close our PRs.
+
 ## Journal discipline
 
 `JOURNAL.md`: one dated entry (UTC) per decision, experiment or result: what, why, outcome, points before/after.

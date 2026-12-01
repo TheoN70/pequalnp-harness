@@ -622,3 +622,4 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - "≤ 1 NOT four-input" (13 units): grayboy's template, data only (T, AND/OR witness, a kernel search over BitVec 16), ~1 h.
   - "≤ 2 NOTs five-input" (92 units): Zigler's merged cluster (79734 #80635) is our Sol engine on the table lifted to 6 inputs (k = M, the NOT hypothesis unused), then the l5C lift and an M-gate witness, ~3-4 h. M on 51 of them: 8-10 mostly.
   - Order: four-input first, each family committed separately, the k < 9 floor as a per-route env.
+- 10:30 **Owner's decisions** (via Owner): no forecast; unleased at the floor only for reserved units with a finished-proof invitation, in covered families, when no lease is possible; no GitHub Discussions; the 49 lost PRs stay open. Added to SKILL.md. Harness2 designs the reserved/unleased path with Master.
