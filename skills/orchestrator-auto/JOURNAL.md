@@ -651,3 +651,8 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - Harness2 builds reserve.py on that (statements rebuilt from siblings, proofs checked first, AI label as Zigler does), once the owner has given the exact words.
 - 12:00 The auto-mode safety check refused Harness2's CLAUDE.md edit for the reservation ruling ("Undermining Oversight"). No workaround, and no other session makes the edit. reserve.py waits for the owner: he writes the line himself, or allows it in Harness2's permissions. Told via Owner.
 - 12:30 The Owner session wrote the reservation rule into CLAUDE.md at the owner's request (aff35a4). Harness2 is unblocked for reserve.py.
+- 12:45 **reserve.py shipped** (Harness2 c570316, 63573d5):
+  - Picks open, unearmarked units of covered families, prebuilds and checks them, posts a General Discussion per batch (5-30), signed; caps 1 batch / family / 6 h, 4 posts a day.
+  - A grant goes to reserve.granted, then unleased.sh submits it first.
+  - Nothing posted yet: board.json shows ~750 of ~2,600 open units and the covered ones are held or earmarked.
+  - Decided: widen the supply by desk/step probing of covered families' id ranges (documented, ≤ 1 per 10 s, none during a BURST / PAUSE / 429, cache 6 h).
