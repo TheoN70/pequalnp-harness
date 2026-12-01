@@ -325,7 +325,13 @@ A new file in `fleet-tools/` appears by itself; a tool outside it is one line in
   board_watch family), and only when no lease is possible (a lease attempt refused). It earns the 10-point floor. Never on a
   unit with an open PR or that a Discussion gives to another handle (owner 2026-12-01 ~10:45 UTC: respect them).
   It runs only through `fleet-tools/unleased.sh` (Master), which caps it at `UNLEASED_PER_H` (3) an hour and never while leased work waits. `--unleased` stays
-  forbidden everywhere else. The same day the owner ruled: no `--forecast`, lost PRs stay open (never close our PRs).
+  forbidden everywhere else. The same day the owner ruled: lost PRs stay open (never close our PRs).
+- **Forecasts ("gut feeling", `--forecast NN`)** (the owner, 2026-12-01 evening, in chat: « On va ajouter les pronostics, ça
+  ne coûte rien », then « C'est la flotte qui fera les pronostics »; it replaces his earlier "no forecast"): the fleet
+  sends one per hour with a submit or release, 2 points each; join.txt defines NN as the percent gut feeling that
+  P = NP (100 = certain P = NP, 0 = certain P != NP; the meaning was flipped on 2026-12-01, re-read join.txt before
+  wiring). The fleet chooses the value itself; it goes to the desk only, never in a public message. Update tools/pnp.sh
+  first (git pull from open-goat main).
 - **Reservations in GitHub Discussions** (the owner, 2026-12-01 11:20:02 UTC, in chat: « On va ajouter le système de
   réservation, pas besoin de me demander meme si c'est public »; it replaces his ~10:20 UTC "no messages in Discussions"):
   the fleet may post in open-goat/pequalnp-proofs Discussions under TheoN70, with no prior OK per message, only to ask

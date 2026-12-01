@@ -78,7 +78,7 @@ A wave ends when the board's offerable count for its family falls back (or the a
 
 ## Owner's decisions of 2026-12-01 (gap analysis)
 
-- No `--forecast`, ever; tools/pnp.sh is not updated for it.
+- Forecasts are ON (owner, 2026-12-01 evening: « On va ajouter les pronostics, ça ne coûte rien », then « C'est la flotte qui fera les pronostics »; CLAUDE.md): one `--forecast NN` per hour with a submit or release, 2 pts each; the fleet picks NN itself (percent gut feeling that P = NP, per join.txt; sent to the desk only, never public). Update tools/pnp.sh first.
 - Unleased submit allowed ONLY for a `reserved` unit the desk invites a finished proof for, in a family we cover, when no lease is possible (floor, 10 pts). `--unleased` stays forbidden everywhere else.
 - No public writing outside proof PRs, EXCEPT (owner, 2026-12-01 ~11:15 UTC: « On va ajouter le système de réservation, pas besoin de me demander même si c'est public ») reservation requests in open-goat/pequalnp-proofs Discussions under TheoN70, no prior OK: batch requests for covered families (as S0urC10ud #124243) and discoveries such as a Lean-checked refutation against a reserved unit (as koolkao #123687). No other public writing.
 - Lost open PRs stay open: never close our PRs, except a PR sent early (before the local check) whose local compile then fails: that one is closed at once (owner, 2026-12-01, CLAUDE.md ff4b3b9).
