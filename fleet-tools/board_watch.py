@@ -30,6 +30,9 @@ FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from
     ("side-prog", r"^Side-five table \d+: no program of at most 6 union and intersection gates"),   # side_prog_gen: k = 6 only
     ("side-table", r"^Side-(five|six) table \d+: an AND/OR circuit of at most \d+ gates"),   # 2026-11-29 wave: prove side
     ("side-table-no", r"^Side-(five|six) table \d+: no AND/OR circuit of at most \d+ gates"),
+    # Side-five FanInTwo (AND/OR/NOT, Harness2 2026-12-01, autosolve's rep route with NOT): every k measured on the board (9-19, 79 tables) has an
+    # AND/OR circuit within k (liverep / lsr, <= 111 s at k = 17); k = 8 left out: 61922 / 69942 have none, circsat with NOT UNSAT (5 min a lease)
+    ("side-not", r"^Side-five table \d+: an AND/OR/NOT circuit of at most (?!8 gates)\d+ gates"),
     ("value7", r"^The 7-input function with table \d+ has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller"),   # only tables value7_cache.py compiled on the box ("ok")
     ("notsave", r"^At most (one|two) NOT gates? saves? nothing on the (four|five)-input monotone function with truth table \d+"),   # notsave_gen: M in its range only
     ("table2-7", r"^Increasing seven-input function with table \d+: each fan-in-two AND/OR/NOT circuit for it has an AND/OR one no larger"),   # table2_7_gen: a kept value7 witness (<= 11) or a compiled ok only
@@ -222,6 +225,9 @@ def demo():
     r = pick(b, {"L-meta-5"}, soon=True, now=1000, vok={"12885295103"}, t2ok={str(2 ** 32 + 3)}, v7ok={"340282365574059700407286202046028447744": "fail"})   # 77161's table (k >= 9) not in the cache: never offered
     assert [x[1] for x in r] == ["L-meta-8", "L-meta-7", "L-meta-2", "L-meta-1", "L-meta-4"], r
     assert r[4][2] == "onenot-pos soon" and r[1][2] == "table2" and r[0][2] == "value6"
+    sn = "Side-five table 24692207: an AND/OR/NOT circuit of at most %d gates, fan-in two, earlier wires, right on one row and one column"
+    assert family(sn % 11) == "side-not" and family(sn % 7) == "side-not" and family(sn % 18) == "side-not"
+    assert family(sn % 8) is None and family("It is false that: " + sn % 11) is None and family((sn % 11).replace("an AND", "no AND")) is None
     assert "L-meta-9" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={})] and "L-meta-8" not in [x[1] for x in pick(b, set(), vok=set(), t2ok=set(), v7ok={})]
     import tempfile
     global T2_TSV, LEASES
