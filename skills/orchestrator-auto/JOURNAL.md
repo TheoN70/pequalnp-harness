@@ -618,3 +618,7 @@ The value7 wave ("The 7-input function with table … VALUE gates, and none smal
   - build ahead for the reserved families: Harness4 "≤ 2 NOT gates five-input" (70) and "≤ 1 NOT gate four-input" (13); Harness2 "Side-five an AND/OR/NOT circuit" (36), rep_not_gen if it fits.
 - Asked of the owner (via Owner): the forecast NN (2 pts/h, a public P≠NP position); unleased submits of reserved units at the floor (lifts the --unleased rule); GitHub Discussions; closing the 49 lost PRs (I recommend yes).
 - join.txt has changed since master/join-2026-11-26.txt (og tool, forecast, cuts, desk/lease, &value=1, unleased proofs allowed at the floor); the baseline needs updating.
+- 10:20 Harness4, build ahead:
+  - "≤ 1 NOT four-input" (13 units): grayboy's template, data only (T, AND/OR witness, a kernel search over BitVec 16), ~1 h.
+  - "≤ 2 NOTs five-input" (92 units): Zigler's merged cluster (79734 #80635) is our Sol engine on the table lifted to 6 inputs (k = M, the NOT hypothesis unused), then the l5C lift and an M-gate witness, ~3-4 h. M on 51 of them: 8-10 mostly.
+  - Order: four-input first, each family committed separately, the k < 9 floor as a per-route env.
