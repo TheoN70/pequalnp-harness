@@ -113,6 +113,7 @@ if [ -n "$vstep" ]; then   # value family (Orchestrator 2026-11-29): a monotone 
   [ $rc = 3 ] && [ "${VALUE6NM:-1}" = 1 ] && {   # not monotone, k 9..11 (Harness4 2026-12-02): value6nm_gen.py on the merged V_meta_76702 engine
     # (Sol engine + NOT bridge, ~80 merged siblings); P = 400 pairs by Hamming distance (Eklund's rule); ~255 KB, ~80 s / 3.5 GB; rc 3: k <= 8 or monotone
     vo=$(timeout "${VALUE6NM_S:-300}" ${core:+taskset -c $core} "$T/capmem" -m 2G "$T/sat-venv/bin/python" -I "$T/value6nm_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?
+    case $vo in *" mig "*) vmig=1;; esac   # k = 13 copied from value6mig_cache.py (Miguel's engine, compiled on the box: ~450 KB, 3.8-4.0 GB)
     [ $rc = 0 ] || [ $rc = 3 ] || exit 2; }
   if [ $rc = 3 ]; then
   rc=2; [ "${VALUE_COLE:-1}" = 1 ] && {   # Cole's engine first (Harness4 2026-11-30: cole_gen.py, L_meta_70857 #75192: 128 point pairs, NOT
@@ -285,6 +286,7 @@ case $file in *V_*__k11.lean) chk_m=7G; export HEAVY_MID_G=7;; esac
 [ -n "${rvg:-}" ] && case $file in *V_*__k10.lean) chk_m=8G; export HEAVY_MID_G=8;; esac   # rep_value_gen 6x6 k = 10: 5.6 GB on the box   # value7 k = 11 peaks at 3.8-5.4 GB on the box (value7_k.tsv): 7G cap, counted as 7 GB in heavy_room
 case ${t27k:-} in 11) chk_m=7G; export HEAVY_MID_G=7;; 1[2-9]) sz=400000; chk_m=12G;; esac   # Table 2 on 7 inputs: the value7 file plus a few lines, charged the same
 [ "${t2m:-0}" -ge 12 ] 2>/dev/null && { sz=400000; chk_m=12G; }
+[ -n "${vmig:-}" ] && { sz=200000; chk_m=7G; export HEAVY_MID_G=7; }   # value6mig (Harness4 2026-12-02): 449 KB file, 3.85 GB local (287 s): a mid check at 7G
 [ -n "${sxv:-}" ] && case $file in *V_*__k1[1-4].lean) sz=$(stat -c %s "$wt/$file" 2>/dev/null || echo 0); chk_m=8G; export HEAVY_MID_G=8;; esac   # sixval_gen k = 13 / 14: ~290 KB, 4.25 / 5.15 GB on the box: a mid check at 8G (Harness2)
 . "$T/heavy_lock.sh"; hk=; [ "$sz" -gt 102400 ] && hk=mid; [ "$sz" -gt 307200 ] && hk=big; [ -n "${t2polite:-}" ] && hk=polite   # Table 2 M = 14: after the mid queue
 [ -n "$hk" ] && "heavy_${hk}_acquire"

@@ -22,6 +22,8 @@ usage: sat-venv/bin/python -I value6nm_gen.py <lease.json> <out.lean> [--pairs N
        sat-venv/bin/python -I value6nm_gen.py --table T --id L-meta-N <out.lean> [--pairs N] [--k K]
        ... [--rt "Z:L,.."] [--diag] [--clone DIR (ignored)]   (sol_fit.py --gen value6nm_gen.py drives the rt fit)
        sat-venv/bin/python -I value6nm_gen.py --demo      (rebuilds V_meta_76702__k10 byte for byte from its own P and witness)
+A table with a kept value6mig_cache.py file (master/leases/value6mig/<T>.lean, k = 13, MiguelTorresPerez's engine via miguel_gen.py):
+that file, the placeholder id L-meta-1 replaced by the unit's (VALUE6MIG=0 to stop).
 Exit 0 written, 2 no witness, 3 not this family (monotone table, other statement, k < VALUE6NM_KMIN 9), 4 k above VALUE6NM_KMAX.
 """
 import json, os, re, subprocess, sys
@@ -183,6 +185,12 @@ def main(a):
         g = json.load(open(a[0]))["gap"]; m = TITLE.match(g.get("title") or "")
         if not m or g.get("kind") != "value": print("not this family", file=sys.stderr); sys.exit(3)
         T, gid, out = int(m[1]), g["id"], a[1]; stmt = None   # a value lease has no statement: tools/pnp.sh value writes V_<id>__k<k>
+        mf = os.path.join(HERE, "..", "master", "leases", "value6mig", "%d.lean" % T)   # value6mig_cache.py: k = 13 on Miguel's engine, built and compiled on the box
+        if os.environ.get("VALUE6MIG", "1") == "1" and os.path.exists(mf):
+            sid = "V_%s__k13" % gid[2:].replace("-", "_"); src = open(mf, encoding="utf-8").read()
+            assert "V_meta_1__k13" in src
+            src = src.replace("V_meta_1__k13", sid); open(out, "w", encoding="utf-8").write(src)
+            print("k=13 module=PEqualNP.Outside.%s mig bytes=%d" % (sid, len(src.encode()))); return
     if mono(T): print("monotone table: sol_gen --value", file=sys.stderr); sys.exit(3)
     k, gates = live2(T)
     if not gates: print("no circuit <= 12 by live mode 2", file=sys.stderr); sys.exit(2)
