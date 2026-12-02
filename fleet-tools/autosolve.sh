@@ -163,6 +163,12 @@ elif [ "$route" = table2 ] || grep -q '"title": "Table 2: for the monotone six-i
   [ $rc = 124 ] && exit 2; [ $rc = 3 ] && exit 3; [ $rc = 0 ] || exit 2
   [ -n "$dry" ] && [ -z "$t2polite" ] && { git -C "$wt" checkout -q -f --detach upstream/main; git -C "$wt" clean -fdq lean/PEqualNP/Outside
     echo "$id: compiles (sol_fit, dry run, not submitted)"; exit 0; }   # sol_fit already compiled this exact file
+elif [ "$route" = upper ] && [ "$rtab" != formula ] && grep -q 'Helpers.ReplayCol' "$lease"; then
+  # Harness2 2026-12-03 (Orchestrator's runbook, family-alerts 23:30: "Six-input truth table N has an AND/OR/NOT circuit with at most k gates", ~120 units, ~30 pts):
+  # table_upper_gen.py = the desk's sketch circuit (else lst) replayed by columns in Python, written as the merged ReplayCol shape (L_meta_131030): ~0.6 KB
+  tu=$(timeout "${TABLE_UPPER_S:-90}" ${core:+taskset -c $core} python3 -I "$T/table_upper_gen.py" "$lease" "$wt/$file"); rc=$?; echo "$tu"
+  case $tu in *NATIVE-OK*) native=1;; esac   # the colReplay re-check (EARLY_SUBMIT route `upper`)
+  [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc
 elif [ "$route" = hull ] || [ "$route" = hull-no ] || grep -qE '"title": "Relation [0-9]+ on [0-9]+ classes(: the 0/1 points of its hull modulo [0-9]+ are (not )?exactly the relation| (equals|differs from) the set of 0/1 points of its hull modulo [0-9]+)' "$lease"; then
   # Harness2 2026-12-01 (L-lib family posted 12:20, ~400 units, prove + refute): hull_gen.py, the ZMod k span of (1, p), p in R, by
   # BFS: a witness point (refute) or one separating functional per point outside R (prove); 5-9 KB, check 4-20 s / <= 4.6 GB.

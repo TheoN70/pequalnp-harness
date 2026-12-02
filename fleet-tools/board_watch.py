@@ -43,6 +43,7 @@ FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from
     ("edge-upper", r"^An AND/OR(/NOT)? circuit of fan-in at most two with at most \d+ gates computes the edge function"),
     ("table2", r"^Table 2: for the monotone six-input f"),   # sol_gen / sol13_gen: M = 5-13, dek_fit M = 14 (table2_m.tsv), else never offered
     ("three-out", r"^(On five input bits, three|Three) ordered outputs"),
+    ("table-upper", r"^Six-input truth table \d+ has an AND/OR/NOT circuit with at most \d+ gates"),   # table_upper_gen.py (2026-12-03): the lease's sketch circuit, ReplayCol shape; every unit true by construction (witness6-t27-upper)
     ("side-prog", r"^Side-five table \d+: no program of at most 6 union and intersection gates"),   # side_prog_gen: k = 6 only
     ("side-table", r"^Side-(five|six) table \d+: an AND/OR circuit of at most \d+ gates"),   # 2026-11-29 wave: prove side
     ("side-table-no", r"^Side-(five|six) table \d+: no AND/OR circuit of at most \d+ gates"),
@@ -435,6 +436,7 @@ def demo():
     assert [x[1] for x in r] == ["L-meta-8", "L-meta-7", "L-meta-2", "L-meta-1", "L-meta-4"], r
     assert r[4][2] == "onenot-pos soon" and r[1][2] == "table2" and r[0][2] == "value6"
     assert [x[1] for x in pick(b, set(), now=1000, vok={"12885295103"}, t2ok=set(), v7ok={}, merged={"L-meta-8"})].count("L-meta-8") == 0   # already on upstream/main: never offered
+    assert [x[2] for x in pick({"gaps": [{"id": "L-meta-9", "title": "Six-input truth table 123 has an AND/OR/NOT circuit with at most 12 gates", "points": 30, "offerable": True}]}, set(), now=1000, merged=set())] == ["table-upper"]
     r2 = pick(b, set(), now=1000, vok={"12885295103", "16755827685242472576"}, t2ok=set(), v7ok={}, pre={"16755827685242472576"})   # a kept pre-built file: family value6pre, the others stay value6
     assert {x[1]: x[2] for x in r2 if x[1] in ("L-meta-8", "L-meta-9")} == {"L-meta-8": "value6", "L-meta-9": "value6pre"}, r2
     bb = {"gaps": [{"id": "L-meta-31", "title": "The six-input function with table 5 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 100, "offerable": True, "value_max": 11},
