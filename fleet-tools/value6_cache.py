@@ -38,15 +38,17 @@ def run(cmd, t, env=None):
     try: return subprocess.run(pre + ["timeout", str(t)] + cmd, capture_output=True, text=True, env=env)
     except Exception as e: return None
 
-def live(T, mode, hi):   # exact size by fleet-tools/live (mode 0 AND/OR, mode 2 AND/OR/NOT), None when not found in LIVE2_S
-    r = run([os.path.join(HERE, "live"), "%016x" % T, "0x3f", str(mode), "0", "1", str(hi), "26"], int(os.environ.get("LIVE2_S", "150")))
+def live(T, mode, hi, t=None):   # exact size by fleet-tools/live (mode 0 AND/OR, mode 2 AND/OR/NOT), None when not found in t s (LIVE2_S)
+    r = run([os.path.join(HERE, "live"), "%016x" % T, "0x3f", str(mode), "0", "1", str(hi), "26"], t or int(os.environ.get("LIVE2_S", "150")))
     m = r and re.search(r"^N=(\d+) FOUND", r.stdout, re.M)
     return int(m.group(1)) if m else None
 
 def monotone(T): return all(not T >> r & 1 or all(r >> i & 1 or T >> (r | 1 << i) & 1 for i in range(6)) for r in range(64))
 
 def measure(T):
-    k = live(T, 2, 12)
+    # Orchestrator 2026-12-02 (101 offerable units, 91 tables unmeasured): a table whose k is past ~11 ran the full 150 s, 4 at a time, ~10 min a batch of 16;
+    # non-monotone ones (nm needs k <= 11) now stop at LIVE2_NM_S (50 s), only a monotone table (sol at k = 12 needs ~90 s) gets the long cap
+    k = live(T, 2, 12, None if monotone(T) else int(os.environ.get("LIVE2_NM_S", "50")))
     if k is None: return ["big", "-", "-"]   # no circuit of <= 12 gates found (or LIVE2_S passed)
     if k >= 9:
         if not monotone(T) and k <= 11: return ["nm", str(k), "-"]   # value6nm_gen.py (Harness4 2026-12-02: the merged V_meta_76702 engine; binate k 9-11 ~255 KB, ~80 s / 3.5 GB)
@@ -80,7 +82,8 @@ def main(a):
     board = json.load(open(a[a.index("--board") + 1] if "--board" in a else os.path.join(L, "board.json")))
     have = {t: v for t, v in load().items() if v[0] in ("ok", "nofit", "sol", "big", "nm") and v[:2] != ["big", "12"]
             and not (v[0] == "big" and v[1] in ("9", "10", "11"))}   # big k 9-11 before value6nm (2026-12-02): measured again (non-monotone -> nm)   # err, v1's gt8 and the M = 12 "big" of 86e860a: measured again
-    todo = [T for T in tables(board) if str(T) not in have][:mx]
+    seen = load(); redo = lambda T: str(T) in seen and str(T) not in have   # lines measured again (big 9-11, big 12): after every table with no line (the loop picked those first and starved the new batch)
+    todo = sorted((T for T in tables(board) if str(T) not in have), key=redo)[:mx]   # stable: offerable newest first inside each group
     print("%d tables to measure (%d cached)" % (len(todo), len(have)), file=sys.stderr, flush=True)
     def one(T):
         res = measure(T)
