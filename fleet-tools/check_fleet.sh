@@ -12,6 +12,9 @@ if [ "${1:-}" = --demo ]; then
   ok=1; echo "$out" | grep -q '^KO collector' || ok=0; echo "$out" | grep -q '^OK cron-stall_alert' || ok=0
   echo "$out" | grep -q '^KO unit-pnp-collector inactive' || ok=0; echo "$out" | grep -q '^WARN unit-pnp-value7-wit inactive' || ok=0
   echo "$out" | grep -q '^MODE lanes closed' || ok=0; echo "$out" | grep -q '^MODE held 1/12' || ok=0; [ $rc = 2 ] || ok=0
+  echo "$(( $(date +%s) - 600 )) Resource out of stock 'POP2-32C-128G'" > "$d/box.nostock"; echo "srv zone" > "$d/box.scw"
+  out=$(CHECK_LEASES="$d" COLLECTOR_PAT='[n]o-such-collector' BOARD_PAT='[n]o-such-board' STATS_FILE=/dev/null CHECK_UNIT_STATE=inactive "$0")
+  echo "$out" | grep -qE '^WARN box-stock the last start failed 1[0-9] min ago: Resource out of stock' || ok=0           # box.nostock shown with its age
   rm -rf "$d"; [ $ok = 1 ] && { echo "check_fleet demo ok"; exit 0; }; echo "check_fleet demo FAILED"; echo "$out"; exit 1
 fi
 worst=0
@@ -40,6 +43,9 @@ if [ -s "$L/box.scw" ]; then
   st=$(cat "$L/box-auto.state" 2>/dev/null || echo unknown); a=$(age "$L/box.up")
   if [ "$st" = running ]; then [ "$a" -le 3 ] && say OK box "running, answers (probe ${a} min ago)" || say WARN box "running per scw but last probe ${a} min ago"
   else say OK box "state ${st} (box_auto starts it on demand)"; fi
+  # Scaleway "Resource out of stock" (Harness2 2026-12-02): box_auto writes "<epoch> <message>" to box.nostock on every failed start, removes it on success
+  if [ -s "$L/box.nostock" ]; then ns=$(cut -d' ' -f1 "$L/box.nostock"); na=$(( ($(date +%s) - ns) / 60 ))
+    say WARN box-stock "the last start failed ${na} min ago: $(cut -d' ' -f2- "$L/box.nostock" | cut -c1-100) (box-only routes exit 2; retried while a box.need is fresh)"; fi
 else say WARN box "box_auto off (no box.scw)"; fi
 # desk
 off=$( { [ -n "${STATS_FILE:-}" ] && cat "$STATS_FILE" || curl -sf --retry 2 --max-time 20 https://pequalnp.com/desk/stats; } 2>/dev/null \

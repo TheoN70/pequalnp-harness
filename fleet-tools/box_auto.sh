@@ -6,7 +6,7 @@
 # master/leases/board/deskhold.until holds a future epoch (desk paused, written by the board loop). Also (Orchestrator 2026-11-30)
 # when master/leases/box.need has a line < 15 min old: a held unit's route needs the box (box_wait.sh, e.g. dek_fit at M = 14);
 # that start ignores the desk hold and the throttle (the unit is already ours), not the 2-an-hour cap; no stop while it holds.
-# Stop: box running, no unit in busy-auto8..20 (box-only slots), no rrun / rcompile job for BOX_IDLE_MIN (30) min and none running,
+# Stop: box running, no unit in busy-auto8..20 (box-only slots), no rrun / rcompile job for BOX_IDLE_MIN (60; was 30 from 2026-11-30 to 2026-12-02: a stopped instance can fail to start, "Resource out of stock", owner's "stop after 1 h idle") min and none running,
 # started > BOX_IDLE_MIN min ago; jobs
 # tagged RRUN_BG=1 (logged rrun-bg / rcompile-bg: value7_wit, value7_cache) count for neither, while < 12 value7 tables wait
 # for a verdict (Orchestrator 2026-11-30: the box ran 5 h 20 min, kept "busy" by cache loops with nothing to lease).
@@ -47,7 +47,7 @@ throttled() { # the desk refuses our leases while our PRs wait in the check queu
 if [ "${1:-}" = --demo ]; then
   d=$(mktemp -d); mkdir -p "$d/bin" "$d/board"; echo "srv-1 nl-ams-1" > "$d/box.scw"
   printf '#!/bin/sh\necho "$*" >> %s/scw.calls\ncase "$*" in *"server get"*) echo "{\\"state\\": \\"$(cat %s/state)\\"}";; *start*) [ -e %s/nostock ] && { echo "Resource out of stock POP2-32C-128G" >&2; exit 1; }; echo running > %s/state;; *stop*) echo stopped > %s/state;; esac\n' "$d" "$d" "$d" "$d" "$d" > "$d/bin/scw"; chmod +x "$d/bin/scw"
-  run() { BOX_EVENTS=$d/events.log BOX_LOAD=${BOX_LOAD:-0} BOX_WORK=${BOX_WORK:-$d/nowork} BOX_DEMO=1 PATH="$d/bin:$PATH" BOX_LEASES="$d" BOX_BOARD="$d/board/board.cand" "$0"; }
+  run() { BOX_IDLE_MIN=${DEMO_IDLE:-30} BOX_EVENTS=$d/events.log BOX_LOAD=${BOX_LOAD:-0} BOX_WORK=${BOX_WORK:-$d/nowork} BOX_DEMO=1 PATH="$d/bin:$PATH" BOX_LEASES="$d" BOX_BOARD="$d/board/board.cand" "$0"; }
   ok=1; echo stopped > "$d/state"
   seq 3 > "$d/board/board.cand"; run; grep -q start "$d/scw.calls" 2>/dev/null && ok=0             # 3: no start
   echo $(( $(date +%s) + 600 )) > "$d/board/deskhold.until"; seq 13 > "$d/board/board.cand"; run; BOX_V7=20 run   # desk paused: no start
@@ -123,6 +123,10 @@ if [ "${1:-}" = --demo ]; then
   echo stopped > "$d/state"; : > "$d/box-auto.log"; touch "$d/nostock"; run; run
   [ "$(cat "$d/state")" = stopped ] && [ "$(grep -c START-FAILED "$d/box-auto.log")" = 1 ] && grep -q "out of stock" "$d/box.nostock" && grep -q "BOX START FAILED" "$d/box-journal.txt" || ok=0
   rm -f "$d/nostock"; run; [ "$(cat "$d/state")" = running ] && [ ! -e "$d/box.nostock" ] || ok=0
+  grep -q 'BOX_IDLE_MIN:-60' "$0" || ok=0                                                              # the default is 60 min
+  : > "$d/box.need"; echo running > "$d/state"; echo running > "$d/box-auto.state"; echo "$(date -u -d '-40 min' +%FT%TZ) START x" > "$d/box-auto.log"
+  DEMO_IDLE=60 run; [ "$(cat "$d/state")" = running ] || ok=0                                           # 40 min idle: kept at 60
+  echo "$(date -u -d '-70 min' +%FT%TZ) START x" > "$d/box-auto.log"; DEMO_IDLE=60 run; [ "$(cat "$d/state")" = stopped ] || ok=0   # 70 min: stopped
   rm -rf "$d"; [ $ok = 1 ] && { echo "box_auto demo ok"; exit 0; }; echo "box_auto demo FAILED"; exit 1
 fi
 [ -s "$L/box.scw" ] || exit 0
@@ -134,8 +138,8 @@ except Exception: pass')
 [ -n "$st" ] || { echo "$(date -u +%FT%TZ) box_auto: no state from scw (unreachable or not JSON): nothing done" >&2; exit 0; }
 prev=$(cat "$L/box-auto.state" 2>/dev/null); echo "$st" > "$L/box-auto.state"
 if [ "$st" = running ] && [ "$prev" != running ]; then   # Orchestrator 2026-11-29: a hand start at 05:47 was stopped at 05:48 (last SEEN was yesterday's)
-  grep -qE " START " <(tail -1 "$L/box-auto.log" 2>/dev/null) || { echo "$(date -u +%FT%TZ) SEEN running (started by hand): stop not before ${BOX_IDLE_MIN:-30} min idle" >> "$L/box-auto.log"; exit 0; }; fi
-idle=${BOX_IDLE_MIN:-30}; thr=0; throttled && { thr=1; idle=$(( idle < 15 ? idle : 15 )); }
+  grep -qE " START " <(tail -1 "$L/box-auto.log" 2>/dev/null) || { echo "$(date -u +%FT%TZ) SEEN running (started by hand): stop not before ${BOX_IDLE_MIN:-60} min idle" >> "$L/box-auto.log"; exit 0; }; fi
+idle=${BOX_IDLE_MIN:-60}; thr=0; throttled && { thr=1; idle=$(( idle < 15 ? idle : 15 )); }
 now=$(date +%s); ago() { echo $(( now - $(date -d "$1" +%s 2>/dev/null || echo 0) )); }
 note() { echo "$(date -u +%FT%TZ) $1 $2" >> "$L/box-auto.log"; echo "- $(date -u +%H:%M) UTC: BOX $1 (auto): $2" >> "$L/box-journal.txt"; }
 n=$(grep -c . "${BOX_BOARD:-$L/board/board.cand}" 2>/dev/null); n=${n:-0}

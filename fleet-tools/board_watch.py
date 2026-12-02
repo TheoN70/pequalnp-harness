@@ -364,6 +364,7 @@ def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits
             if not m or "%s:%s" % (m[1], m[2]) not in snok: continue
         if f == "value-rep" and not (type(g.get("value_max")) is int and g["value_max"] <= int(os.environ.get("VALUE_REP_KMAX", "11"))): continue   # k <= value_max; grayboy_gen k = 11 (Harness2 2026-12-02: ~11 min on the box, 5.3-5.4 GB), rep_value_gen signed k = 10 6.2 GB / 32 s (Harness2, Eklund's 123890 table); k = 11+ passed 12 GB (Harness4 2026-12-01)
         if f == "value-rep-not":
+            if not box_up(): continue   # the root split is fitted on the box (Harness4 2026-12-02: a witness kept while the box is out of stock would lease units that fail rc 2)
             m = re.search(r"table (\d+) needs", g["title"])
             try: w = json.load(open(os.path.join(LEASES, "valuenot", m[1] + ".json")))
             except Exception: continue
