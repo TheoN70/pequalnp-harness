@@ -346,8 +346,12 @@ def render(engine, subs, top, cut_z=8, cut_c=32, cut_parts=8, rfl_max=61, short=
     o.append(HB + "theorem wit_ok : ∀ x : Fin 6 → Bool, wit.eval (List.ofFn x) = fOf T_raw x := witOK_sound wit_legal (by decide +kernel)\n")
     o.append("theorem upper : PEqualNP.MetaComplexity.HasCircuitSize 6 (fOf T_raw) %d := ⟨wit, wit_legal, by decide, wit_ok⟩\n" % t["V"])
     o.append("theorem lower (t : Nat) (h : PEqualNP.MetaComplexity.HasCircuitSize 6 (fOf T_raw) t) : %d ≤ t := by\n" % t["V"])
-    o.append("  by_contra! hlt; exact tooSmall_two_not (T := T_raw) (Tp := stop_T) (V := %d) (p0 := %d) (p1 := %d) (p2 := %d) (p3 := %d) (by decide +kernel) (by decide +kernel) stop_B (by change LowN true stop_R stop_T %d; exact stop_L) h hlt\n\n"
-             % (t["V"], *t["p"], t["V"] - 2))
+    if len(t["p"]) == 4:
+        o.append("  by_contra! hlt; exact tooSmall_two_not (T := T_raw) (Tp := stop_T) (V := %d) (p0 := %d) (p1 := %d) (p2 := %d) (p3 := %d) (by decide +kernel) (by decide +kernel) stop_B (by change LowN true stop_R stop_T %d; exact stop_L) h hlt\n\n"
+                 % (t["V"], *t["p"], t["V"] - 2))
+    else:   # foudress's engine (#143195): one NOT from a 2-point chain, free-NOT bound V - 1
+        o.append("  by_contra! hlt; exact tooSmall_one_not (T := T_raw) (Tp := stop_T) (V := %d) (p0 := %d) (p1 := %d) (by decide +kernel) (by decide +kernel) stop_B (by change LowN true stop_R stop_T %d; exact stop_L) h hlt\n\n"
+                 % (t["V"], *t["p"], t["V"] - 1))
     o.append("end PEqualNP.Outside.%s\n\n" % sid)
     o.append("theorem PEqualNP.Outside.%s : PEqualNP.MetaComplexity.HasCircuitSize 6 %s %d ∧\n  ∀ t : ℕ, PEqualNP.MetaComplexity.HasCircuitSize 6 %s t → %d ≤ t :=\n  ⟨PEqualNP.Outside.%s.upper, PEqualNP.Outside.%s.lower⟩\n" % (sid, fn, t["V"], fn, t["V"], sid, sid))
     return "".join(o)

@@ -13,9 +13,15 @@ HERE = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, HERE)
 import miguel_engine as M
 
 FULL = 2 ** 64 - 1
-TPL = os.path.join(HERE, "templates", "value6nm_miguel_141853.lean"); TID = "V_meta_127682__k13"
+# engine: foudress's merged V_meta_128282__k13 (open-goat/pequalnp-proofs#143195): MiguelTorresPerez's engine (#141853) plus
+# tooSmall_one_not / tooSmall_direct / tooSmall_split_mono; MG_TPL=miguel for Miguel's own file
+TPL, TID, TCITE = (os.path.join(HERE, "templates", "value6nm_miguel_141853.lean"), "V_meta_127682__k13", "V_meta_127682__k13 by MiguelTorresPerez (open-goat/pequalnp-proofs#141853, Apache-2.0)") \
+    if os.environ.get("MG_TPL", "miguel") == "miguel" else (os.path.join(HERE, "templates", "value6nm_combined.lean"), "V_meta_128282__k13",
+    "V_meta_128282__k13 by foudress (open-goat/pequalnp-proofs#143195, Apache-2.0: MiguelTorresPerez's engine with one-NOT / direct tops), "
+    "with the equality-slice block (rowEq .. mkEqSlice) of V_meta_127682__k13 by MiguelTorresPerez (#141853, Apache-2.0)")
 MAXSTATES = int(os.environ.get("MG_MAXSTATES", "20000"))
 SUBMAX = int(os.environ.get("MG_SUBMAX", "20000"))   # a sub-function proof over this many states: its bound is lowered instead (cheaper proof, weaker cut)
+ROWS = [int(x) for x in os.environ["MG_ROWS"].split(",")] if os.environ.get("MG_ROWS") else None
 REUSE = os.environ.get("MG_REUSE", "0") == "1"; GFIRST = os.environ.get("MG_GFIRST", "1") == "1"
 NEED = int(os.environ.get("MG_NEED", "3")); DEPTH = int(os.environ.get("MG_DEPTH", "2"))
 
@@ -100,6 +106,9 @@ class Fn:
         s.G, s.R = G, R; s.m = len(R)
         rows = range(2 ** max(R) * 2) if R == list(range(len(R))) else range(64)
         s.mts = [r for r in rows if bit(G, r)]; s.xts = [r for r in rows if not bit(G, r)]
+        if ROWS:   # MG_ROWS=M,N (foudress samples ~12 x 9): M true and N false rows, evenly spread (smaller pair masks, a weaker free test)
+            pick = lambda xs, n: xs if len(xs) <= n else [xs[(i * len(xs)) // n] for i in range(n)]
+            s.mts, s.xts = pick(s.mts, ROWS[0]), pick(s.xts, ROWS[1])
 
 class Gen:
     def __init__(s, log=False): s.done = {}; s.order = []; s.log = log; s.best = {}
@@ -288,20 +297,31 @@ def lst_witness(T, G, seeds=8, secs=10):
         if w[-1] == T and len(gs) == G: return G, gs
     return None, None
 
+def chain2(T):
+    """rows p0 ⊆ p1 with T = 1, 0 (nm1OK): at least one NOT gate"""
+    for p0 in range(64):
+        if bit(T, p0):
+            for p1 in range(64):
+                if p1 & p0 == p0 and p1 != p0 and not bit(T, p1): return [p0, p1]
+    return None
+
 def main(a):
     T = int(a[a.index("--table") + 1]); gid = a[a.index("--id") + 1]; out = a[-1]
     sys.path.insert(0, HERE); import value6nm_gen as V
     if "--witness" in a: os.environ["VALUE6NM_LIVE_OUT"] = a[a.index("--witness") + 1]
-    Tp0 = plain(T); fs0 = fsize(Tp0)
-    k, gates = lst_witness(T, fs0 + 2) if fs0 and "--witness" not in a else (None, None)
-    if not gates: k, gates = V.live2(T, hi=int(os.environ.get("VALUE6NM_HI", "13")))
-    if not gates: print("no witness", file=sys.stderr); sys.exit(2)
     Tp = plain(T); R = support(Tp); fs = fsize(Tp)
     if R != list(range(6)): print("table ignores an input: not this engine's top", file=sys.stderr); sys.exit(3)
-    p = chain(T)
-    if p is None or fs is None or fs + 2 != k: print("k = %d, free-NOT size %s, chain %s: k != free-NOT + 2" % (k, fs, p), file=sys.stderr); sys.exit(3)
+    p = chain(T); d = 2   # 4-point chain: 2 NOT gates (tooSmall_two_not); else a 2-point chain and one NOT (tooSmall_one_not, foudress's engine)
+    if p is None: p = chain2(T); d = 1
+    if p is None or fs is None: print("monotone or free-NOT size unknown", file=sys.stderr); sys.exit(3)
+    if d == 1 and os.environ.get("MG_TPL", "miguel") == "miguel": print("one-NOT top needs foudress's engine", file=sys.stderr); sys.exit(3)
+    k, gates = lst_witness(T, fs + d) if "--witness" not in a else (None, None)
+    if not gates: k, gates = V.live2(T, hi=int(os.environ.get("VALUE6NM_HI", "13")))
+    if not gates: print("no witness", file=sys.stderr); sys.exit(2)
+    if fs + d != k: print("k = %d, free-NOT size %s, %d NOT gates forced: k != free-NOT + %d" % (k, fs, d, d), file=sys.stderr); sys.exit(3)
+    if k > int(os.environ.get("MG_KMAX", "13")): print("k = %d above MG_KMAX" % k, file=sys.stderr); sys.exit(3)
     g = Gen(log="--log" in a); top = Fn(Tp, R)
-    g.prove(Tp, R, k - 2)
+    g.prove(Tp, R, k - d)
     need, todo = set(), [g.order[-1]["name"]]; byname = {sb["name"]: sb for sb in g.order}
     while todo:
         n = todo.pop()
@@ -320,7 +340,7 @@ def main(a):
             if sl["G"] == g.order[-1]["name"]: sl["G"] = "stop"
     sid = "V_%s__k%d" % (gid[2:].replace("-", "_"), k)
     engine = open(TPL, encoding="utf-8").read(); engine = engine[:engine.index("def w0 : Nat := ")].replace(TID, sid)
-    hdr = ("-- Engine copied verbatim from the merged V_meta_127682__k13 by MiguelTorresPerez (open-goat/pequalnp-proofs#141853, Apache-2.0);\n"
+    hdr = ("-- Engine copied verbatim from the merged %s;\n" % TCITE +
            "-- the search trace (levels, cuts, sub-functions) is generated for this table by fleet-tools/miguel_gen.py.\n")
     engine = engine.replace("import PEqualNP.Defs\n", "import PEqualNP.Defs\n" + hdr, 1)
     gs = [(op, [x] if op == "not" else [x, y]) for op, x, y in gates]
