@@ -6,7 +6,7 @@
 # (rrun.sh --sync). Box unreachable: exit 76, the caller runs locally. Remote time logged in master/leases/remote-hours.log.
 set -u
 T=$(dirname "$(readlink -f "$0")"); PENP=$(dirname "$(dirname "$T")"); L=$PENP/master/leases
-box=${PNP_BOX:-$(cat "$L/box" 2>/dev/null)}; [ -n "$box" ] || exit 76
+box=${PNP_BOX:-$(cat "$L/box" 2>/dev/null)}; [ -n "$box" ] || exit 76; [ -e "$L/box.owner-hold" ] && exit 76   # the owner holds the box stopped (2026-12-02): local at once
 S="ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30 -o ServerAliveCountMax=6 $box"   # a dead box ends a run within ~1 min
 if [ "${1:-}" = --demo ]; then   # --here selection: small files yes, big file / lease JSON / .git no
   me=$(readlink -f "$0"); d=$(mktemp -d); cd "$d" && mkdir .git sub && echo x > run.py && echo y > sub/a.txt && echo '{"gap":1,"lease":{"id":"z"}}' > l.json && echo '{"gap":1}' > g.json

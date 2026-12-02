@@ -140,6 +140,7 @@ def table2_7_offer(T, v7, wits):
 
 def box_up(max_age=180):
     """leases/box.up fresh (grab.sh probes the box once a minute), as dek_fit.py requires"""
+    if os.path.exists(os.path.join(LEASES, "box.owner-hold")): return False   # the owner stopped the box (2026-12-02): no box-only route, whatever box.up says
     try: return time.time() - os.path.getmtime(os.path.join(LEASES, "box.up")) <= max_age
     except OSError: return False
 
@@ -280,7 +281,7 @@ def value_rep_ok(board, todo_max=None):
     """ids of AND/OR one-a-side value titles (value-rep-andor) whose exact AND/OR size (liverep, 10 s) is <= REP_VALUE_KMAX (10):
     rep_value_gen's reach (6x6 k = 11 peaks at 13.1 GB). Cached per n:T in master/leases/value_rep_k.tsv (`n:T k|big`), at most
     VALUE_REP_MEASURE_N (8) new tables per run; a liverep timeout is measured again next time."""
-    kmax = int(os.environ.get("REP_VALUE_KMAX", "10")); last = {}
+    kmax = int(os.environ.get("REP_VALUE_KMAX", "10")); last = {}; boxy = box_up()   # sixval_gen (k = 11..14) needs the box: without it only k <= kmax is offered
     try:
         for l in open(RV_TSV):
             t = l.split()
@@ -293,7 +294,7 @@ def value_rep_ok(board, todo_max=None):
         if m: keys[g["id"]] = "%d:%s" % (5 if m[1] == "Five" else 6, m[2])
         # 6x6 above rep_value_gen's reach: sixval_gen (odinfree's #134376 engine, Harness4) proves k = 11..14 (box 4.3-5.2 GB). The desk's value_max
         # bounds k from above, so value_max <= SIXVAL_KMAX (14) puts the unit in reach whatever its exact k
-        if m and m[1] == "Six" and type(g.get("value_max")) is int and g["value_max"] <= int(os.environ.get("SIXVAL_KMAX", "14")): sure.add(g["id"])
+        if m and m[1] == "Six" and type(g.get("value_max")) is int and g["value_max"] <= (int(os.environ.get("SIXVAL_KMAX", "14")) if boxy else kmax): sure.add(g["id"])
     todo = [k for k in dict.fromkeys(keys.values()) if k not in last][:todo_max if todo_max is not None else int(os.environ.get("VALUE_REP_MEASURE_N", "8"))]
     if todo:
         try:
@@ -315,7 +316,7 @@ def value_rep_ok(board, todo_max=None):
             t = l.split()
             if len(t) >= 2: sv[t[0]] = t[1]
     except OSError: pass
-    big = int(os.environ.get("SIXVAL_KMAX", "14"))   # a measured k <= 14 (liverep exact, or lsr's upper bound: sixval_gen settles k itself)
+    big = int(os.environ.get("SIXVAL_KMAX", "14")) if boxy else kmax   # a measured k <= 14 (liverep exact, or lsr's upper bound: sixval_gen settles k itself)
     return {i for i, k in keys.items() if i in sure or (last.get(k, "").isdigit() and int(last[k]) <= kmax) or (sv.get(k, "").isdigit() and int(sv[k]) <= big)}
 
 NS_TSV = os.path.join(LEASES, "notsave_m.tsv")
@@ -378,7 +379,8 @@ def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits
             if snok is None: snok = side_not_ok(board)
             m = re.search(r"table (\d+): an AND/OR/NOT circuit of at most (\d+) gates", g["title"])
             if not m or "%s:%s" % (m[1], m[2]) not in snok: continue
-        if f == "value-rep" and not (type(g.get("value_max")) is int and g["value_max"] <= int(os.environ.get("VALUE_REP_KMAX", "11"))): continue   # k <= value_max; grayboy_gen k = 11 (Harness2 2026-12-02: ~11 min on the box, 5.3-5.4 GB), rep_value_gen signed k = 10 6.2 GB / 32 s (Harness2, Eklund's 123890 table); k = 11+ passed 12 GB (Harness4 2026-12-01)
+        if f == "value-rep" and not (type(g.get("value_max")) is int and g["value_max"] <= (int(os.environ.get("VALUE_REP_KMAX", "11")) if box_up() else min(10, int(os.environ.get("VALUE_REP_KMAX", "11"))))): continue   # k = 11 is grayboy_gen: box only (box down: k <= 10, rep_value_gen runs locally)
+        #   # k <= value_max; grayboy_gen k = 11 (Harness2 2026-12-02: ~11 min on the box, 5.3-5.4 GB), rep_value_gen signed k = 10 6.2 GB / 32 s (Harness2, Eklund's 123890 table); k = 11+ passed 12 GB (Harness4 2026-12-01)
         if f == "value-rep-not":
             if not box_up(): continue   # the root split is fitted on the box (Harness4 2026-12-02: a witness kept while the box is out of stock would lease units that fail rc 2)
             m = re.search(r"table (\d+) needs", g["title"])
@@ -434,8 +436,11 @@ def demo():
         tt = "Six-by-six table %d on one active row and one active column needs exactly VALUE AND/OR gates of fan-in at most two, each reading earlier wires. No NOT."
         rb2 = {"gaps": [{"id": "L-meta-124088", "title": tt % 123015106, "offerable": True}, {"id": "L-meta-124097", "title": tt % 364693565, "offerable": True}]}
         assert family(rb2["gaps"][0]["title"]) == "value-rep-andor" and value_rep_ok(rb2, todo_max=0) == {"L-meta-124088"}
+        real_box_up = box_up; globals()["box_up"] = lambda max_age=180: True
         rb2["gaps"][1]["value_max"] = 14; assert value_rep_ok(rb2, todo_max=0) == {"L-meta-124088", "L-meta-124097"}   # value_max <= 14: sixval_gen's reach
         rb2["gaps"][1]["value_max"] = 15; assert value_rep_ok(rb2, todo_max=0) == {"L-meta-124088"}
+        rb2["gaps"][1]["value_max"] = 14; globals()["box_up"] = lambda max_age=180: False   # the box held / down: sixval_gen (k > 10) is not offered
+        assert value_rep_ok(rb2, todo_max=0) == {"L-meta-124088"}; globals()["box_up"] = lambda max_age=180: True; rb2["gaps"][1]["value_max"] = 15
         global SV_TSV
         o_sv = SV_TSV; SV_TSV = os.path.join(d, "sv.tsv")
         for v, want in (("13", {"L-meta-124088", "L-meta-124097"}), ("14", {"L-meta-124088", "L-meta-124097"}), ("15", {"L-meta-124088"}),
@@ -444,6 +449,7 @@ def demo():
             assert value_rep_ok(rb2, todo_max=0) == want, v
         SV_TSV = o_sv
     RV_TSV = o_rv
+    globals()["box_up"] = real_box_up
     global HULL_TSV
     o_h = HULL_TSV
     with tempfile.TemporaryDirectory() as d:   # 3632's relation (48573 on 4 classes, mod 2) has a bigger hull: only the refute is true
