@@ -5,7 +5,7 @@ only copies a checked file (Orchestrator 2026-12-02; owner ~18:00 UTC: a pre-bui
 Tables, in this order, newest id first in each tier, not judged yet in master/leases/value6mig.tsv and not monotone / cheap
 (value6_cache ok / sol): (1) offerable board tables, (2) the board's other ones (at_cap, resting, paused), both of value_max in
 MIG_VMAX (11..14), (3) titles of master/leases/reserve/titles.tsv not on the board whose unit desk/step says `open` (probed in the
-background of a pass, one per MIG_PROBE_S 10 s, at most MIG_PROBE_N 60 a pass, newest first, under reserve.py's probe gate;
+background of a pass, one per MIG_PROBE_S 10 s, at most MIG_PROBE_N a pass (default 0, off: 63 probes found 0 open on 2026-12-02), newest first, under reserve.py's probe gate;
 results in master/leases/value6mig_probe.tsv, re-probed after 24 h unless not_open).
 Two engines, each on the box (rrun --here, RRUN_BG=1, MIG_GEN_T 40m): value6nm_gen.py (Sol, V_meta_76702; k <= 11: exit 4 above,
 3 monotone / k < 9) and miguel_gen.py (MiguelTorresPerez #141853; k = free-NOT size + 2, exit 3 otherwise). Sol first when
@@ -91,7 +91,7 @@ def to_probe():
 def prober(stop):
     """desk/step for to_probe() ids, one per MIG_PROBE_S, at most MIG_PROBE_N, under reserve.py's gate (burst, pause, 429)"""
     sys.path.insert(0, HERE); import reserve as R
-    for gid in to_probe()[:int(os.environ.get("MIG_PROBE_N", "60"))]:
+    for gid in to_probe()[:int(os.environ.get("MIG_PROBE_N", "0"))]:
         if stop.is_set() or not R.probe_gate()[0]: return
         code, d = R.step_code(gid)
         if code == "429": open(os.path.join(L, "reserve", "probe.429"), "w").write(str(time.time())); return
