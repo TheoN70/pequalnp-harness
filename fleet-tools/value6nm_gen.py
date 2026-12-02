@@ -12,10 +12,15 @@ with a NOT bridge (bridge_not / ex_sol_not), so the lower bound holds for every 
   first 400); any P is sound, more pairs = a stronger bound and a heavier check;
 - f / EF: a least DNF of T (cubes_gen.least, mixed literals: a negated one is rawP.getD i 0 ^^^ mz 0);
 - k and the witness: live mode 2 (exact, prints a least circuit); roots chk [] rt 0 (k-1) t for t < 4, root_hi [4..k-1].
+- k >= VALUE6NM_RT_K (12): restriction bounds rt (kristopolous's merged V_meta_127107__k13, #141932: the same engine and
+  instance, 400 Hamming pairs, plus rt1..rt3): Z = sol13_gen.zs (|Z| <= 3 cuts), L = exact signed size of the restriction
+  - |Z| - 1 (willakone's sol13 rule; a live time-out takes the largest size of its one-cut-larger restrictions), rt filter
+  0 <= e.2; entries the kernel rejects are lowered by sol_fit.py --gen value6nm_gen.py (--rt / --diag as sol_gen).
 The 76702 family's own tables are all antitone; a binate table needs a pair set that makes every root check false.
 
 usage: sat-venv/bin/python -I value6nm_gen.py <lease.json> <out.lean> [--pairs N]
        sat-venv/bin/python -I value6nm_gen.py --table T --id L-meta-N <out.lean> [--pairs N] [--k K]
+       ... [--rt "Z:L,.."] [--diag] [--clone DIR (ignored)]   (sol_fit.py --gen value6nm_gen.py drives the rt fit)
        sat-venv/bin/python -I value6nm_gen.py --demo      (rebuilds V_meta_76702__k10 byte for byte from its own P and witness)
 Exit 0 written, 2 no witness, 3 not this family (monotone table, other statement, k < VALUE6NM_KMIN 9), 4 k above VALUE6NM_KMAX.
 """
@@ -45,10 +50,12 @@ def instance(T, P):
                 raw=[sum(((a >> i & 1) << c) | ((b >> i & 1) << (NN + c)) for c, (a, b, _) in enumerate(co)) for i in range(6)],
                 segX=segX, segY=sp("y", segX[-1][1]))
 
-def live2(T, hi=12):
+def live2(T, hi=int(os.environ.get("VALUE6NM_HI", "12"))):
     """exact AND/OR/NOT size and a least circuit [(op, a, b)] (b = a for not) on wires 0..5 then 6.."""
-    o = subprocess.run([os.path.join(HERE, "live"), "%016x" % T, "0x3f", "2", "0", "1", str(hi), "26"], capture_output=True, text=True,
-                       timeout=int(os.environ.get("LIVE2_S", "300"))).stdout
+    lo = os.environ.get("VALUE6NM_LIVE_OUT")   # a saved live mode 2 output for T (a k = 13 search takes 4-25 min on the box)
+    o = open(lo).read() if lo else subprocess.run([os.path.join(HERE, "live"), "%016x" % T, "0x3f", "2", "0", "1", str(hi), "26"], capture_output=True,
+                                                  text=True, timeout=int(os.environ.get("LIVE2_S", "300"))).stdout
+    if lo and "target %016x " % T not in o: return None, None
     m = re.search(r"^N=(\d+) FOUND", o, re.M)
     if not m: return None, None
     wire = {(0xaaaaaaaaaaaaaaaa, 0xcccccccccccccccc, 0xf0f0f0f0f0f0f0f0, 0xff00ff00ff00ff00, 0xffff0000ffff0000, 0xffffffff00000000)[i]: i for i in range(6)}
@@ -73,7 +80,22 @@ def big(x):   # 76702's notation: Nat.lor (Nat.shiftLeft (<higher limbs>) 64) <l
     for l in reversed(limbs[:-1]): e = "Nat.lor (Nat.shiftLeft (%s) 64) 0x%x" % (e, l)
     return e
 
-def build(gid, T, k, gates, P, stmt=None, dnf=None):
+def rt_bounds(T):
+    """{Z: L} restriction bounds: exact signed size (live mode 2, RT_LIVE_S each, RT_PAR at once) - |Z| - 1"""
+    from sol13_gen import restr, zs
+    from concurrent.futures import ThreadPoolExecutor
+    def size(Z):
+        try: o = subprocess.run([os.path.join(HERE, "live"), "%016x" % restr(T, Z), "0x3f", "2", "0", "1", "13", "23"], capture_output=True,
+                                text=True, timeout=int(os.environ.get("RT_LIVE_S", "30"))).stdout
+        except subprocess.TimeoutExpired: return None
+        m = re.search(r"^N=(\d+) FOUND", o, re.M); return int(m.group(1)) if m else 0
+    Zs = zs(T)
+    with ThreadPoolExecutor(int(os.environ.get("RT_PAR", "6"))) as ex: S = dict(zip(Zs, ex.map(size, Zs)))
+    for Z in sorted(Zs, key=lambda z: -bin(z).count("1")):   # time-out: a restriction of it is no bigger (sound, weaker)
+        if S[Z] is None: S[Z] = max([S[Z | 1 << j] or 0 for j in range(12) if Z | 1 << j in S and Z | 1 << j != Z], default=0)
+    return {Z: S[Z] - bin(Z).count("1") - 1 for Z in Zs if S[Z] - bin(Z).count("1") - 1 >= 1}
+
+def build(gid, T, k, gates, P, stmt=None, dnf=None, rt=None, diag=False):
     from sol13_gen import cut_masks
     sid = "V_%s__k%d" % (gid[2:].replace("-", "_"), k)   # L-meta-N -> V_meta_N__kK (tools/pnp.sh value's file)
     I = instance(T, P); s = open(TPL, encoding="utf-8").read().replace(TID, sid)
@@ -99,7 +121,16 @@ def build(gid, T, k, gates, P, stmt=None, dnf=None):
         return e
     elit = lambda i, v: "rawP.getD %d 0" % i if v == 1 else "(rawP.getD %d 0 ^^^ mz 0)" % i
     sub(r"^def EF : ℕ := .*$", "def EF : ℕ := " + lfold([lfold([elit(i, v) for i, v in enumerate(c) if v != 2], "&&&") for c in dnf], "|||"))
-    sub(r"decide \(%d ≤ e\.2\)" % TK, "decide (%d ≤ e.2)" % k)
+    sub(r"decide \(%d ≤ e\.2\)" % TK, "decide (%d ≤ e.2)" % (0 if rt else k))
+    if rt:
+        rl = lambda n: "[%s]" % ", ".join("(%d, %d)" % (Z, L) for Z, L in rt.items() if bin(Z).count("1") == n)
+        for n in (1, 2, 3): sub(r"^def rt%d : List \(ℕ × ℕ\) := \[\]$" % n, "def rt%d : List (ℕ × ℕ) := %s" % (n, rl(n)))
+        if diag:   # one kernel check per entry, named by its line (sol_fit.py lowers the rejected ones)
+            prev = {3: "[]", 2: "rt3", 1: "(rt2 ++ rt3)"}
+            for n in (3, 2, 1):
+                ex = "".join("set_option maxRecDepth 100000 in\nset_option maxHeartbeats 0 in\nexample : okE [] (pr %s %d) (%d, %d) = true := by decide +kernel -- RT %d %d\n"
+                             % (prev[n], Z, Z, L, Z, L) for Z, L in rt.items() if bin(Z).count("1") == n)
+                a = re.search(r"^lemma i%d : .*$" % n, s, re.M).group(0); s = s.replace(a, a + "\n" + ex, 1)
     for t in range(4): sub(r"^theorem root_%d : chk \[\] rt 0 %d %d FF 1" % (t, TK - 1, t), "theorem root_%d : chk [] rt 0 %d %d FF 1" % (t, k - 1, t))
     hs = list(range(4, k))   # k >= 6
     sub(r"^theorem root_hi : okT \[\] rt 0 %d \[.*\]" % TK, "theorem root_hi : okT [] rt 0 %d [%s]" % (k, ", ".join(map(str, hs))))
@@ -119,7 +150,10 @@ def build(gid, T, k, gates, P, stmt=None, dnf=None):
     return s, sid
 
 def main(a):
-    npairs = NPAIRS; kk = None
+    npairs = NPAIRS; kk = None; given = {}; diag = "--diag" in a
+    if diag: a.remove("--diag")
+    if "--clone" in a: i = a.index("--clone"); del a[i:i + 2]
+    if "--rt" in a: i = a.index("--rt"); given = dict(map(int, e.split(":")) for e in a[i + 1].split(",") if e); del a[i:i + 2]
     if "--pairs" in a: i = a.index("--pairs"); npairs = int(a[i + 1]); del a[i:i + 2]
     if "--k" in a: i = a.index("--k"); kk = int(a[i + 1]); del a[i:i + 2]
     if a[0] == "--table":
@@ -134,10 +168,12 @@ def main(a):
     if kk and kk != k: print("live says k = %d, not %d" % (k, kk), file=sys.stderr); sys.exit(2)
     if k > KMAX: print("k = %d > VALUE6NM_KMAX %d" % (k, KMAX), file=sys.stderr); sys.exit(4)
     if k < KMIN: print("k = %d < VALUE6NM_KMIN %d: cole_gen / value6_gen" % (k, KMIN), file=sys.stderr); sys.exit(3)
-    s, sid = build(gid, T, k, gates, pairs(T, npairs), stmt)
+    rt = None
+    if k >= int(os.environ.get("VALUE6NM_RT_K", "12")) or given: rt = {**rt_bounds(T), **given}; rt = {Z: L for Z, L in rt.items() if L >= 1}
+    s, sid = build(gid, T, k, gates, pairs(T, npairs), stmt, rt=rt, diag=diag)
     if len(s.encode()) > 524288: print("%d bytes > 512 KiB" % len(s.encode()), file=sys.stderr); sys.exit(2)
     open(out, "w", encoding="utf-8").write(s)
-    print("k=%d module=PEqualNP.Outside.%s pairs=%d bytes=%d" % (k, sid, min(npairs, len(pairs(T, 10 ** 6))), len(s.encode())))
+    print("k=%d module=PEqualNP.Outside.%s pairs=%d rt=%d bytes=%d" % (k, sid, min(npairs, len(pairs(T, 10 ** 6))), len(rt or ()), len(s.encode())))
 
 def demo():
     src = open(TPL, encoding="utf-8").read()
