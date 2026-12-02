@@ -16,6 +16,7 @@ while true; do
   n=$(wc -l < $S/board.all); slots="auto1 auto2 auto3 auto4 auto5 auto6 auto7"; lim=$MAX
   [ -n "$(find master/leases/box.up -mmin -2 2>/dev/null)" ] && slots="$slots auto8 auto9 auto10 auto11 auto12 auto13 auto14 auto15 auto16 auto17 auto18 auto19 auto20"   # box answers (grab.sh box_up marker)
   if [ "$n" -ge 5 ]; then [ -e master/leases/lanes.closed ] || slots="$slots $NORMAL_LANES"; lim=${BURST_LIM:-8}; cp $S/board.all $S/board.cand; echo "BURST $(date -u +%T) $n offerable $(cut -d" " -f3 $S/board.all | sort | uniq -c | tr -s " " | tr "\n" ",")"; fi
+  for f in famcold warmmax newprobe; do [ -s $S/$f.tsv ] && sed -i '/^value6pre /d' $S/$f.tsv; done; rm -f $S/probe-value6pre $S/probe-new-value6pre   # value6pre (kept pre-built file) is never cold, never probe-limited (Orchestrator 2026-12-02)
   touch $S/warmmax.tsv; awk -v now="$(date +%s)" 'FILENAME==ARGV[1]{if($2>now) c[$1]=1; next} FILENAME==ARGV[2]{if($2==0||$2>now) n[$1]=1; next} FILENAME==ARGV[3]{w[$1]=$2; next} {i=$1; sub(/.*-/,"",i)} !($3 in c) && !($1 in n) && !(($3 in w) && i+0<=w[$3])' $S/famcold.tsv $S/neg_cache.tsv $S/warmmax.tsv $S/board.all > $S/board.box 2>/dev/null
   [ -e $S/deskhold.until ] && [ "$(date +%s)" -lt "$(cat $S/deskhold.until)" ] && : > $S/board.box   # desk hands out nothing: no box start for it
   BOX_BOARD=$S/board.box bash fleet-tools/box_auto.sh >> $S/box_auto.out 2>&1   # owner OK 2026-11-28 ~21:00: start/stop the remote box from board.cand (no-op without master/leases/box.scw)
