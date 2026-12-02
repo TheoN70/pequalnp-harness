@@ -17,6 +17,22 @@ import datetime, glob, json, os, re, subprocess, sys, time
 HERE = os.path.dirname(os.path.realpath(__file__))
 LEASES = os.path.join(HERE, "..", "master", "leases")
 VERDICTS = os.path.join(HERE, "..", "master", "verdicts.txt")
+CLONE = os.path.join(HERE, "..", "..", "pequalnp-proofs")   # the shared clone: git fetch / ls-tree only, no checkout touched
+
+def merged_ids():   # ids whose file (L_meta_N.lean, V_meta_N__kK.lean, ...) is already on upstream/main (Orchestrator 2026-12-02, Scout: 3 of 4 value6 AUTO-FAILs were rc 5, merged and leased by name anyway).
+    # Local ls-tree of upstream/main (~30 ms, no desk call); a background fetch at most every MERGED_FETCH_S (180) s, never blocking this run. BOARD_WATCH_GIT=0: off (demo).
+    if os.environ.get("BOARD_WATCH_GIT") == "0": return set()
+    st = os.path.join(LEASES, "board", "merged.fetch")
+    try:
+        if time.time() - os.path.getmtime(st) > int(os.environ.get("MERGED_FETCH_S", "180")): raise OSError
+    except OSError:
+        try:
+            open(st, "a").close(); os.utime(st)
+            subprocess.Popen(["timeout", "90", "git", "-C", CLONE, "fetch", "-q", "upstream", "main"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError: pass
+    try: out = subprocess.run(["git", "-C", CLONE, "ls-tree", "--name-only", "upstream/main", "lean/PEqualNP/Outside/"], capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError): return set()
+    return {"L-%s-%s" % (m[1], m[2]) for m in re.finditer(r"/[LV]_([a-z]+)_(\d+)(?:__k\d+)?\.lean$", out, re.M)}
 FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from the titles of our leases (2026-11-28)
     ("two-lit-not", r"^The two-lit function of the graph H on \d+ points.* AND/OR/NOT circuit"),   # signed: autosolve often times out
     ("two-lit", r"^The two-lit function of the graph H on \d+ points"),
@@ -344,14 +360,14 @@ def notsave_ok(board, budget=None):
     rng = {"4": (1, int(os.environ.get("NOTSAVE4_MAX", "10"))), "5": (4, int(os.environ.get("NOTSAVE5_MAX", "10")))}   # 90d5acb: four inputs M >= 4 by the 4 -> 5 lift, five inputs M 4 / 5 with fewer roots
     return {k for k, v in last.items() if v.isdigit() and rng[k[0]][0] <= int(v) <= rng[k[0]][1]}
 
-def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits7=None, shapes=None, nsok=None, reserved=False, snok=None, hok=None, rvok=None, pre=None, seen=None):
+def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits7=None, shapes=None, nsok=None, reserved=False, snok=None, hok=None, rvok=None, pre=None, seen=None, merged=None):
     # reserved=True (unleased.py --list, owner 2026-12-01): only `reserved` units of covered families, same gates, tag '<family> reserved'
     now = now or time.time(); out = []; vok = value6_ok() if vok is None else vok; v7ok = value7_ok() if v7ok is None else v7ok
-    v7w = None
+    v7w = None; merged = merged_ids() if merged is None else merged
     t2ok = table2_ok(board) if t2ok is None else t2ok; shapes = shape_ok() if shapes is None else shapes
     for g in board.get("gaps") or []:
         f = family(g.get("title"), shapes); gid = g.get("id", "")
-        if not f or gid in skip or not re.fullmatch(r"L-[a-z]+-\d+", gid): continue
+        if not f or gid in skip or gid in merged or not re.fullmatch(r"L-[a-z]+-\d+", gid): continue
         if f == "value6":
             tb = re.search(r"table (\d+)", g["title"])[1]
             if tb not in vok:   # blind offer (Orchestrator 2026-12-02, Scout: 72 of 123 value6 ids had another PR before our first board line, median -91 s, because value6_cache had not measured them yet): a title the cache has
@@ -403,6 +419,7 @@ def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits
 
 def demo():
     os.environ["SIDE_NOT_RACE_N"] = "0"   # the demo never starts a background race measurer
+    os.environ["BOARD_WATCH_GIT"] = "0"   # no git fetch / ls-tree: merged ids are passed by hand below
     b = {"gaps": [
         {"id": "L-meta-1", "title": "One-a-side promise: the 4 by 6 bipartite graph with mask 9 has a fan-in-two AND/OR circuit of at most 12 gates", "points": 40, "offerable": True},
         {"id": "L-meta-2", "title": "The two-lit function of the graph H on 6 points with mask 5 on shared wires has an AND/OR/NOT circuit of fan-in two with at most 9 gates", "points": 60, "offerable": True},
@@ -417,6 +434,7 @@ def demo():
     r = pick(b, {"L-meta-5"}, soon=True, now=1000, vok={"12885295103"}, t2ok={str(2 ** 32 + 3)}, v7ok={"340282365574059700407286202046028447744": "fail"})   # 77161's table (k >= 9) not in the cache: never offered
     assert [x[1] for x in r] == ["L-meta-8", "L-meta-7", "L-meta-2", "L-meta-1", "L-meta-4"], r
     assert r[4][2] == "onenot-pos soon" and r[1][2] == "table2" and r[0][2] == "value6"
+    assert [x[1] for x in pick(b, set(), now=1000, vok={"12885295103"}, t2ok=set(), v7ok={}, merged={"L-meta-8"})].count("L-meta-8") == 0   # already on upstream/main: never offered
     r2 = pick(b, set(), now=1000, vok={"12885295103", "16755827685242472576"}, t2ok=set(), v7ok={}, pre={"16755827685242472576"})   # a kept pre-built file: family value6pre, the others stay value6
     assert {x[1]: x[2] for x in r2 if x[1] in ("L-meta-8", "L-meta-9")} == {"L-meta-8": "value6", "L-meta-9": "value6pre"}, r2
     bb = {"gaps": [{"id": "L-meta-31", "title": "The six-input function with table 5 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 100, "offerable": True, "value_max": 11},
