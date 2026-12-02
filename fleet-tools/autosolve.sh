@@ -176,6 +176,13 @@ elif [ "$route" = hull ] || [ "$route" = hull-no ] || grep -qE '"title": "Relati
   hv=$(timeout "${HULL_S:-120}" ${core:+taskset -c $core} python3 -I "$T/hull_gen.py" "$lease" "$wt/$file"); rc=$?; echo "$hv"
   case $hv in *NATIVE-OK*) native=1;; esac   # every kernel fact re-checked in Python (EARLY_SUBMIT)
   [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc
+elif [ "$route" = twonot ] || grep -qE '"title": "Six-input table [0-9]+ requires at least two NOT gates"' "$lease"; then
+  # Harness4 2026-12-03 (Orchestrator's runbook, family-alerts 23:40, ~100 units, ~31 pts): twonot_gen.py, a chain a <= b <= c <= d with
+  # f = 1, 0, 1, 0 (Markov: two falls need two NOTs) + MarkedInversionRank.circuit_rank on the PermInputs.relabel of C; ~4 KB, check 19 s /
+  # 6.6 GB (import Mathlib, as side-prog); exit 4 = no such chain (one NOT suffices: the unit is false)
+  tn=$(timeout "${TWONOT_S:-60}" python3 -I "$T/twonot_gen.py" "$lease" "$wt/$file"); rc=$?; echo "$tn"
+  case $tn in *NATIVE-OK*) native=1;; esac   # the chain re-checked in Python (EARLY_SUBMIT route `twonot`)
+  [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc
 elif [ "$route" = notsave ] || grep -qE '"title": "At most (one|two) NOT gates? saves? nothing on the (four|five)-input monotone function with truth table' "$lease"; then
   # Harness4 2026-12-01 (reserved families, 13 + 92 units): notsave_gen.py, four inputs on grayboywilliams's open #124078
   # (kernel search, M 1..3, ~13 KB, 5 s), five inputs on Zigler's merged L_meta_79734 (sol13 engine on the lifted table, M 6..10,

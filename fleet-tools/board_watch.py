@@ -44,6 +44,7 @@ FAMILIES = [   # (family, title regex): autosolve.sh / autosolve.py routes, from
     ("table2", r"^Table 2: for the monotone six-input f"),   # sol_gen / sol13_gen: M = 5-13, dek_fit M = 14 (table2_m.tsv), else never offered
     ("three-out", r"^(On five input bits, three|Three) ordered outputs"),
     ("table-upper", r"^Six-input truth table \d+ has an AND/OR/NOT circuit with at most \d+ gates"),   # table_upper_gen.py (2026-12-03): the lease's sketch circuit, ReplayCol shape; every unit true by construction (witness6-t27-upper)
+    ("twonot", r"^Six-input table \d+ requires at least two NOT gates$"),   # twonot_gen.py (2026-12-03): offered only when a 1,0,1,0 chain exists (else false)
     ("side-prog", r"^Side-five table \d+: no program of at most 6 union and intersection gates"),   # side_prog_gen: k = 6 only
     ("side-table", r"^Side-(five|six) table \d+: an AND/OR circuit of at most \d+ gates"),   # 2026-11-29 wave: prove side
     ("side-table-no", r"^Side-(five|six) table \d+: no AND/OR circuit of at most \d+ gates"),
@@ -405,6 +406,9 @@ def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits
             except Exception: continue
             nots = sum(1 for op, _ in w.get("gates", []) if str(op).lower() == "not"); kw = len(w.get("gates", []))
             if nots > 1 or not 1 <= kw <= min(int(os.environ.get("NC_KMAX", "11")), g["value_max"] if type(g.get("value_max")) is int else 99): continue
+        if f == "twonot":
+            sys.path.insert(0, HERE); import twonot_gen as TN
+            if TN.chain(int(re.search(r"table (\d+)", g["title"])[1])) is None: continue   # false: one NOT suffices
         if f == "notsave":
             if nsok is None: nsok = notsave_ok(board)
             m = re.search(r"(four|five)-input monotone function with truth table (\d+)", g["title"])
@@ -437,6 +441,9 @@ def demo():
     assert r[4][2] == "onenot-pos soon" and r[1][2] == "table2" and r[0][2] == "value6"
     assert [x[1] for x in pick(b, set(), now=1000, vok={"12885295103"}, t2ok=set(), v7ok={}, merged={"L-meta-8"})].count("L-meta-8") == 0   # already on upstream/main: never offered
     assert [x[2] for x in pick({"gaps": [{"id": "L-meta-9", "title": "Six-input truth table 123 has an AND/OR/NOT circuit with at most 12 gates", "points": 30, "offerable": True}]}, set(), now=1000, merged=set())] == ["table-upper"]
+    tw = [{"id": "L-meta-131322", "title": "Six-input table 12514939328135167747 requires at least two NOT gates", "points": 30, "offerable": True},
+          {"id": "L-meta-131323", "title": "Six-input table 6148914691236517205 requires at least two NOT gates", "points": 30, "offerable": True}]   # NOT x0: false
+    assert [x[1:] for x in pick({"gaps": tw}, set(), now=1000, merged=set())] == [("L-meta-131322", "twonot")]
     r2 = pick(b, set(), now=1000, vok={"12885295103", "16755827685242472576"}, t2ok=set(), v7ok={}, pre={"16755827685242472576"})   # a kept pre-built file: family value6pre, the others stay value6
     assert {x[1]: x[2] for x in r2 if x[1] in ("L-meta-8", "L-meta-9")} == {"L-meta-8": "value6", "L-meta-9": "value6pre"}, r2
     bb = {"gaps": [{"id": "L-meta-31", "title": "The six-input function with table 5 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 100, "offerable": True, "value_max": 11},
