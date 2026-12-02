@@ -31,6 +31,7 @@ test: bfcirc
 	sat-venv/bin/python -I onenot_wit.py --demo
 	sat-venv/bin/python -I cubes_gen.py --demo
 	sat-venv/bin/python -I value6nm_gen.py --demo
+	python3 -I miguel_engine.py --demo
 	python3 -I value7_cache.py --demo
 	python3 -I value7_wit.py --demo
 	./evlog.sh --demo
