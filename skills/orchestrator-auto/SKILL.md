@@ -35,7 +35,7 @@ around; the harness repo is public (no secrets); `capmem` on every heavy command
 
 1. **Volume**: collector `grab.sh` polling fast, all 5 slots used, lanes (Sonnet) on ordinary units, short limit
    (~30 min), quick release of what is not tractable.
-   **Waves, not desk/next** (2026-11-28): each family comes in 3-6 h waves (often at night: Table 2 ~800/h 02h-08h), and desk/next mostly serves leftovers. Master runs the board loop 24/7 (`/desk/board` once a minute, `board_watch.py`, burst onto every free slot when ≥ 5 covered units are offerable), and `box_auto.sh` starts the remote box on a big burst. Measure PRs/h from the collector's START line, never by clock time alone.
+   **Waves, not desk/next** (2026-11-28): each family comes in 3-6 h waves (often at night: Table 2 ~800/h 02h-08h), and desk/next mostly serves leftovers. Master runs the board loop 24/7 (`/desk/board` once a minute, `board_watch.py`, burst onto every free slot when ≥ 5 covered units are offerable), and `box_auto.sh` starts the remote box on a big burst. Measure PRs/h from the collector's START line, never by clock time alone. desk/next on auto slots is closed for good: three trials paid nothing (11-29 ~0.6%; 12-01 0 submits; 12-02 with &value=1 0/85 against 16/18 by name). Don't trial it again.
 2. **Automatic solvers** for recurring families (two-lit, HasCircuitSize, true RepSizeAtMost): a lease is solved,
    checked and submitted by a script in minutes, with no LLM. Every family seen twice is a candidate tool for Harness.
    **Industrialise at the first PR** (owner, 2026-11-28, from Zigler's ~65 PRs/h): the moment a lane's first PR of a
