@@ -45,11 +45,35 @@ def live(T, mode, hi, t=None):   # exact size by fleet-tools/live (mode 0 AND/OR
 
 def monotone(T): return all(not T >> r & 1 or all(r >> i & 1 or T >> (r | 1 << i) & 1 for i in range(6)) for r in range(64))
 
+def chain4(T):   # rows p0 ⊆ p1 ⊆ p2 ⊆ p3 with T = 1, 0, 1, 0: every circuit has >= 2 NOT gates (Markov)
+    b = lambda r: T >> r & 1
+    for p0 in range(64):
+        if not b(p0): continue
+        for p1 in range(64):
+            if p1 & p0 == p0 and p1 != p0 and not b(p1):
+                for p2 in range(64):
+                    if p2 & p1 == p1 and p2 != p1 and b(p2) and any(p3 & p2 == p2 and p3 != p2 and not b(p3) for p3 in range(64)): return True
+    return False
+
+K2_SINCE = "2026-12-02T13:48:07Z"   # install time: older "big -" lines are measured again
+def k_by_freenot(T):
+    """Orchestrator 2026-12-02: k = free-NOT size + 2 for a non-monotone table with a 4-point alternating chain (>= 2 NOTs),
+    when lst finds a witness of that size (K2_LST_S per seed, K2_SEEDS seeds); else None. Seconds instead of a 25-min live mode 2."""
+    fs = live(T, 1, 12, int(os.environ.get("K2_LIVE1_S", "60")))
+    if fs is None or not chain4(T): return None
+    for seed in range(1, int(os.environ.get("K2_SEEDS", "4")) + 1):
+        t = int(os.environ.get("K2_LST_S", "10"))
+        r = run([os.path.join(HERE, "lst"), "1", str(fs + 2), str(seed), str(t), "6", "0", str(T)], t + 5)
+        if r and r.stdout.startswith("FOUND"): return fs + 2
+    return None
+
 def measure(T):
     # Orchestrator 2026-12-02 (101 offerable units, 91 tables unmeasured): a table whose k is past ~11 ran the full 150 s, 4 at a time, ~10 min a batch of 16;
     # non-monotone ones (nm needs k <= 11) now stop at LIVE2_NM_S (50 s), only a monotone table (sol at k = 12 needs ~90 s) gets the long cap
     k = live(T, 2, 12, None if monotone(T) else int(os.environ.get("LIVE2_NM_S", "50")))
-    if k is None: return ["big", "-", "-"]   # no circuit of <= 12 gates found (or LIVE2_S passed)
+    if k is None:   # no circuit of <= 12 gates found (or LIVE2_S passed)
+        k2 = None if monotone(T) else k_by_freenot(T)
+        return ["big", str(k2) if k2 else "-", "-"]
     if k >= 9:
         if not monotone(T) and k <= 11: return ["nm", str(k), "-"]   # value6nm_gen.py (Harness4 2026-12-02: the merged V_meta_76702 engine; binate k 9-11 ~255 KB, ~80 s / 3.5 GB)
         return ["sol", str(k), "-"] if monotone(T) and live(T, 0, k) == k else ["big", str(k), "-"]   # M = 12: roots cut in 8 parts, ~11 GB (78118)
@@ -81,7 +105,8 @@ def main(a):
     mx = int(a[a.index("--max") + 1]) if "--max" in a else 10 ** 9
     board = json.load(open(a[a.index("--board") + 1] if "--board" in a else os.path.join(L, "board.json")))
     have = {t: v for t, v in load().items() if v[0] in ("ok", "nofit", "sol", "big", "nm") and v[:2] != ["big", "12"]
-            and not (v[0] == "big" and v[1] in ("9", "10", "11"))}   # big k 9-11 before value6nm (2026-12-02): measured again (non-monotone -> nm)   # err, v1's gt8 and the M = 12 "big" of 86e860a: measured again
+            and not (v[0] == "big" and v[1] in ("9", "10", "11"))
+            and not (v[:2] == ["big", "-"] and v[-1] < K2_SINCE)}   # "big -" before k_by_freenot: measured again (k = free-NOT + 2)   # big k 9-11 before value6nm (2026-12-02): measured again (non-monotone -> nm)   # err, v1's gt8 and the M = 12 "big" of 86e860a: measured again
     seen = load(); redo = lambda T: str(T) in seen and str(T) not in have   # lines measured again (big 9-11, big 12): after every table with no line (the loop picked those first and starved the new batch)
     todo = sorted((T for T in tables(board) if str(T) not in have), key=redo)[:mx]   # stable: offerable newest first inside each group
     print("%d tables to measure (%d cached)" % (len(todo), len(have)), file=sys.stderr, flush=True)
