@@ -144,6 +144,27 @@ def build(gid, T, k, gates, P, stmt=None, dnf=None, rt=None, diag=False):
                r"HasCircuitSize 6 target |HasCircuitSize 6 target t → )%d\b" % TK, lambda m: m.group(1) + str(k), s)
     s = re.sub(r"(\(PEqualNP\.MetaComplexity\.tableIndex x\)\) )%d( ∧|$)" % TK, lambda m: m.group(1) + str(k) + m.group(2), s, flags=re.M)
     s = re.sub(r"(t → )%d( ≤ t := by)$" % TK, lambda m: m.group(1) + str(k) + m.group(2), s, flags=re.M)
+    G = int(os.environ.get("VALUE6NM_ROOT_PARTS", "0"))   # k >= 12: one theorem per root t, its chk cut over G covers of the MM row buckets (sol_gen's value split)
+    if G:
+        pre = "set_option maxRecDepth 100000 in\nset_option maxHeartbeats 0 in\n"
+        a0 = s.index(pre + "theorem root_0 :"); b0 = s.index("open PEqualNP.CircuitLowerBounds PEqualNP.MetaComplexity\n", a0)
+        MMv = int(re.search(r"^def MM : ℕ := (\d+)$", s, re.M).group(1)); c = -(-MMv // G)
+        P = [(sum(1 << r for r in range(x, min(x + c, MMv))), 0) for x in range(0, MMv, c)] + [(0, 1)] if G > 1 else [(None, 1)]
+        ps = ", ".join("((0x%x), %d)" % q for q in P) if G > 1 else ""
+        roots = ""
+        for t in range(k):
+            n = "root_%d" % t
+            if G == 1: roots += pre + "theorem %s : chk [] rt 0 %d %d FF 1 = false := by decide +kernel\n" % (n, k - 1, t); continue
+            roots += "".join(pre + "theorem %sc%d : chk [] rt 0 %d %d (0x%x) %d = false := by decide +kernel\n" % (n, i, k - 1, t, h, ph) for i, (h, ph) in enumerate(P))
+            roots += (pre + "theorem %sfull : mFull [%s] = true := by decide +kernel\n" % (n, ps)
+                      + "lemma %s : ∃ M : List (ℕ × ℕ), mFull M = true ∧ ∀ p ∈ M, chk [] rt 0 %d %d p.1 p.2 = false := by\n" % (n, k - 1, t)
+                      + "  refine ⟨[%s], %sfull, fun p hp => ?_⟩\n" % (ps, n)
+                      + "  simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hp\n"
+                      + "  rcases hp with " + " | ".join(["h"] * len(P)) + "\n" + "".join("  · subst h; exact %sc%d\n" % (n, i) for i in range(len(P))))
+        use = "one root_%d" if G == 1 else "root_%d"
+        roots += ("lemma iroot : Imp [] 0 %d := imp_ts (Or.inl rfl) root_p (by norm_num) ir (fun t ht => by\n  interval_cases t\n" % k
+                  + "".join(("  · exact " + use + "\n") % t for t in range(k)) + "  )\n")
+        s = s[:a0] + roots + s[b0:]
     if stmt is not None:
         h = "theorem PEqualNP.Outside.%s : " % sid; a = s.index(h) + len(h)
         s = s[:a] + stmt.strip() + s[s.index(" := by\n", a):]
@@ -169,7 +190,7 @@ def main(a):
     if k > KMAX: print("k = %d > VALUE6NM_KMAX %d" % (k, KMAX), file=sys.stderr); sys.exit(4)
     if k < KMIN: print("k = %d < VALUE6NM_KMIN %d: cole_gen / value6_gen" % (k, KMIN), file=sys.stderr); sys.exit(3)
     rt = None
-    if k >= int(os.environ.get("VALUE6NM_RT_K", "12")) or given: rt = {**rt_bounds(T), **given}; rt = {Z: L for Z, L in rt.items() if L >= 1}
+    if k >= int(os.environ.get("VALUE6NM_RT_K", "12")) or given: rt = {**rt_bounds(T), **dict(map(int, e.split(":")) for e in os.environ.get("VALUE6NM_RT", "").split(",") if e), **given}; rt = {Z: L for Z, L in rt.items() if L >= 1}
     s, sid = build(gid, T, k, gates, pairs(T, npairs), stmt, rt=rt, diag=diag)
     if len(s.encode()) > 524288: print("%d bytes > 512 KiB" % len(s.encode()), file=sys.stderr); sys.exit(2)
     open(out, "w", encoding="utf-8").write(s)
