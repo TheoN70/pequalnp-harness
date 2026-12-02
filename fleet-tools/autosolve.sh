@@ -82,11 +82,13 @@ if [ -n "$vstep" ]; then   # value family (Orchestrator 2026-11-29): a monotone 
     vo=$(timeout "${REP_VALUE_S:-600}" "$T/sat-venv/bin/python" -I "$T/rep_value_gen.py" "$lease" "$wt/.pnp/$id.value.lean" ${wn:+--circuit "$(cat "$wn")"}); rc=$?; rvg=1
     if { [ $rc = 2 ] || [ $rc = 3 ] || [ $rc = 124 ]; } && [ "$route" = value-rep ]; then rvg=   # 6x6 AND/OR above rep_value_gen's k: odinfree's engine (Harness4 2026-12-01,
       # sixval_gen.py on #134376's DP over sub-rectangles; k = 13 / 14 4.25 / 5.15 GB on the box): liverep per node, on the box through heavy()
-      [ -n "${PNP_BOX:-}" ] || box_need sixval   # box-only in practice: a local 40G capmem refuses in the 20G slice
-      sxv=1; vo=$(heavy 40G 45m "$lease" "$wt/.pnp/$id.value.lean" env SIXVAL_PAR="${SIXVAL_PAR:-24}" python3 -I "$T/sixval_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?
+      # AND/OR 6x6 only (a signed / NOT-count statement is not its shape: rc 3 at once, no box wait); box only, never a local run above the
+      # 12G check cap (Orchestrator 2026-12-02: L-meta-125141 waited 360 s for the box, then 600 s for a local 40G capmem that cannot start)
+      rc=3; case $rt in *basis=andor\ *) case $rn in 6x6|6) [ -n "${PNP_BOX:-}" ] || box_need sixval; rc=2
+        [ -n "${PNP_BOX:-}" ] && { sxv=1; vo=$("$T/rrun.sh" -m 40G -t 45m -i "$lease" -o "$wt/.pnp/$id.value.lean" -- env SIXVAL_PAR="${SIXVAL_PAR:-24}" python3 -I "$T/sixval_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?; [ $rc = 76 ] && rc=2; };; esac;; esac
       # signed 5x5 at k = 11 (Harness2 2026-12-02): grayboywilliams' engine (merged V_meta_123603 etc., Apache-2.0), witness + bounds fit + root-split fit on the box
       # by grayboy_gen.py (~8 min, 289-294 KB, 5.3-5.4 GB on the box; Lomchat's engine below OOMs at k = 11); rc 3 = not k = 11: Lomchat's engine as before
-      [ $rc = 3 ] && { sxv=; [ -n "${PNP_BOX:-}" ] || box_need grayboy; [ "${GRAYBOY:-1}" = 1 ] && { vo=$(timeout "${GRAYBOY_S:-1500}" "$T/sat-venv/bin/python" -I "$T/grayboy_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?; }
+      [ $rc = 3 ] && { sxv=; case $rn in 5x5|5) [ -n "${PNP_BOX:-}" ] || box_need grayboy;; esac; [ "${GRAYBOY:-1}" = 1 ] && { vo=$(timeout "${GRAYBOY_S:-1500}" "$T/sat-venv/bin/python" -I "$T/grayboy_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?; }
         [ $rc = 3 ] && { vo=$(timeout "${VALUE_PROMISE_S:-600}" "$T/sat-venv/bin/python" -I "$T/value_promise_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?; }; }
     fi
     [ $rc = 124 ] && exit 2; [ $rc = 0 ] || exit $rc

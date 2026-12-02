@@ -46,7 +46,7 @@ throttled() { # the desk refuses our leases while our PRs wait in the check queu
   a=$(( ( $(date -u +%s) - $(date -u -d "$t" +%s) + 86400 ) % 86400 )); [ "$a" -lt $(( ${THROTTLE_MAX_H:-4} * 3600 )) ]; }
 if [ "${1:-}" = --demo ]; then
   d=$(mktemp -d); mkdir -p "$d/bin" "$d/board"; echo "srv-1 nl-ams-1" > "$d/box.scw"
-  printf '#!/bin/sh\necho "$*" >> %s/scw.calls\ncase "$*" in *"server get"*) echo "{\\"state\\": \\"$(cat %s/state)\\"}";; *start*) echo running > %s/state;; *stop*) echo stopped > %s/state;; esac\n' "$d" "$d" "$d" "$d" > "$d/bin/scw"; chmod +x "$d/bin/scw"
+  printf '#!/bin/sh\necho "$*" >> %s/scw.calls\ncase "$*" in *"server get"*) echo "{\\"state\\": \\"$(cat %s/state)\\"}";; *start*) [ -e %s/nostock ] && { echo "Resource out of stock POP2-32C-128G" >&2; exit 1; }; echo running > %s/state;; *stop*) echo stopped > %s/state;; esac\n' "$d" "$d" "$d" "$d" "$d" > "$d/bin/scw"; chmod +x "$d/bin/scw"
   run() { BOX_EVENTS=$d/events.log BOX_LOAD=${BOX_LOAD:-0} BOX_WORK=${BOX_WORK:-$d/nowork} BOX_DEMO=1 PATH="$d/bin:$PATH" BOX_LEASES="$d" BOX_BOARD="$d/board/board.cand" "$0"; }
   ok=1; echo stopped > "$d/state"
   seq 3 > "$d/board/board.cand"; run; grep -q start "$d/scw.calls" 2>/dev/null && ok=0             # 3: no start
@@ -116,6 +116,13 @@ if [ "${1:-}" = --demo ]; then
   [ "$(cat "$d/state")" = running ] && tail -1 "$d/box-auto.log" | grep -q "L-meta-6 need the box" || ok=0                # fresh: start, hold ignored
   rm -f "$d/board/deskhold.until"; sed -i 's/^[^ ]*/2000-01-01T00:00:00Z/' "$d/box-auto.log"; run; [ "$(cat "$d/state")" = running ] || ok=0   # need fresh: no stop
   rm -f "$d/box.need"; run; [ "$(cat "$d/state")" = stopped ] || ok=0                                                  # need gone, idle: stop
+  # need right after a STOP (Orchestrator 2026-12-02: 125141 asked 2 min after the 02:48 STOP): the box starts
+  : > "$d/box.need"; echo stopped > "$d/state"; echo "$(date -u -d '-2 min' +%FT%TZ) STOP no remote job for 30 min" > "$d/box-auto.log"; rm -f "$d/board/deskhold.until"
+  echo "L-meta-7 $(date +%s) sixval" > "$d/box.need"; run; [ "$(cat "$d/state")" = running ] && tail -1 "$d/box-auto.log" | grep -q "L-meta-7 need the box" || ok=0
+  # no capacity (Scaleway "Resource out of stock"): logged once, box.nostock refreshed each try, cleared by a later start
+  echo stopped > "$d/state"; : > "$d/box-auto.log"; touch "$d/nostock"; run; run
+  [ "$(cat "$d/state")" = stopped ] && [ "$(grep -c START-FAILED "$d/box-auto.log")" = 1 ] && grep -q "out of stock" "$d/box.nostock" && grep -q "BOX START FAILED" "$d/box-journal.txt" || ok=0
+  rm -f "$d/nostock"; run; [ "$(cat "$d/state")" = running ] && [ ! -e "$d/box.nostock" ] || ok=0
   rm -rf "$d"; [ $ok = 1 ] && { echo "box_auto demo ok"; exit 0; }; echo "box_auto demo FAILED"; exit 1
 fi
 [ -s "$L/box.scw" ] || exit 0
@@ -155,7 +162,15 @@ if [ "$st" = stopped ] || [ "$st" = stopped_in_place ]; then
   # to board/deskhold.until; no START of any kind before it (stops and held units unaffected); logged once per hold
   dh=$(cat "$L/board/deskhold.until" 2>/dev/null); [ -z "$need" ] && [ -n "$dh" ] && [ "$dh" -gt "$now" ] 2>/dev/null && { tail -1 "$L/box-auto.log" 2>/dev/null | grep -q " DESKHOLD " || echo "$(date -u +%FT%TZ) DESKHOLD no start ($n): desk not handing out steps until $(date -u -d "@$dh" +%T)" >> "$L/box-auto.log"; exit 0; }
   [ -z "$need" ] && [ $thr = 1 ] && { tail -1 "$L/box-auto.log" 2>/dev/null | grep -q " THROTTLED " || echo "$(date -u +%FT%TZ) THROTTLED no start ($n): the desk refuses leases while our PRs wait for the check" >> "$L/box-auto.log"; exit 0; }
-  scw instance server start "$id" zone="$zone" -w >/dev/null 2>&1 && { rm -f "$L/box-auto.since" "$L/box.down"; note START "$(case $n in need) echo "held unit(s) $need need the box (box.need)";; queue) echo "local heavy queue for 3 min";; v7:*) echo "${n#v7:} offerable value7 tables with no verdict (witness pre-pass)";; *) echo "$n covered offerable units on the board";; esac)"; rm -f "$L/box-auto.qsince"; }
+  # Harness2 2026-12-02: the start output was thrown away, so "Resource out of stock 'POP2-32C-128G'" (Scaleway cannot start a stopped-in-place
+  # instance when the zone has no capacity: 125141 / 124076 asked at 02:50 / 03:01, nothing logged, box_wait gave up after 360 s) looked like "no
+  # start". A failed start is logged once per streak (START-FAILED, journal too) and master/leases/box.nostock gets "<epoch> <message>" on every
+  # failed try (removed on success); box_wait.sh gives up at once while it is < 120 s old instead of waiting 6 min.
+  if out=$(scw instance server start "$id" zone="$zone" -w 2>&1); then rm -f "$L/box.nostock"; rm -f "$L/box-auto.since" "$L/box.down"; note START "$(case $n in need) echo "held unit(s) $need need the box (box.need)";; queue) echo "local heavy queue for 3 min";; v7:*) echo "${n#v7:} offerable value7 tables with no verdict (witness pre-pass)";; *) echo "$n covered offerable units on the board";; esac)"; rm -f "$L/box-auto.qsince"
+  else
+    msg=$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-160); echo "$(date +%s) $msg" > "$L/box.nostock"
+    tail -1 "$L/box-auto.log" 2>/dev/null | grep -q " START-FAILED " || { echo "$(date -u +%FT%TZ) START-FAILED ($n): $msg" >> "$L/box-auto.log"; echo "- $(date -u +%H:%M) UTC: BOX START FAILED (auto): $msg" >> "$L/box-journal.txt"; }
+  fi
 elif [ "$st" = running ]; then
   # hourly sweep of box scratch older than 24 h (Orchestrator 2026-11-29); rrun.sh --sweep never touches the clone, tools or venvs
   [ -z "${BOX_DEMO:-}" ] && [ -z "$(find "$L/box-sweep.stamp" -mmin -60 2>/dev/null)" ] && { touch "$L/box-sweep.stamp"; { date -u +%FT%TZ; "$T/rrun.sh" --sweep; } >> "$L/box-sweep.log" 2>&1; }
