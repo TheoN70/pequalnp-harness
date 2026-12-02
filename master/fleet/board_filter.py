@@ -101,7 +101,7 @@ for line in lines:
     if p[2] == "table2-7":   # Harness4 330b610: Table 2 on 7 inputs, offered only with a kept witness; newest id first (col 4 = sort key)
         n = re.search(r"(\d+)$", p[0])
         print("%s %s %s %s" % (p[0], p[1], p[2], n.group(1) if n else p[1])); continue
-    if p[2] in ("value6pre", "table-upper"):   # table-upper: Harness2 2026-12-03 (table_upper_gen, ~120 units, ~30 pts): same, newest id first   # pre-built value6 file (Orchestrator 2026-12-02, copy foudress): no ramp cap, newest id first (col 4 = id number, board_loop sorts on it)
+    if p[2] in ("value6pre", "table-upper", "twonot"):   # table-upper: Harness2 2026-12-03 (table_upper_gen, ~120 units, ~30 pts): same, newest id first   # pre-built value6 file (Orchestrator 2026-12-02, copy foudress): no ramp cap, newest id first (col 4 = id number, board_loop sorts on it)
         n = re.search(r"(\d+)$", p[0]); print("%s %s %s %s" % (p[0], p[1], p[2], n.group(1) if n else p[1])); continue
     if p[2] in ("shape", "notsave", "side-not", "value-rep", "value-rep-andor", "value-rep-not", "hull"):   # hull: Harness2 2026-12-01 (hull_gen, both sides)   # notsave: Harness4 50be9ee. side-not: Harness2 (Side-five AND/OR/NOT, autosolve rep route). family_react (Harness4 cbd4fdc): title key whose sample autosolve submitted
         print(line, end=""); continue
