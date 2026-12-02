@@ -11,7 +11,7 @@ level -> LowN (K+1). tooSmall_two_not: a 4-point alternating chain forces 2 NOT 
 
 usage: python3 -I miguel_engine.py --replay <file.lean>     (replays every level of every sub-function; exit 1 on a failure)
 """
-import re, sys
+import itertools, re, sys
 
 FULL = 2 ** 64 - 1
 XN = [12297829382473034410, 14757395258967641292, 17361641481138401520, 18374966859414961920, 18446462603027742720, 18446744069414584320]
@@ -270,14 +270,23 @@ def tree(xs, op):   # balanced binary tree, left half = floor(n / 2), as his Lev
     h = len(xs) // 2
     return "(%s)" % op(tree(xs[:h], op), tree(xs[h:], op))
 
-def render(engine, subs, top, cut_z=8, cut_c=32, cut_parts=8, rfl_max=61):
+def render(engine, subs, top, cut_z=8, cut_c=32, cut_parts=8, rfl_max=61, short=False):
     HB, RD16, RD32 = "set_option maxHeartbeats 0 in\n", "set_option maxRecDepth 16384 in\n", "set_option maxRecDepth 32768 in\n"
     wn = {}
+    if short:   # w + base-62 digits, skipping any identifier the engine text uses (shorter state lists: ~30 KB on a 4,000-state trace)
+        used = set(re.findall(r"[A-Za-z_][A-Za-z0-9_']*", engine)) | {"wit", "with", "where", "while", "wait"}; D = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        def nm(i):
+            t = ""
+            while True:
+                t = D[i % 62] + t; i //= 62
+                if not i: return "w" + t
+        gen = (n for n in (nm(i) for i in itertools.count()) if n not in used)
     for sb in subs:
         for k in sorted(sb["levels"]):
             for pt in sb["levels"][k]:
                 for st in pt["states"]:
-                    for w in st: wn.setdefault(w, "w%d" % len(wn))
+                    for w in st:
+                        if w not in wn: wn[w] = next(gen) if short else "w%d" % len(wn)
     o = [engine] + ["def %s : Nat := %d\n" % (v, w) for w, v in wn.items()] + ["\n"]
     sw = lambda st: "[%s]" % ",".join(wn[w] for w in st)
     for sb in subs:

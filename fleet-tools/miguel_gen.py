@@ -15,6 +15,8 @@ import miguel_engine as M
 FULL = 2 ** 64 - 1
 TPL = os.path.join(HERE, "templates", "value6nm_miguel_141853.lean"); TID = "V_meta_127682__k13"
 MAXSTATES = int(os.environ.get("MG_MAXSTATES", "20000"))
+SUBMAX = int(os.environ.get("MG_SUBMAX", "20000"))   # a sub-function proof over this many states: its bound is lowered instead (cheaper proof, weaker cut)
+REUSE = os.environ.get("MG_REUSE", "0") == "1"; GFIRST = os.environ.get("MG_GFIRST", "1") == "1"
 NEED = int(os.environ.get("MG_NEED", "3")); DEPTH = int(os.environ.get("MG_DEPTH", "2"))
 
 def bit(T, r): return (T >> r) & 1
@@ -140,7 +142,9 @@ class Gen:
         u = True; C = M.Cfg(u, G, [], [], symmetries(G, len(R)) if R == list(range(len(R))) else [[]], F.mts, F.xts)
         Z, Cl = [], []   # slices used (index into Z) and cut entries (slice index, gates)
         def try_new_cut(k, rest, a, b, z, ka, kb):
-            for c in sorted(cands, key=lambda c: (-c.get("Lp", c["L"]), (c["G"], len(c["vs"])) not in s.best)):   # proved sub-functions first at equal bound
+            key = (lambda c: ((c["G"], len(c["vs"])) not in s.best, -c.get("Lp", c["L"]))) if REUSE else (lambda c: (-c.get("Lp", c["L"]), (c["G"], len(c["vs"])) not in s.best))
+            best = None   # MG_GFIRST=1: the closing cut with the fewest prebuilt gates (a gate-free cut closes many later branches), then the highest bound
+            for c in sorted(cands, key=key):   # proved sub-functions first at equal bound (MG_REUSE=1: first at any bound)
                 if "Lp" not in c:   # the bound a cut carries is the one its sub-function proves (exact size first, then lower)
                     c["Lp"], c["name"] = s.provable(c["G"], len(c["vs"]), c["L"])
                 if not c["Lp"]: continue
@@ -176,12 +180,16 @@ class Gen:
                 else:
                     cut = (d, c["Lp"], len(gates), P)
                     if M.cutEval(u, k, rest, a, b, z, ka, kb, cut):
-                        zi = next((i for i, x in enumerate(Z) if x is c), None)
-                        if zi is None: Z.append(c); zi = len(Z) - 1
-                        Cl.append((zi, gates)); C.cuts.append(cut); C.n0 += 1; C.n1 += 1
-                        return C.n0 - 1
-            return None
-        levels, hints = s.search(C, [M.xN(i) for i in R], L - 1, try_new_cut)
+                        if not GFIRST: return add(c, gates, cut)
+                        if best is None or len(gates) < len(best[1]): best = (c, gates, cut)
+                        if not gates: break
+            return add(*best) if best else None
+        def add(c, gates, cut):
+            zi = next((i for i, x in enumerate(Z) if x is c), None)
+            if zi is None: Z.append(c); zi = len(Z) - 1
+            Cl.append((zi, gates)); C.cuts.append(cut); C.n0 += 1; C.n1 += 1
+            return C.n0 - 1
+        levels, hints = s.search(C, [M.xN(i) for i in R], L - 1, try_new_cut, MAXSTATES if len(R) == 6 else SUBMAX)
         if levels is None: raise RuntimeError("no trace for %x (R=%s, L=%d): %s" % (G, R, L, hints))
         sub = dict(T=G, R=list(R), E=essential(G, R), Zc=Z, C=Cl, perms=C.perms, mts=F.mts, xts=F.xts, levels=levels, hints=hints, L=L)
         name = "s%d" % len(s.order); sub["name"] = name; s.order.append(sub); s.done[key] = name
@@ -198,7 +206,7 @@ class Gen:
         s.best[(G, m)] = res
         return res
 
-    def search(s, C, root, K, new_cut):
+    def search(s, C, root, K, new_cut, cap=None):
         """depth-first: a state is kept only once every branch is closed (cut, or a child state proved one level down)"""
         memo, dec = {}, {}   # (key, k) -> bool ; (key, k) -> [("c", i) | ("s", perm index, child key)]
         sys.setrecursionlimit(10000)
@@ -222,7 +230,7 @@ class Gen:
                 if C.T in kd or k - 1 < 1: return False
                 ck, pi = canon(kd)
                 cnt[0] += 1
-                if cnt[0] > MAXSTATES * 20: raise RuntimeError("search too large")
+                if cnt[0] > (cap or MAXSTATES) * 20: raise RuntimeError("search too large")
                 if not solve(ck, k - 1): return False
                 hs.append(("s", pi, ck))
             memo[(key, k)] = True; dec[(key, k)] = hs
@@ -238,14 +246,14 @@ class Gen:
                 for h in dec[(key, k)]:
                     if h[0] == "s" and (h[2], k - 1) not in seen: seen.add((h[2], k - 1)); nxt.append((h[2], k - 1))
             todo = nxt
-        if sum(len(v) for v in levels.values()) > MAXSTATES: return None, "over %d states" % MAXSTATES
+        if sum(len(v) for v in levels.values()) > (cap or MAXSTATES): return None, "over %d states" % (cap or MAXSTATES)
         hints = {}
         for k, sts in levels.items():
             nl = len(levels.get(k - 1, []))
             hints[k] = [[h[1] if h[0] == "c" else C.n1 + h[1] * nl + index[(h[2], k - 1)] for h in dec[(tuple(st), k)]] for st in sts]
         return levels, hints
 
-def parts(states, hints, max_states=16, max_hints=300):
+def parts(states, hints, max_states=int(os.environ.get("MG_PART_STATES", "64")), max_hints=int(os.environ.get("MG_PART_HINTS", "1000"))):
     out, cur = [], dict(states=[], hints=[])
     for st, hs in zip(states, hints):
         if cur["states"] and (len(cur["states"]) >= max_states or len(cur["hints"]) + len(hs) > max_hints):
@@ -316,7 +324,7 @@ def main(a):
            "-- the search trace (levels, cuts, sub-functions) is generated for this table by fleet-tools/miguel_gen.py.\n")
     engine = engine.replace("import PEqualNP.Defs\n", "import PEqualNP.Defs\n" + hdr, 1)
     gs = [(op, [x] if op == "not" else [x, y]) for op, x, y in gates]
-    src = M.render(engine, subs, dict(T=T, V=k, p=p, gates=gs, out=6 + len(gates) - 1, sid=sid))
+    src = M.render(engine, subs, dict(T=T, V=k, p=p, gates=gs, out=6 + len(gates) - 1, sid=sid), short=os.environ.get("MG_SHORT", "1") == "1")
     open(out, "w", encoding="utf-8").write(src)
     print("k=%d module=PEqualNP.Outside.%s subs=%d states=%d bytes=%d" % (k, sid, len(subs), sum(len(pt["states"]) for sb in subs for v in sb["levels"].values() for pt in v), len(src.encode())))
 

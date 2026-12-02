@@ -187,10 +187,10 @@ def main(a):
         T, gid, out = int(m[1]), g["id"], a[1]; stmt = None   # a value lease has no statement: tools/pnp.sh value writes V_<id>__k<k>
         mf = os.path.join(HERE, "..", "master", "leases", "value6mig", "%d.lean" % T)   # value6mig_cache.py: k = 13 on Miguel's engine, built and compiled on the box
         if os.environ.get("VALUE6MIG", "1") == "1" and os.path.exists(mf):
-            sid = "V_%s__k13" % gid[2:].replace("-", "_"); src = open(mf, encoding="utf-8").read()
-            assert "V_meta_1__k13" in src
-            src = src.replace("V_meta_1__k13", sid); open(out, "w", encoding="utf-8").write(src)
-            print("k=13 module=PEqualNP.Outside.%s mig bytes=%d" % (sid, len(src.encode()))); return
+            src = open(mf, encoding="utf-8").read(); kk = int(re.search(r"V_meta_1__k(\d+)\b", src)[1])
+            sid = "V_%s__k%d" % (gid[2:].replace("-", "_"), kk)
+            src = src.replace("V_meta_1__k%d" % kk, sid); open(out, "w", encoding="utf-8").write(src)
+            print("k=%d module=PEqualNP.Outside.%s mig bytes=%d" % (kk, sid, len(src.encode()))); return
     if mono(T): print("monotone table: sol_gen --value", file=sys.stderr); sys.exit(3)
     k, gates = live2(T)
     if not gates: print("no circuit <= 12 by live mode 2", file=sys.stderr); sys.exit(2)

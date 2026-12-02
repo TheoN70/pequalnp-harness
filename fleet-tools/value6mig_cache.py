@@ -2,8 +2,8 @@
 """value6mig_cache.py: pre-build, on the remote box, the k = 13 six-input value files of miguel_gen.py (MiguelTorresPerez's
 engine, #141853) for offerable non-monotone tables, so that a lease only copies a checked file (Orchestrator 2026-12-02).
 
-Tables: value6_k.tsv lines `big 13` (value6_cache's k = free-NOT size + 2: a 4-point alternating chain and an lst witness),
-offerable first (master/leases/board.json), newest id first; one not judged yet in master/leases/value6mig.tsv.
+Tables: offerable board tables of value_max 12 then 13 (MIG_VMAX), newest id first, not judged yet in master/leases/value6mig.tsv and not
+routed by value6_cache (ok / nm / sol); miguel_gen.py takes k = free-NOT size + 2 when a 4-point chain and an lst witness exist (exit 3: `no`).
 Each: miguel_gen.py on the box (rrun --here, RRUN_BG=1, MIG_GEN_T 40m), then rcompile.sh -m 16G there; kept when it
 compiles with no error and is <= MIG_MAX_BYTES (500000): master/leases/value6mig/<T>.lean, written for the placeholder id
 L-meta-1 (value6nm_gen.py puts the unit's id in at lease time). Verdict lines `<T> mig|big|fail <bytes> <peak_kb> <utc>`
@@ -19,7 +19,8 @@ L = os.path.join(PENP, "master", "leases"); TSV = os.path.join(L, "value6mig.tsv
 WORK = os.path.join(PENP, "work", "value6mig")
 TITLE = re.compile(r"^The six-input function with table (\d+) has an AND/OR/NOT circuit of fan-in two with at most")
 MAXB = int(os.environ.get("MIG_MAX_BYTES", "500000"))
-PID = "L-meta-1"; PSID = "V_meta_1__k13"   # placeholder id of a kept file
+PID = "L-meta-1"   # placeholder id of a kept file (its module V_meta_1__k<k>)
+VMAX = [int(x) for x in os.environ.get("MIG_VMAX", "12,13").split(",")]
 
 def last(path, col=1):
     d = {}
@@ -31,15 +32,17 @@ def last(path, col=1):
     return d
 
 def tables():
+    """offerable board tables of value_max 12 / 13 (12 first, Orchestrator 2026-12-02), newest id first, not judged here yet and not
+    routed elsewhere by value6_cache (ok / nm / sol); miguel_gen finds k itself (free-NOT size + 2 with an lst witness)"""
     k = last(os.path.join(L, "value6_k.tsv")); done = last(TSV)
-    want = {t for t, v in k.items() if v[:2] == ["big", "13"] and t not in done}
     try: board = json.load(open(os.path.join(L, "board.json")))
     except (OSError, ValueError): board = {}
     order = []
     for x in board.get("gaps", []):
         m = TITLE.match(x.get("title", ""))
-        if m and m[1] in want:
-            n = re.search(r"(\d+)$", x.get("id", "")); order.append((not x.get("offerable"), -(int(n[1]) if n else 0), m[1]))
+        if not m or not x.get("offerable") or x.get("value_max") not in VMAX or m[1] in done: continue
+        if k.get(m[1], ["-"])[0] in ("ok", "nm", "sol"): continue
+        n = re.search(r"(\d+)$", x.get("id", "")); order.append((VMAX.index(x["value_max"]), -(int(n[1]) if n else 0), m[1]))
     seen, out = set(), []
     for _, _, t in sorted(order):
         if t not in seen: seen.add(t); out.append(t)
@@ -54,11 +57,12 @@ def record(T, verdict, b, peak):
 
 def one(T):
     w = os.path.join(WORK, T); os.makedirs(w, exist_ok=True)
-    out = "%s.lean" % PSID; env = dict(os.environ, RRUN_BG="1")
+    out = "mig.lean"; env = dict(os.environ, RRUN_BG="1")
     r = subprocess.run([os.path.join(HERE, "rrun.sh"), "--here", "-m", "4G", "-t", os.environ.get("MIG_GEN_T", "40m"), "--",
-                        "env", "MG_MAXSTATES=" + os.environ.get("MIG_MAXSTATES", "2000"), "python3", "-I", os.path.join(HERE, "miguel_gen.py"), "--table", T, "--id", PID, out], cwd=w, env=env, capture_output=True, text=True)
+                        "env", "MG_MAXSTATES=" + os.environ.get("MIG_MAXSTATES", "3500"), "python3", "-I", os.path.join(HERE, "miguel_gen.py"), "--table", T, "--id", PID, out], cwd=w, env=env, capture_output=True, text=True)
     if r.returncode == 76: return "box down"
     f = os.path.join(w, out)
+    if r.returncode == 3: record(T, "no", "-", "rc3"); return "not this engine (k != free-NOT + 2, or no chain)"
     if r.returncode or not os.path.exists(f):
         record(T, "fail", "-", "gen-rc%d" % r.returncode); return "gen rc %d %s" % (r.returncode, (r.stderr or r.stdout).strip()[-120:])
     b = os.path.getsize(f)
@@ -74,6 +78,10 @@ def one(T):
 def main(a):
     mx = int(a[a.index("--max") + 1]) if "--max" in a else 6; j = int(a[a.index("-j") + 1]) if "-j" in a else 3
     if not box_up(): print("box down: nothing", file=sys.stderr); return
+    import fcntl
+    lk = open(os.path.join(L, "value6mig.lock"), "w")
+    try: fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: print("another value6mig_cache run holds the lock", file=sys.stderr); return
     todo = tables()[:mx]
     print("%d tables to build" % len(todo), file=sys.stderr, flush=True)
     with ThreadPoolExecutor(j) as ex:
