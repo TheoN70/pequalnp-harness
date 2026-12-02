@@ -113,7 +113,7 @@ if [ -n "$vstep" ]; then   # value family (Orchestrator 2026-11-29): a monotone 
   [ $rc = 3 ] && [ "${VALUE6NM:-1}" = 1 ] && {   # not monotone, k 9..11 (Harness4 2026-12-02): value6nm_gen.py on the merged V_meta_76702 engine
     # (Sol engine + NOT bridge, ~80 merged siblings); P = 400 pairs by Hamming distance (Eklund's rule); ~255 KB, ~80 s / 3.5 GB; rc 3: k <= 8 or monotone
     vo=$(timeout "${VALUE6NM_S:-300}" ${core:+taskset -c $core} "$T/capmem" -m 2G "$T/sat-venv/bin/python" -I "$T/value6nm_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?
-    case $vo in *" mig "*) vmig=1;; esac   # k = 13 copied from value6mig_cache.py (Miguel's engine, compiled on the box: ~450 KB, 3.8-4.0 GB)
+    [ $rc = 0 ] && evr=value6nm; case $vo in *" mig "*) vmig=1; evr=value6mig;; esac   # evr: the route name early submit (EARLY_SUBMIT / EARLY_SUBMIT_BOX) sees   # k = 13 copied from value6mig_cache.py (Miguel's engine, compiled on the box: ~450 KB, 3.8-4.0 GB)
     [ $rc = 0 ] || [ $rc = 3 ] || exit 2; }
   if [ $rc = 3 ]; then
   rc=2; [ "${VALUE_COLE:-1}" = 1 ] && {   # Cole's engine first (Harness4 2026-11-30: cole_gen.py, L_meta_70857 #75192: 128 point pairs, NOT
@@ -269,13 +269,13 @@ if [ -n "$bp" ]; then g=$(( bp / 1048576 + 3 )); [ $g -lt 8 ] && g=8; [ $g -gt 1
 epr=
 # early-submit trigger (b) (the owner, 2026-12-01, CLAUDE.md ff4b3b9): the final file compiled on the box, byte for byte after tidy
 # (box_ok.sh), counts as the check. Any route in EARLY_SUBMIT without a native re-check, and only where a box compile beats the local check
-# (EARLY_SUBMIT_BOX, default value-rep,table2; Table 2 at M >= 12 only: M <= 11 checks locally in ~1 min; value7 off: ~40 s local, Harness2)
-if [ -z "${native:-}" ] && [ -z "$dry" ] && [ "${UNLEASED:-0}" != 1 ] && case ",${EARLY_SUBMIT:-}," in *",${route%-no},"*|*",all,"*) true;; *) false;; esac \
-   && case ",${EARLY_SUBMIT_BOX:-value-rep,table2}," in *",${route%-no},"*) true;; *) false;; esac \
+# (EARLY_SUBMIT_BOX, default value-rep,table2,value6mig (value6nm: its local check is ~60-90 s, a box compile is not faster); Table 2 at M >= 12 only: M <= 11 checks locally in ~1 min; value7 off: ~40 s local, Harness2)
+if [ -z "${native:-}" ] && { [ -z "$dry" ] || [ "${EARLY_DRY:-}" = 1 ]; } && [ "${UNLEASED:-0}" != 1 ] && case ",${EARLY_SUBMIT:-}," in *",${evr:-${route%-no}},"*|*",all,"*) true;; *) false;; esac \
+   && case ",${EARLY_SUBMIT_BOX:-value-rep,table2,value6mig}," in *",${evr:-${route%-no}},"*) true;; *) false;; esac \
    && { [ "${route%-no}" != table2 ] || [ "${t2m:-0}" -ge 12 ] 2>/dev/null; }; then
-  bo=$(bash "$T/box_ok.sh" "$wt" "$id"); echo "${bo:-box_ok: no BOX-OK (normal path)}" >&2; case $bo in BOX-OK*) native=1;; esac
+  b1=$SECONDS; bo=$(bash "$T/box_ok.sh" "$wt" "$id"); echo "${bo:-box_ok: no BOX-OK (normal path)} (${SECONDS}s since start, box_ok $((SECONDS-b1)) s${dry:+, EARLY_DRY: nothing sent})" >&2; case $bo in BOX-OK*) native=1;; esac
 fi
-if [ -n "${native:-}" ] && [ -z "$dry" ] && [ "${UNLEASED:-0}" != 1 ] && case ",${EARLY_SUBMIT:-}," in *",${route%-no},"*|*",all,"*) true;; *) false;; esac; then
+if [ -n "${native:-}" ] && [ -z "$dry" ] && [ "${UNLEASED:-0}" != 1 ] && case ",${EARLY_SUBMIT:-}," in *",${evr:-${route%-no}},"*|*",all,"*) true;; *) false;; esac; then
   eo=$(bash "$T/early_submit.sh" --send "$wt" "$id" "$lease"); erc=$?; echo "$eo" >&2
   [ $erc = 3 ] && exit 2   # lease withdrawn: nothing sent
   [ $erc = 0 ] && epr=${eo##*PR }
@@ -286,7 +286,7 @@ case $file in *V_*__k11.lean) chk_m=7G; export HEAVY_MID_G=7;; esac
 [ -n "${rvg:-}" ] && case $file in *V_*__k10.lean) chk_m=8G; export HEAVY_MID_G=8;; esac   # rep_value_gen 6x6 k = 10: 5.6 GB on the box   # value7 k = 11 peaks at 3.8-5.4 GB on the box (value7_k.tsv): 7G cap, counted as 7 GB in heavy_room
 case ${t27k:-} in 11) chk_m=7G; export HEAVY_MID_G=7;; 1[2-9]) sz=400000; chk_m=12G;; esac   # Table 2 on 7 inputs: the value7 file plus a few lines, charged the same
 [ "${t2m:-0}" -ge 12 ] 2>/dev/null && { sz=400000; chk_m=12G; }
-[ -n "${vmig:-}" ] && { sz=200000; chk_m=7G; export HEAVY_MID_G=7; }   # value6mig (Harness4 2026-12-02): 449 KB file, 3.85 GB local (287 s): a mid check at 7G
+[ -n "${vmig:-}" ] && { sz=200000; chk_m=7G; export HEAVY_MID_G=7; case $file in *V_*__k1[01].lean) chk_m=8G; export HEAVY_MID_G=8;; esac; }   # kept Sol k = 11 (value6nm_gen pre-built): 6.74 GB on the box   # value6mig (Harness4 2026-12-02): 449 KB file, 3.85 GB local (287 s): a mid check at 7G
 [ -n "${sxv:-}" ] && case $file in *V_*__k1[1-4].lean) sz=$(stat -c %s "$wt/$file" 2>/dev/null || echo 0); chk_m=8G; export HEAVY_MID_G=8;; esac   # sixval_gen k = 13 / 14: ~290 KB, 4.25 / 5.15 GB on the box: a mid check at 8G (Harness2)
 . "$T/heavy_lock.sh"; hk=; [ "$sz" -gt 102400 ] && hk=mid; [ "$sz" -gt 307200 ] && hk=big; [ -n "${t2polite:-}" ] && hk=polite   # Table 2 M = 14: after the mid queue
 [ -n "$hk" ] && "heavy_${hk}_acquire"
