@@ -4,11 +4,11 @@
   python3 -I fleet-tools/value6_cache.py --demo
 The table is in the title ("with table N"), so the answer is known before leasing (Orchestrator 2026-11-29). Per table, on
 one `slots` core under capmem: the exact AND/OR/NOT size k by `live` mode 2 (exhaustive, NOT counted; 1-5 s, up to ~90 s
-at 12; LIVE2_S 150); k <= 8: value6_gen.py --table writes the whole file (VALUE_BUDGET_S 150); k >= 9: the table is a Sol
+at 12; LIVE2_S 150); k <= 8: `ok` at once, no file built here (since 2026-12-02 the cache said ok only after value6_gen wrote the whole file, so a batch was taken by other handles before it was judged; autosolve builds the file after the lease: value6_gen, cole when it does not fit); k >= 9: the table is a Sol
 value unit when it is monotone and its AND/OR size (`live` mode 0) is k (<= 12): sol_gen --value proves k = M in Lean.
-Lines `<table> <status> <k> <bytes> <utc>`: ok (k <= 8, file fits) and sol (monotone, k = M in 9..12): board_watch offers
+Lines `<table> <status> <k> <bytes> <utc>`: ok (k <= 8) and sol (monotone, k = M in 9..12): board_watch offers
 both; nofit (k <= 8, no chain fits 512 KiB), big (k >= 9 and not a Sol unit, or k > 12), err (measured again next run).
-Lines of the first version (gt8, circsat s = 8 in 20 s) are measured again once. Offerable units first, best points first; tables already
+Lines of the first version (gt8, circsat s = 8 in 20 s) are measured again once. Offerable units first, newest id first; tables already
 in the file are skipped. Ran by hand or cron; one job per core (-j), at most --max tables a run.
 """
 import json, os, re, subprocess, sys, tempfile, time
@@ -50,20 +50,14 @@ def measure(T):
     if k is None: return ["big", "-", "-"]   # no circuit of <= 12 gates found (or LIVE2_S passed)
     if k >= 9:
         return ["sol", str(k), "-"] if monotone(T) and live(T, 0, k) == k else ["big", str(k), "-"]   # M = 12: roots cut in 8 parts, ~11 GB (78118)
-    with tempfile.TemporaryDirectory() as tmp:
-        env = dict(os.environ, VALUE_BUDGET_S=os.environ.get("VALUE_BUDGET_S", "150"))
-        r = run([PY, "-I", os.path.join(HERE, "value6_gen.py"), "--table", str(T), "--id", "L-meta-0", os.path.join(tmp, "x.lean")], 240, env)
-        if r is None: return ["err", "-", "-"]
-        m = re.search(r"^k=(\d+)", r.stdout, re.M)
-        if r.returncode == 0 and m: return ["ok", m[1], str(os.path.getsize(os.path.join(tmp, "x.lean")))]
-        m = re.search(r"^k=(\d+)", r.stderr, re.M)
-        return ["nofit" if r.returncode == 2 else "err", m[1] if m else "-", "-"]
+    return ["ok", str(k), "-"]   # k <= 8: offered at once; the file (value6_gen, cole for the tables it does not fit) is built by autosolve after the lease (Orchestrator 2026-12-02)
 
 def tables(board):
     v = []
     for x in board.get("gaps", []):
         m = TITLE.match(x.get("title", ""))
-        if m: v.append((not x.get("offerable"), -(x.get("points") or 0), int(m[1])))
+        if m:
+            n = re.search(r"(\d+)$", x.get("id", "")); v.append((not x.get("offerable"), -(int(n[1]) if n else 0), int(m[1])))   # offerable first, newest id first (Orchestrator 2026-12-02: 14 tables judged after another handle took them)
     seen, out = set(), []
     for _, _, T in sorted(v):
         if T not in seen: seen.add(T); out.append(T)
