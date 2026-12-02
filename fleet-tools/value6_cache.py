@@ -58,11 +58,11 @@ def chain4(T):   # rows p0 ⊆ p1 ⊆ p2 ⊆ p3 with T = 1, 0, 1, 0: every circu
 K2_SINCE = "2026-12-02T13:48:07Z"   # install time: older "big -" lines are measured again
 def k_by_freenot(T):
     """Orchestrator 2026-12-02: k = free-NOT size + 2 for a non-monotone table with a 4-point alternating chain (>= 2 NOTs),
-    when lst finds a witness of that size (K2_LST_S per seed, K2_SEEDS seeds); else None. Seconds instead of a 25-min live mode 2."""
+    when lst finds a witness of that size (K2_LST_S 20 s per seed: 10 s missed witnesses under the loop's -j 10 load, K2_SEEDS seeds); else None. Seconds instead of a 25-min live mode 2."""
     fs = live(T, 1, 12, int(os.environ.get("K2_LIVE1_S", "60")))
     if fs is None or not chain4(T): return None
     for seed in range(1, int(os.environ.get("K2_SEEDS", "4")) + 1):
-        t = int(os.environ.get("K2_LST_S", "10"))
+        t = int(os.environ.get("K2_LST_S", "20"))
         r = run([os.path.join(HERE, "lst"), "1", str(fs + 2), str(seed), str(t), "6", "0", str(T)], t + 5)
         if r and r.stdout.startswith("FOUND"): return fs + 2
     return None
