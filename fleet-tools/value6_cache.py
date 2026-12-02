@@ -6,8 +6,8 @@ The table is in the title ("with table N"), so the answer is known before leasin
 one `slots` core under capmem: the exact AND/OR/NOT size k by `live` mode 2 (exhaustive, NOT counted; 1-5 s, up to ~90 s
 at 12; LIVE2_S 150); k <= 8: `ok` at once, no file built here (since 2026-12-02 the cache said ok only after value6_gen wrote the whole file, so a batch was taken by other handles before it was judged; autosolve builds the file after the lease: value6_gen, cole when it does not fit); k >= 9: the table is a Sol
 value unit when it is monotone and its AND/OR size (`live` mode 0) is k (<= 12): sol_gen --value proves k = M in Lean.
-Lines `<table> <status> <k> <bytes> <utc>`: ok (k <= 8) and sol (monotone, k = M in 9..12): board_watch offers
-both; nofit (k <= 8, no chain fits 512 KiB), big (k >= 9 and not a Sol unit, or k > 12), err (measured again next run).
+Lines `<table> <status> <k> <bytes> <utc>`: ok (k <= 8), sol (monotone, k = M in 9..12) and nm (not monotone, k 9..11:
+value6nm_gen.py): board_watch offers all three; nofit (k <= 8, no chain fits 512 KiB), big (k >= 9 and not a Sol unit, or k > 12), err (measured again next run).
 Lines of the first version (gt8, circsat s = 8 in 20 s) are measured again once. Offerable units first, newest id first; tables already
 in the file are skipped. Ran by hand or cron; one job per core (-j), at most --max tables a run.
 """
@@ -49,6 +49,7 @@ def measure(T):
     k = live(T, 2, 12)
     if k is None: return ["big", "-", "-"]   # no circuit of <= 12 gates found (or LIVE2_S passed)
     if k >= 9:
+        if not monotone(T) and k <= 11: return ["nm", str(k), "-"]   # value6nm_gen.py (Harness4 2026-12-02: the merged V_meta_76702 engine; binate k 9-11 ~255 KB, ~80 s / 3.5 GB)
         return ["sol", str(k), "-"] if monotone(T) and live(T, 0, k) == k else ["big", str(k), "-"]   # M = 12: roots cut in 8 parts, ~11 GB (78118)
     return ["ok", str(k), "-"]   # k <= 8: offered at once; the file (value6_gen, cole for the tables it does not fit) is built by autosolve after the lease (Orchestrator 2026-12-02)
 
@@ -77,7 +78,8 @@ def main(a):
     j = int(a[a.index("-j") + 1]) if "-j" in a else 1
     mx = int(a[a.index("--max") + 1]) if "--max" in a else 10 ** 9
     board = json.load(open(a[a.index("--board") + 1] if "--board" in a else os.path.join(L, "board.json")))
-    have = {t: v for t, v in load().items() if v[0] in ("ok", "nofit", "sol", "big") and v[:2] != ["big", "12"]}   # err, v1's gt8 and the M = 12 "big" of 86e860a: measured again
+    have = {t: v for t, v in load().items() if v[0] in ("ok", "nofit", "sol", "big", "nm") and v[:2] != ["big", "12"]
+            and not (v[0] == "big" and v[1] in ("9", "10", "11"))}   # big k 9-11 before value6nm (2026-12-02): measured again (non-monotone -> nm)   # err, v1's gt8 and the M = 12 "big" of 86e860a: measured again
     todo = [T for T in tables(board) if str(T) not in have][:mx]
     print("%d tables to measure (%d cached)" % (len(todo), len(have)), file=sys.stderr, flush=True)
     def one(T):

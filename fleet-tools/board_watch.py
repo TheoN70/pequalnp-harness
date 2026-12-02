@@ -88,7 +88,7 @@ def value6_ok():   # tables whose file value6_gen.py writes (value6_cache.py, le
             t = l.split()
             if len(t) >= 3: last[t[0]] = (t[1], t[2])
     except OSError: return set()
-    return {t for t, (v, k) in last.items() if v == "ok" or (v == "sol" and k.isdigit() and int(k) <= 12)}   # sol M = 12: roots in 8 parts, ~11 GB   # ok: value6_gen (k <= 8); sol: sol_gen --value (monotone, k = M <= 12)
+    return {t for t, (v, k) in last.items() if v in ("ok", "nm") or (v == "sol" and k.isdigit() and int(k) <= 12)}   # nm: value6nm_gen (not monotone, k 9..11)   # sol M = 12: roots in 8 parts, ~11 GB   # ok: value6_gen (k <= 8); sol: sol_gen --value (monotone, k = M <= 12)
 
 def value7_ok():   # value7_cache.py / value7_wit.py verdicts by table (last line wins): ok / fail / nomono / nocole / nowit / big / err
     last = {}

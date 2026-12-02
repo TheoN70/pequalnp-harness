@@ -110,6 +110,10 @@ if [ -n "$vstep" ]; then   # value family (Orchestrator 2026-11-29): a monotone 
   rc=3; [ "${VALUE_SOL:-1}" = 1 ] && { so=$(timeout "${VALUE_SOL_S:-3000}" python3 -I "$T/sol_fit.py" "$lease" "$wt/.pnp/$id.value.lean" --value 2>&1); rc=$?
     echo "$so" | tail -4 >&2; vo=$(echo "$so" | grep -oE "^k=[0-9]+ module=[A-Za-z0-9_.]+" | tail -1); [ $rc = 0 ] && [ -z "$vo" ] && rc=1; }
   [ $rc = 124 ] && exit 2; [ $rc = 3 ] || [ $rc = 0 ] || exit 2   # Sol fit failed (k < M, or a bound the fit cannot lower): out_of_time
+  [ $rc = 3 ] && [ "${VALUE6NM:-1}" = 1 ] && {   # not monotone, k 9..11 (Harness4 2026-12-02): value6nm_gen.py on the merged V_meta_76702 engine
+    # (Sol engine + NOT bridge, ~80 merged siblings); P = 400 pairs by Hamming distance (Eklund's rule); ~255 KB, ~80 s / 3.5 GB; rc 3: k <= 8 or monotone
+    vo=$(timeout "${VALUE6NM_S:-300}" ${core:+taskset -c $core} "$T/capmem" -m 2G "$T/sat-venv/bin/python" -I "$T/value6nm_gen.py" "$lease" "$wt/.pnp/$id.value.lean"); rc=$?
+    [ $rc = 0 ] || [ $rc = 3 ] || exit 2; }
   if [ $rc = 3 ]; then
   rc=2; [ "${VALUE_COLE:-1}" = 1 ] && {   # Cole's engine first (Harness4 2026-11-30: cole_gen.py, L_meta_70857 #75192: 128 point pairs, NOT
     # free, ~28 KB, 11-30 s / 3-4 GB; 13 of the 18 value6 k = 8 "nofit" tables, where value6_gen's LRAT leaf passes 3.2 MB); free-NOT size < k: exit 2 in seconds
