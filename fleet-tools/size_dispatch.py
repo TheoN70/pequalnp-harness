@@ -10,6 +10,7 @@ Routes (autosolve.sh maps each to its branch; "unknown" = rc 3, the parsed shape
   two-lit     ∃ C, FanInTwo|Monotone2 C ∧ C.size ≤ k ∧ ∀ i j : Fin n, ... testBit (n*min+max)   autosolve.py (circsat / livetl)
   rep         ∃ C, ... Represents (fun i j => testBit T (m*i+j)) C ..., or RepSizeAtMost         autosolve.py (liverep / lsr / circsat)
   rep-no      ¬ (the rep shape)                                                                   side_refute.py / rep_lower_gen.py / rep46_lower_gen.py
+  twonot      ∀ C, FanInTwo C → C computes table T → k ≤ notCount C (k = 2)                       twonot_gen.py (Markov chain + MarkedInversionRank)
   onenot      ∀ gates o, (AND/OR/NOT, ≤ 2 inputs) ... one NOT ... (and its ¬)                     onenot_sol_gen / onenot16_gen
 basis: andor (Monotone2 / AND/OR only), andornot (FanInTwo / HasCircuitSize); extra: conjuncts beyond size and function
 (ReadsBack, ...), each proved `by decide` where the route allows it. Exit 0 a route, 3 unknown.
@@ -82,6 +83,9 @@ def route(g):
     nn = re.search(r"let rel : Finset \(Fin (\d+) → Bool\) :=", body)
     if m and nn and "let hull :" in body and "let InHull :" in body:
         return R("hull-no" if isneg else "hull", int(nn[1]), "-", "mod-%s" % (m[1] or m[2]), b="-")
+    # "n-input table T requires at least k NOT gates": ∀ C, FanInTwo C → C computes T → k ≤ notCount C (twonot_gen.py, k = 2, 2026-12-03)
+    m = re.fullmatch(r"∀ C : PEqualNP\.CircuitLowerBounds\.Circuit, PEqualNP\.MetaComplexity\.FanInTwo C → \(∀ x : Fin (\d+) → Bool, C\.eval \(List\.ofFn x\) = \((\d+) : Nat\)\.testBit \(PEqualNP\.MetaComplexity\.tableIndex x\)\) → (\d+) ≤ PEqualNP\.NotBracket\.notCount C", body)
+    if m and not isneg: return R("twonot", int(m[1]), int(m[2]), "nots-ge", int(m[3]))
     # at most one / two NOT gates save nothing on an n-input monotone truth table (notsave_gen.py; checked before onenot,
     # whose test this statement also passes)
     m = re.match(r"\(?∀ \(gates : List PEqualNP\.CircuitLowerBounds\.Gate\) \(o : ℕ\), .*GateOp\.not .*Nat\.testBit (\d+) \(∑ i : Fin (\d+), .*gates'\.length ≤ gates\.length", body)
@@ -110,6 +114,7 @@ DEMO = [   # (expected route, statement)
     ("notsave", "(∀ (gates : List PEqualNP.CircuitLowerBounds.Gate) (o : ℕ), (∀ g ∈ gates, (g.op = PEqualNP.CircuitLowerBounds.GateOp.and ∨ g.op = PEqualNP.CircuitLowerBounds.GateOp.or ∨ g.op = PEqualNP.CircuitLowerBounds.GateOp.not) ∧ g.inputs.length ≤ 2) → (∀ i j k : Fin gates.length, (gates.get i).op = PEqualNP.CircuitLowerBounds.GateOp.not → (gates.get j).op = PEqualNP.CircuitLowerBounds.GateOp.not → (gates.get k).op = PEqualNP.CircuitLowerBounds.GateOp.not → i = j ∨ i = k ∨ j = k) → (∀ x : Fin 5 → Bool, PEqualNP.CircuitLowerBounds.Circuit.eval ⟨gates, o⟩ (List.ofFn x) = Nat.testBit 2827520128 (∑ i : Fin 5, if x i then 2 ^ (i : ℕ) else 0)) → ∃ (gates' : List PEqualNP.CircuitLowerBounds.Gate) (o' : ℕ), (∀ g ∈ gates', (g.op = PEqualNP.CircuitLowerBounds.GateOp.and ∨ g.op = PEqualNP.CircuitLowerBounds.GateOp.or) ∧ g.inputs.length ≤ 2) ∧ gates'.length ≤ gates.length ∧ ∀ x : Fin 5 → Bool, PEqualNP.CircuitLowerBounds.Circuit.eval ⟨gates', o'⟩ (List.ofFn x) = Nat.testBit 2827520128 (∑ i : Fin 5, if x i then 2 ^ (i : ℕ) else 0))"),
     ("value-rep", "(∃ C : PEqualNP.CircuitLowerBounds.Circuit,\n  PEqualNP.MetaComplexity.FanInTwo C ∧\n  PEqualNP.MetaComplexity.NestedCover.ReadsBack 10 C ∧\n  C.size ≤ @@VALUE@@ ∧\n  PEqualNP.Represents.Represents (fun (i : Fin 5) (j : Fin 5) => Nat.testBit 15862817 (5 * i.val + j.val)) C) ∧\n(∀ C : PEqualNP.CircuitLowerBounds.Circuit,\n  PEqualNP.MetaComplexity.FanInTwo C →\n  PEqualNP.MetaComplexity.NestedCover.ReadsBack 10 C →\n  PEqualNP.Represents.Represents (fun (i : Fin 5) (j : Fin 5) => Nat.testBit 15862817 (5 * i.val + j.val)) C →\n  @@VALUE@@ ≤ C.size)"),
     ("value-rep-not", "(∃ C : PEqualNP.CircuitLowerBounds.Circuit,\n  PEqualNP.MetaComplexity.FanInTwo C ∧\n  PEqualNP.MetaComplexity.NestedCover.ReadsBack 12 C ∧\n  PEqualNP.NotBracket.notCount C ≤ 1 ∧\n  C.size ≤ @@VALUE@@ ∧\n  PEqualNP.Represents.Represents (fun (i j : Fin 6) => Nat.testBit 8766341954 (6 * i.val + j.val)) C) ∧\n(∀ C : PEqualNP.CircuitLowerBounds.Circuit,\n  PEqualNP.MetaComplexity.FanInTwo C →\n  PEqualNP.MetaComplexity.NestedCover.ReadsBack 12 C →\n  PEqualNP.NotBracket.notCount C ≤ 1 →\n  PEqualNP.Represents.Represents (fun (i j : Fin 6) => Nat.testBit 8766341954 (6 * i.val + j.val)) C →\n  @@VALUE@@ ≤ C.size)"),
+    ("twonot", "∀ C : PEqualNP.CircuitLowerBounds.Circuit,\n  PEqualNP.MetaComplexity.FanInTwo C →\n  (∀ x : Fin 6 → Bool, C.eval (List.ofFn x) =\n    (12514939328135167747 : Nat).testBit (PEqualNP.MetaComplexity.tableIndex x)) →\n  2 ≤ PEqualNP.NotBracket.notCount C"),
     ("unknown", "∃ n : ℕ, n = n"),
 ]
 
