@@ -6,7 +6,7 @@
 #   early_submit.sh --send <worktree> <id> <lease.json>   PR opened: prints "PR <n>" (exit 0); refused before any push: exit 1;
 #                                                          lease withdrawn: exit 3 (nothing sent)
 #   early_submit.sh --done <id> <lease.json> <pr>         release submitted (the compile passed)
-#   early_submit.sh --fail <id> <lease.json> <pr> [slot]  close the PR, release out_of_time, verdict line, EARLY-FAIL logged
+#   early_submit.sh --fail <id> <lease.json> <pr> [slot] [route]  close the PR, release out_of_time, verdict line, EARLY-FAIL logged
 #   early_submit.sh --demo                                 fake git / gh / curl: the guards, the send, the fail path
 # The same guards as tools/pnp.sh submit except "the file that was checked": 1..524288 bytes, no sorry, comments removed
 # (pnp.sh tidy), the step still open, exactly one added file against upstream main, the file not on main, the lease beaten
@@ -48,7 +48,7 @@ fail() { # <id> <lease.json> <pr> [slot]
   gh pr close "$3" --repo "$UP" >/dev/null 2>&1 || echo "gh pr close #$3 failed: close it by hand" >&2
   curl -sS --max-time 20 -o /dev/null -X POST "$DESK/release?lease=$(lid "$2")&reason=out_of_time"
   ( flock 7; grep -v "^$1 " "$V" > "$V.tmp" 2>/dev/null; echo "$1 out_of_time @$(date +%s)" >> "$V.tmp" && mv "$V.tmp" "$V" ) 7>"$V.lock"
-  log "EARLY-FAIL ${4:-?} $1 PR #$3 closed (local compile failed after an early submit)"; echo "$1: PR #$3 closed, released out_of_time"; }
+  log "EARLY-FAIL ${4:-?} $1 PR #$3 route=${5:-?} closed (local compile failed after an early submit)"; echo "$1: PR #$3 closed, released out_of_time"; }
 
 case "${1:-}" in
   --send) shift; send "$@"; exit $?;;
@@ -82,8 +82,8 @@ S
     bash "$SELF" --send "$d/wt" L-meta-7 "$d/lease.json" 2>/dev/null && ok=0; grep -q "push" "$d/log" && ok=0   # sorry: refused before any push
     echo '{"gap":{"id":"L-meta-7"},"lease":{"id":""}}' > "$d/nolease.json"; sed -i '$d' "$d/wt/lean/PEqualNP/Outside/L_meta_7.lean"
     bash "$SELF" --send "$d/wt" L-meta-7 "$d/nolease.json" 2>/dev/null && ok=0  # no lease: refused
-    : > "$d/log"; bash "$SELF" --fail L-meta-7 "$d/lease.json" 4242 auto3 >/dev/null
-    grep -q "gh pr close 4242" "$d/log" && grep -q "reason=out_of_time" "$d/log" && grep -q "EARLY-FAIL auto3 L-meta-7 PR #4242" "$d/events.log" \
+    : > "$d/log"; bash "$SELF" --fail L-meta-7 "$d/lease.json" 4242 auto3 value6mig >/dev/null
+    grep -q "gh pr close 4242" "$d/log" && grep -q "reason=out_of_time" "$d/log" && grep -q "EARLY-FAIL auto3 L-meta-7 PR #4242 route=value6mig" "$d/events.log" \
       && grep -qE "^L-meta-7 out_of_time @[0-9]+$" "$d/verdicts.txt" || ok=0
     : > "$d/log"; bash "$SELF" --done L-meta-7 "$d/lease.json" 4242 >/dev/null; grep -q "reason=submitted" "$d/log" || ok=0
     rm -rf "$d"; [ $ok = 1 ] && { echo "early_submit demo ok"; exit 0; }; echo "early_submit demo FAILED"; exit 1;;

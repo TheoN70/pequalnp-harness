@@ -278,7 +278,7 @@ fi
 if [ -n "${native:-}" ] && [ -z "$dry" ] && [ "${UNLEASED:-0}" != 1 ] && case ",${EARLY_SUBMIT:-}," in *",${evr:-${route%-no}},"*|*",all,"*) true;; *) false;; esac; then
   eo=$(bash "$T/early_submit.sh" --send "$wt" "$id" "$lease"); erc=$?; echo "$eo" >&2
   [ $erc = 3 ] && exit 2   # lease withdrawn: nothing sent
-  [ $erc = 0 ] && epr=${eo##*PR }
+  [ $erc = 0 ] && { epr=${eo##*PR }; echo "$(date -u +%H:%M:%S) EARLY-SENT ${slot:-?} $id PR #$epr route=${evr:-${route%-no}}" >> "$PENP/master/leases/events.log"; }   # with EARLY-FAIL: the per-route rate by evlog.sh
 fi
 sz=$(stat -c %s "$wt/$file" 2>/dev/null || echo 0)
 case $file in *V_*__k1[2-9].lean) sz=400000; chk_m=12G;; esac   # value Sol M = 12 (~274 KB) peaks at ~11 GB: 12G, alone
@@ -299,7 +299,7 @@ if [ -n "$dry" ]; then
 fi
 if ! (cd "$wt" && pin "$T/capmem" -m "$chk_m" tools/pnp.sh check "$id"); then
   heavy_release
-  [ -n "$epr" ] && { bash "$T/early_submit.sh" --fail "$id" "$lease" "$epr" "${slot:-?}" >&2; git -C "$wt" checkout -q -f --detach upstream/main; exit 9; }
+  [ -n "$epr" ] && { bash "$T/early_submit.sh" --fail "$id" "$lease" "$epr" "${slot:-?}" "${evr:-${route%-no}}" >&2; git -C "$wt" checkout -q -f --detach upstream/main; exit 9; }
   exit 1
 fi; heavy_release
 if [ -n "$epr" ]; then   # the PR is open since before the compile: the compile passed, release submitted
