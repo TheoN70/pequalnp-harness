@@ -124,7 +124,7 @@ def one(T, vmax=None):
     for eng in (["sol", "mig"] if sol_first else ["mig", "sol"]):
         rc, msg = gen(T, eng, w, out, env)
         if rc == 76: return "box down"
-        rcs.append("%s%d" % (eng, rc))
+        rcs.append("%s%d" % (eng, 4 if eng == "sol" and (rc == 2 and "no circuit <=" in msg or "timed out" in msg) else rc))   # Sol: k > 12 (or live past 300 s): not its k
         if rc == 0 and os.path.exists(f): break
     else:
         bad = [x for x in rcs if not x.endswith(("3", "4"))]   # rc 3 / 4: not this engine's k; anything else: a real failure
