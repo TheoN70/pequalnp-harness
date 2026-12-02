@@ -55,7 +55,7 @@ def chain4(T):   # rows p0 ⊆ p1 ⊆ p2 ⊆ p3 with T = 1, 0, 1, 0: every circu
                     if p2 & p1 == p1 and p2 != p1 and b(p2) and any(p3 & p2 == p2 and p3 != p2 and not b(p3) for p3 in range(64)): return True
     return False
 
-K2_SINCE = "2026-12-02T13:48:07Z"   # install time: older "big -" lines are measured again
+K2_SINCE = "2026-12-02T14:50:23Z"   # install time: older "big -" lines are measured again
 def k_by_freenot(T):
     """Orchestrator 2026-12-02: k = free-NOT size + 2 for a non-monotone table with a 4-point alternating chain (>= 2 NOTs),
     when lst finds a witness of that size (K2_LST_S 20 s per seed: 10 s missed witnesses under the loop's -j 10 load, K2_SEEDS seeds); else None. Seconds instead of a 25-min live mode 2."""
