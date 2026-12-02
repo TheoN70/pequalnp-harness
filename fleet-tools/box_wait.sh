@@ -20,11 +20,15 @@ if [ "${1:-}" = --demo ]; then
   touch -d '-10 min' "$d/box.up"; ( sleep 1; touch "$d/box.up" ) & BOX_LEASES=$d BOX_NEED_WAIT_S=5 BOX_POLL_S=1 "$0" L-meta-3 demo 2>/dev/null || ok=0; wait   # comes up while waiting
   rm -f "$d/box.up"; echo "$(date +%s) Resource out of stock" > "$d/box.nostock"; t=$(date +%s); BOX_LEASES=$d BOX_NEED_WAIT_S=20 BOX_POLL_S=1 "$0" L-meta-6 demo 2>/dev/null && ok=0
   [ $(( $(date +%s) - t )) -lt 5 ] || ok=0                                                        # box.nostock fresh: gives up at once, not after the wait
+  rm -f "$d/box.nostock" "$d/box.need"; touch "$d/box.owner-hold"; t=$(date +%s); BOX_LEASES=$d BOX_NEED_WAIT_S=20 BOX_POLL_S=1 "$0" L-meta-7 demo 2>/dev/null && ok=0
+  [ $(( $(date +%s) - t )) -lt 5 ] && [ ! -e "$d/box.need" ] || ok=0                              # owner hold: gives up at once, writes no need line
   [ $ok = 1 ] && echo "box_wait demo ok" || { echo "box_wait demo FAILED"; exit 1; }; exit 0
 fi
 id=${1:?unit id}; route=${2:?route}; w=${3:-${BOX_NEED_WAIT_S:-360}}
 up && exit 0
 [ -s "$L/box" ] || { echo "box_wait: no box configured" >&2; exit 2; }
+# owner 2026-12-02: master/leases/box.owner-hold = the box stays stopped until his explicit go: give up at once, no box.need line
+[ -e "$L/box.owner-hold" ] && { echo "box_wait: box held by the owner (box.owner-hold): not asking, not waiting" >&2; exit 2; }
 n=$(date +%s); { awk -v t=$((n - 3600)) '$2 >= t' "$L/box.need" 2>/dev/null; echo "$id $n $route"; } > "$L/box.need.$$" && mv -f "$L/box.need.$$" "$L/box.need"   # lines < 1 h old kept (Harness2)
 # Harness2 2026-12-02: box_auto.sh writes "<epoch> <message>" to box.nostock on every failed start ("Resource out of stock": no capacity to start a stopped
 # instance): the wait is pointless then, the caller gives up at once (the need line stays, so the box starts when stock is back)
