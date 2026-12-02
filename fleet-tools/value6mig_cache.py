@@ -150,14 +150,14 @@ def main(a):
     try: fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError: print("another value6mig_cache run holds the lock", file=sys.stderr); return
     # each job takes the next table from the newest board.json when it starts (Orchestrator 2026-12-02: the race is minutes; a pass
-    # over a list fixed at its start finished old tables while new ones waited); stops after mx tables or MIG_PASS_S seconds
+    # over a list fixed at its start finished old tables while new ones waited); stops after mx tables or MIG_PASS_S (3600) seconds: at 600 s, 9 of 12 workers sat idle behind 40-min Miguel runs
     import threading
     busy, n, t0, mu, hint = set(), [0], time.time(), threading.Lock(), {}
     stop = threading.Event(); pr = threading.Thread(target=prober, args=(stop,)); pr.start()
     def worker():
         while True:
             with mu:
-                if n[0] >= mx or time.time() - t0 > int(os.environ.get("MIG_PASS_S", "600")): return
+                if n[0] >= mx or time.time() - t0 > int(os.environ.get("MIG_PASS_S", "3600")): return
                 T = next((t for t in tables(hint) if t not in busy), None)
                 if T is None: return
                 busy.add(T); n[0] += 1
