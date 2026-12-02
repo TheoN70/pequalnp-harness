@@ -92,6 +92,10 @@ def value6_ok():   # tables whose file value6_gen.py writes (value6_cache.py, le
     except OSError: mig = set()
     return mig | {t for t, (v, k) in last.items() if v in ("ok", "nm") or (v == "sol" and k.isdigit() and int(k) <= 12)}   # nm: value6nm_gen (not monotone, k 9..11)   # sol M = 12: roots in 8 parts, ~11 GB   # ok: value6_gen (k <= 8); sol: sol_gen --value (monotone, k = M <= 12)
 
+def value6_seen():   # every table value6_k.tsv has any line for (measured: ok / nm / sol / big / err ...)
+    try: return {l.split()[0] for l in open(os.path.join(LEASES, "value6_k.tsv")) if l.split()}
+    except OSError: return set()
+
 def value6_pre():   # tables with a kept pre-built value6 file (value6mig_cache.py): offered as family value6pre, which board_loop never cools (Orchestrator 2026-12-02: foudress's pre-built bursts)
     try: return {f[:-5] for f in os.listdir(os.path.join(LEASES, "value6mig")) if f.endswith(".lean")}
     except OSError: return set()
@@ -339,7 +343,7 @@ def notsave_ok(board, budget=None):
     rng = {"4": (1, int(os.environ.get("NOTSAVE4_MAX", "10"))), "5": (4, int(os.environ.get("NOTSAVE5_MAX", "10")))}   # 90d5acb: four inputs M >= 4 by the 4 -> 5 lift, five inputs M 4 / 5 with fewer roots
     return {k for k, v in last.items() if v.isdigit() and rng[k[0]][0] <= int(v) <= rng[k[0]][1]}
 
-def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits7=None, shapes=None, nsok=None, reserved=False, snok=None, hok=None, rvok=None, pre=None):
+def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits7=None, shapes=None, nsok=None, reserved=False, snok=None, hok=None, rvok=None, pre=None, seen=None):
     # reserved=True (unleased.py --list, owner 2026-12-01): only `reserved` units of covered families, same gates, tag '<family> reserved'
     now = now or time.time(); out = []; vok = value6_ok() if vok is None else vok; v7ok = value7_ok() if v7ok is None else v7ok
     v7w = None
@@ -347,7 +351,13 @@ def pick(board, skip, soon=False, now=None, vok=None, t2ok=None, v7ok=None, wits
     for g in board.get("gaps") or []:
         f = family(g.get("title"), shapes); gid = g.get("id", "")
         if not f or gid in skip or not re.fullmatch(r"L-[a-z]+-\d+", gid): continue
-        if f == "value6" and re.search(r"table (\d+)", g["title"])[1] not in vok: continue
+        if f == "value6":
+            tb = re.search(r"table (\d+)", g["title"])[1]
+            if tb not in vok:   # blind offer (Orchestrator 2026-12-02, Scout: 72 of 123 value6 ids had another PR before our first board line, median -91 s, because value6_cache had not measured them yet): a title the cache has
+                # no line for and whose desk value_max is <= VALUE6_BLIND_KMAX (11: nm and Sol cover every k <= 11; k = 12 needs a pre-built file) is offered at once; autosolve measures k itself and releases an uncovered one in seconds
+                if seen is None: seen = value6_seen()
+                vm = g.get("value_max")
+                if tb in seen or not (type(vm) is int and vm <= int(os.environ.get("VALUE6_BLIND_KMAX", "11"))): continue
         boost = 0
         if f == "value7":
             if v7w is None: v7w = value7_wits() if wits7 is None else wits7
@@ -407,6 +417,11 @@ def demo():
     assert r[4][2] == "onenot-pos soon" and r[1][2] == "table2" and r[0][2] == "value6"
     r2 = pick(b, set(), now=1000, vok={"12885295103", "16755827685242472576"}, t2ok=set(), v7ok={}, pre={"16755827685242472576"})   # a kept pre-built file: family value6pre, the others stay value6
     assert {x[1]: x[2] for x in r2 if x[1] in ("L-meta-8", "L-meta-9")} == {"L-meta-8": "value6", "L-meta-9": "value6pre"}, r2
+    bb = {"gaps": [{"id": "L-meta-31", "title": "The six-input function with table 5 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 100, "offerable": True, "value_max": 11},
+                   {"id": "L-meta-32", "title": "The six-input function with table 6 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 100, "offerable": True, "value_max": 12},
+                   {"id": "L-meta-33", "title": "The six-input function with table 7 has an AND/OR/NOT circuit of fan-in two with at most VALUE gates, and none smaller", "points": 100, "offerable": True, "value_max": 9}]}
+    rb = pick(bb, set(), now=1000, vok=set(), t2ok=set(), v7ok={}, pre=set(), seen={"7"})   # unmeasured and value_max <= 11: offered blind; 12 stays gated; a table the cache measured (even big) too
+    assert [x[1] for x in rb] == ["L-meta-31"], rb
     sn = "Side-five table 24692207: an AND/OR/NOT circuit of at most %d gates, fan-in two, earlier wires, right on one row and one column"
     assert family(sn % 11) == "side-not" and family(sn % 7) == "side-not" and family(sn % 18) == "side-not"
     assert family("Relation 48573 on 4 classes: the 0/1 points of its hull modulo 2 are not exactly the relation") == "hull"
