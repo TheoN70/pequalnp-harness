@@ -82,10 +82,23 @@ def main(a):
     lk = open(os.path.join(L, "value6mig.lock"), "w")
     try: fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError: print("another value6mig_cache run holds the lock", file=sys.stderr); return
-    todo = tables()[:mx]
-    print("%d tables to build" % len(todo), file=sys.stderr, flush=True)
-    with ThreadPoolExecutor(j) as ex:
-        for T, res in zip(todo, ex.map(one, todo)): print(T, res, flush=True)
+    # each job takes the next table from the newest board.json when it starts (Orchestrator 2026-12-02: the race is minutes; a pass
+    # over a list fixed at its start finished old tables while new ones waited); stops after mx tables or MIG_PASS_S seconds
+    import threading
+    busy, n, t0, mu = set(), [0], time.time(), threading.Lock()
+    def worker():
+        while True:
+            with mu:
+                if n[0] >= mx or time.time() - t0 > int(os.environ.get("MIG_PASS_S", "600")): return
+                T = next((t for t in tables() if t not in busy), None)
+                if T is None: return
+                busy.add(T); n[0] += 1
+            res = one(T)
+            print(T, res, flush=True)
+            if res.startswith("box down"): return
+    ths = [threading.Thread(target=worker) for _ in range(j)]
+    for t in ths: t.start()
+    for t in ths: t.join()
 
 def demo():
     import tempfile
