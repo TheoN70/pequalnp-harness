@@ -6,7 +6,9 @@ MAX=${MAX:-3}
 export PATH=$HOME/.local/bin:$PATH   # scw for box_auto.sh
 D=$(dirname "$(readlink -f "$0")"); P=$(readlink -f "$D/../../.."); cd "$P"; S=$P/master/leases/board
 . "$D/fleet.env"   # SKIP_FAMILIES, lanes, SLOTS_RANGE, PNP_MODEL, SKIP_CATS
+. "$D/wake_wait.sh"   # Harness2 2026-12-03: wake the idle wait on an offerable_now jump (stats polls), never before the 61 s board floor
 while true; do
+  LR=$(date +%s)   # epoch of this board read: wake_wait never returns before LR + 61
   curl -sf --compressed --max-time 60 https://pequalnp.com/desk/board > master/leases/board.json.tmp && [ -s master/leases/board.json.tmp ] && mv master/leases/board.json.tmp master/leases/board.json
   [ "${REACT:-1}" = 0 ] || python3 -I fleet-tools/family_react.py >> $S/react.out 2>&1   # owner order 2 (Harness4 cbd4fdc): new family-alerts line -> one sample in slot react
   [ "${UNL:-1}" = 0 ] || { now=$(date +%s); last=$(cat $S/unl.last 2>/dev/null || echo 0); [ $((now-last)) -ge 600 ] && { echo $now > $S/unl.last; ( flock -n 9 || exit 0; bash fleet-tools/unleased.sh --next >> $S/unleased.out 2>&1 ) 9>$S/unl.lock 8>&- & }; }   # owner 2026-12-01, Harness2 b1d88d1: narrow unleased path, every 10 min, never in parallel
@@ -91,5 +93,5 @@ except Exception: print("")'); k=$((k+1))
   done < $S/pass.list
   [ "$pb" -gt 0 ] && echo "PUSHBACK $(date -u +%T) $pb ids moved to the end of the pass"
   # a burst pass that used its whole try budget starts again as the desk minute turns, not 60 s after it ended (Orchestrator 2026-12-01: hull batch 2, median 153 s board -> LEASED)
-  if [ "${k:-0}" -ge "$lim" ] && [ "$lim" -gt 1 ]; then now=$(date +%s); w=$(( 61 - now % 60 )); [ $(( t0 + 61 - now )) -gt $w ] && w=$(( t0 + 61 - now )); sleep $w; else sleep 60; fi
+  if [ "${k:-0}" -ge "$lim" ] && [ "$lim" -gt 1 ]; then now=$(date +%s); w=$(( 61 - now % 60 )); [ $(( t0 + 61 - now )) -gt $w ] && w=$(( t0 + 61 - now )); sleep $w; else wake_wait "${IDLE_S:-60}" "$LR"; fi
 done
