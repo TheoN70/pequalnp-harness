@@ -9,19 +9,23 @@ D=$(dirname "$(readlink -f "$0")"); P=$(readlink -f "$D/../../.."); cd "$P"; S=$
 . "$D/wake_wait.sh"   # Harness2 2026-12-03: wake the idle wait on an offerable_now jump (stats polls), never before the 61 s board floor
 while true; do
   LR=$(date +%s)   # epoch of this board read: wake_wait never returns before LR + 61
-  curl -sf --compressed --max-time 60 https://pequalnp.com/desk/board > master/leases/board.json.tmp && [ -s master/leases/board.json.tmp ] && mv master/leases/board.json.tmp master/leases/board.json
-  [ "${REACT:-1}" = 0 ] || python3 -I fleet-tools/family_react.py >> $S/react.out 2>&1   # owner order 2 (Harness4 cbd4fdc): new family-alerts line -> one sample in slot react
+  bc=$(curl -s --compressed --max-time 60 -o master/leases/board.json.tmp -w '%{http_code}' https://pequalnp.com/desk/board 2>/dev/null)   # the code: a 429 ends the fast floor
+  if [ "$bc" = 200 ] && [ -s master/leases/board.json.tmp ]; then mv master/leases/board.json.tmp master/leases/board.json; elif [ "$bc" = 429 ]; then board_429 "$LR"; fi
+  [ "${REACT:-1}" = 0 ] || ! due react || python3 -I fleet-tools/family_react.py >> $S/react.out 2>&1   # owner order 2 (Harness4 cbd4fdc): new family-alerts line -> one sample in slot react
   [ "${UNL:-1}" = 0 ] || { now=$(date +%s); last=$(cat $S/unl.last 2>/dev/null || echo 0); [ $((now-last)) -ge 600 ] && { echo $now > $S/unl.last; ( flock -n 9 || exit 0; bash fleet-tools/unleased.sh --next >> $S/unleased.out 2>&1 ) 9>$S/unl.lock 8>&- & }; }   # owner 2026-12-01, Harness2 b1d88d1: narrow unleased path, every 10 min, never in parallel
   [ "${RESERVE:-1}" = 0 ] || { now=$(date +%s); last=$(cat $S/reserve.last 2>/dev/null || echo 0); [ $((now-last)) -ge 300 ] && { echo $now > $S/reserve.last; ( flock -n 9 || exit 0; python3 -I fleet-tools/reserve.py --tick >> $S/reserve.out 2>&1 ) 9>$S/reserve.lock 8>&- & }; }   # owner OK in Master chat 2026-12-01: reservation requests in Discussions (Harness2 reserve.py), every 5 min, never in parallel
   python3 -I fleet-tools/board_watch.py --max 3000 < master/leases/board.json 2>/dev/null | python3 -I $D/board_filter.py master/leases/board.json all > $S/board.all; python3 -I $D/board_filter.py master/leases/board.json trickle < $S/board.all > $S/board.cand
+  h0=$(wc -l < $S/board.hist 2>/dev/null || echo 0)
   awk -v t="$(date -u +%FT%TZ)" 'FILENAME==ARGV[1]{p[$1]=1;next} !($1 in p){print t, $1, $3, $2}' $S/board.prev $S/board.all >> $S/board.hist 2>/dev/null; cp $S/board.all $S/board.prev   # Scout: newly offerable ids per minute (Orchestrator 2026-11-29)
+  wave_mode $(( $(wc -l < $S/board.hist 2>/dev/null || echo 0) - h0 )) "$(date +%s)"   # WAVE-FAST: 20 s board floor while a new covered unit was seen < WAVE_WIN_S ago (owner 2026-12-03)
   n=$(wc -l < $S/board.all); slots="auto1 auto2 auto3 auto4 auto5 auto6 auto7"; lim=$MAX
   [ -n "$(find master/leases/box.up -mmin -2 2>/dev/null)" ] && slots="$slots auto8 auto9 auto10 auto11 auto12 auto13 auto14 auto15 auto16 auto17 auto18 auto19 auto20"   # box answers (grab.sh box_up marker)
   if [ "$n" -ge 5 ]; then [ -e master/leases/lanes.closed ] || slots="$slots $NORMAL_LANES"; lim=${BURST_LIM:-8}; cp $S/board.all $S/board.cand; echo "BURST $(date -u +%T) $n offerable $(cut -d" " -f3 $S/board.all | sort | uniq -c | tr -s " " | tr "\n" ",")"; fi
+  [ "$WF" = 1 ] && lim=$(( (lim * BF + 60) / 61 ))   # the per-minute lease rate stays: a pass every BF s gets its share
   for f in famcold warmmax newprobe; do [ -s $S/$f.tsv ] && sed -i '/^value6pre /d' $S/$f.tsv; done; rm -f $S/probe-value6pre $S/probe-new-value6pre   # value6pre (kept pre-built file) is never cold, never probe-limited (Orchestrator 2026-12-02)
   touch $S/warmmax.tsv; awk -v now="$(date +%s)" 'FILENAME==ARGV[1]{if($2>now) c[$1]=1; next} FILENAME==ARGV[2]{if($2==0||$2>now) n[$1]=1; next} FILENAME==ARGV[3]{w[$1]=$2; next} {i=$1; sub(/.*-/,"",i)} !($3 in c) && !($1 in n) && !(($3 in w) && i+0<=w[$3])' $S/famcold.tsv $S/neg_cache.tsv $S/warmmax.tsv $S/board.all > $S/board.box 2>/dev/null
   [ -e $S/deskhold.until ] && [ "$(date +%s)" -lt "$(cat $S/deskhold.until)" ] && : > $S/board.box   # desk hands out nothing: no box start for it
-  BOX_BOARD=$S/board.box bash fleet-tools/box_auto.sh >> $S/box_auto.out 2>&1   # owner OK 2026-11-28 ~21:00: start/stop the remote box from board.cand (no-op without master/leases/box.scw)
+  ! due boxauto || BOX_BOARD=$S/board.box bash fleet-tools/box_auto.sh >> $S/box_auto.out 2>&1   # owner OK 2026-11-28 ~21:00: start/stop the remote box from board.cand (no-op without master/leases/box.scw)
   cap=$(cat master/leases/capacity 2>/dev/null || echo 12); k=0; t0=$(date +%s)
   # desk rations leases while its check queue is long (Orchestrator 2026-11-29 ~15:00): after a "check queue" refusal,
   # no attempt for 10 min, then ONE probe (highest points); the burst resumes only after a lease succeeds.
@@ -93,5 +97,5 @@ except Exception: print("")'); k=$((k+1))
   done < $S/pass.list
   [ "$pb" -gt 0 ] && echo "PUSHBACK $(date -u +%T) $pb ids moved to the end of the pass"
   # a burst pass that used its whole try budget starts again as the desk minute turns, not 60 s after it ended (Orchestrator 2026-12-01: hull batch 2, median 153 s board -> LEASED)
-  if [ "${k:-0}" -ge "$lim" ] && [ "$lim" -gt 1 ]; then now=$(date +%s); w=$(( 61 - now % 60 )); [ $(( t0 + 61 - now )) -gt $w ] && w=$(( t0 + 61 - now )); sleep $w; else wake_wait "${IDLE_S:-60}" "$LR"; fi
+  if [ "$WF" = 1 ]; then fast_wait "$LR"; elif [ "${k:-0}" -ge "$lim" ] && [ "$lim" -gt 1 ]; then now=$(date +%s); w=$(( 61 - now % 60 )); [ $(( t0 + 61 - now )) -gt $w ] && w=$(( t0 + 61 - now )); sleep $w; else wake_wait "${IDLE_S:-60}" "$LR"; fi
 done
