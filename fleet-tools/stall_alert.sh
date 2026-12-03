@@ -35,7 +35,7 @@ bf=$(find "$L/box.free" -mmin -70 2>/dev/null | head -1)   # box disk, as rrun.s
 st=$(find "$L/box-auto.state" -mmin -5 2>/dev/null | head -1)   # box_auto saw the instance running (scw) in the last 5 min
 [ -n "$st" ] && [ "$(cat "$st")" = running ] && [ -z "$(find "$L/box.up" -mmin -10 2>/dev/null)" ] && alert box-stale "box running (scw) but box.up older than 10 min: auto8+ idle"
 if cat "$L"/busy-* 2>/dev/null | grep -q .; then   # units held: something should be submitted within the hour
-  last=$(grep SUBMITTED "$L/events.log" 2>/dev/null | tail -1 | cut -d' ' -f1)
+  last=$(grep -E "^[0-9:]{8} .*SUBMITTED" "$L/events.log" 2>/dev/null | tail -1 | cut -d' ' -f1)
   ago=99999; if [ -n "$last" ]; then ago=$(( now - $(date -u -d "$last" +%s) )); [ $ago -lt 0 ] && ago=$((ago + 86400)); fi   # HH:MM:SS UTC: last seen yesterday
   [ $ago -ge 3600 ] && alert stall "units held, no submit for $((ago / 60)) min (last: ${last:-none})"
 fi
