@@ -28,7 +28,7 @@ def merged_ids():   # ids whose file (L_meta_N.lean, V_meta_N__kK.lean, ...) is 
     except OSError:
         try:
             open(st, "a").close(); os.utime(st)
-            subprocess.Popen(["timeout", "90", "git", "-C", CLONE, "fetch", "-q", "upstream", "main"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            subprocess.Popen(["timeout", "90", "flock", "-w", "60", os.path.join(HERE, "..", "..", "pequalnp-fetch.lock"), "sh", "-c", 'git -C "$0" fetch -q upstream main && touch "$1"', CLONE, os.path.join(HERE, "..", "master", "leases", "board", "upstream.fetch")], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError: pass
     try: out = subprocess.run(["git", "-C", CLONE, "ls-tree", "--name-only", "upstream/main", "lean/PEqualNP/Outside/"], capture_output=True, text=True, timeout=20).stdout
     except (OSError, subprocess.SubprocessError): return set()

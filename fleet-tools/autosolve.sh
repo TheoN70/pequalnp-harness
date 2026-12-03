@@ -48,7 +48,11 @@ if [ ! -d "$wt" ]; then
   git -C "$PENP/pequalnp-proofs" worktree add -q --no-checkout --detach "$wt" upstream/main || { echo "worktree add $wt failed" >&2; exit 1; }
   mkdir -p "$wt/lean/.lake"; ln -s "$PENP/pequalnp-proofs/lean/.lake/packages" "$wt/lean/.lake/packages"
 fi
-flock "$PENP/pequalnp-fetch.lock" git -C "$wt" fetch -q upstream   # parallel runs share the refs: one fetch at a time
+# parallel runs share the refs: one fetch at a time; skipped when one ran < AUTO_FETCH_S (20) s ago (Harness2 2026-12-03: 2.4 s each, serial under the lock;
+# pnp.sh submit fetches again before the PR, so a ref 20 s old only affects the merged-skip / twin checks)
+fs=$PENP/master/leases/board/upstream.fetch
+[ $(( $(date +%s) - $(stat -c %Y "$fs" 2>/dev/null || echo 0) )) -lt "${AUTO_FETCH_S:-20}" ] || { flock "$PENP/pequalnp-fetch.lock" git -C "$wt" fetch -q upstream && touch "$fs"; }
+echo "PHASE worktree+fetch ${SECONDS}s"
 git -C "$wt" checkout -q -f --detach upstream/main || { echo "checkout in $wt failed" >&2; exit 1; }
 git -C "$wt" clean -fdq lean/PEqualNP/Outside   # skeletons left by an earlier failed unit
 python3 -I "$T/sparse_wt.py" "$wt" "$lease" || { echo "sparse checkout of $wt failed" >&2; exit 1; }   # owner 2026-11-29: no Outside/ (3.8 GB) but the unit and its imports
@@ -310,6 +314,7 @@ if [ -n "$dry" ]; then
   git -C "$wt" checkout -q -f --detach upstream/main; git -C "$wt" clean -fdq lean/PEqualNP/Outside
   [ $rc = 0 ] && echo "$id: compiles (dry run, not submitted)"; exit $(( rc ? 1 : 0 ))
 fi
+echo "PHASE generated+locks ${SECONDS}s"
 if ! (cd "$wt" && pin "$T/capmem" -m "$chk_m" tools/pnp.sh check "$id"); then
   heavy_release
   [ -n "$epr" ] && { bash "$T/early_submit.sh" --fail "$id" "$lease" "$epr" "${slot:-?}" "${evr:-${route%-no}}" >&2; git -C "$wt" checkout -q -f --detach upstream/main; exit 9; }
@@ -319,7 +324,8 @@ if [ -n "$epr" ]; then   # the PR is open since before the compile: the compile 
   bash "$T/early_submit.sh" --done "$id" "$lease" "$epr" >&2; echo "submitted: PR #$epr open (https://github.com/open-goat/pequalnp-proofs/pull/$epr), early" >&2
   git -C "$wt" checkout -q -f --detach upstream/main; exit 0
 fi
-sleep $(( RANDOM % 8 ))   # spread the submits of parallel slots (Orchestrator 2026-11-29: 8 desk calls got 429 at once)
+echo "PHASE checked ${SECONDS}s"
+sleep $(( RANDOM % 2 ))   # was % 8 (avg 3.5 s on the race-critical path; Harness2 2026-12-03): the 429 it spread was on the release call, which retries 5/15/45 s after the PR
 # a push GitHub rejects transiently ("! [remote rejected] ... (failed)", 70944 / 70948 at 14:14, no branch left on the fork) gets
 # up to 2 more tries, 20 and 60 s apart; pnp.sh submit reruns cleanly (checkout -b || checkout, commit only if needed); its
 # output, git push's stderr included, goes to this log
